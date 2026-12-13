@@ -1,0 +1,172 @@
+package com.zemx.soundly.ui.screens
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.zemx.soundly.AppVm
+import com.zemx.soundly.data.Demo
+import com.zemx.soundly.data.Lyrics
+import com.zemx.soundly.data.Song
+import com.zemx.soundly.player.PlayerUi
+import com.zemx.soundly.ui.components.*
+import com.zemx.soundly.ui.theme.LocalTint
+import com.zemx.soundly.ui.theme.SC
+import com.zemx.soundly.ui.theme.SS
+import com.zemx.soundly.ui.theme.ST
+import com.zemx.soundly.ui.theme.SoundlyTheme
+import com.zemx.soundly.ui.theme.Tint
+
+@Composable
+fun LyricsScreen(vm: AppVm, onBack: () -> Unit, onMenu: () -> Unit) {
+    val ui = vm.player.ui.collectAsStateCompat()
+    val tint = rememberTint(ui.song, vm.dynamicColor)
+    val lyrics by produceState<Lyrics?>(null, ui.song?.id) { value = null; ui.song?.let { value = vm.loadLyrics(it) } }
+    LyricsContent(ui, tint, lyrics, onBack, onMenu, { vm.player.toggle() }, { f -> vm.player.seekTo((f * ui.durationMs).toLong()) }, onShare = {
+        vm.toast = "Select a line to share"
+    }, onLineTap = { vm.player.seekTo(it) })
+}
+
+@Composable
+fun LyricsContent(ui: PlayerUi, tint: Tint, lyrics: Lyrics?, onBack: () -> Unit, onMenu: () -> Unit, onToggle: () -> Unit, onSeek: (Float) -> Unit, onShare: () -> Unit, onLineTap: (Long) -> Unit = {}) {
+    val song = ui.song
+    val lines = lyrics?.lines.orEmpty()
+    val posSec = ui.positionMs / 1000f
+    val current = if (lyrics?.synced == true) lines.indexOfLast { (it.timeSec ?: Float.MAX_VALUE) <= posSec }.coerceAtLeast(0) else -1
+    val list = rememberLazyListState()
+    LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem(current, scrollOffset = -220) }
+    CompositionLocalProvider(LocalTint provides tint) {
+        Box(Modifier.fillMaxSize().background(SC.Graphite)) {
+            Box(Modifier.fillMaxSize().background(tint.color.copy(alpha = 0.15f)))
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp)) {
+                Row(Modifier.fillMaxWidth().layoutBleed(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    BackBtn(onBack)
+                    Row(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                        Cover(song, Modifier.size(36.dp), SS.Default)
+                        Column {
+                            Txt(song?.title ?: "", ST.LabelLg)
+                            Txt(song?.artist ?: "", ST.LabelMd, SC.OnSurfaceVariant)
+                        }
+                    }
+                    IconBtn("more_vert", "More options", onMenu)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        lyrics == null -> LoadingBlob(Modifier.align(Alignment.Center), tint.color)
+                        lines.isEmpty() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MIcon("lyrics", 30.dp, SC.OnSurfaceVariant)
+                            Txt("No lyrics for this song yet", ST.TitleMd, SC.OnSurfaceVariant)
+                        }
+                        else -> LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 120.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                            itemsIndexed(lines) { i, l ->
+                                val active = i == current || (current < 0 && false)
+                                val color by animateColorAsState(if (active) SC.OnSurface else SC.OnSurfaceVariant, label = "line")
+                                Txt(l.text, if (active) ST.HeadlineLg else ST.HeadlineMd, color, Modifier.fillMaxWidth().tap(l.timeSec?.let { t -> { onLineTap((t * 1000).toLong()) } }, 0.99f), maxLines = 6)
+                            }
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    val frac = if (ui.durationMs > 0) ui.positionMs.toFloat() / ui.durationMs else 0f
+                    WavySeekBar(frac, ui.playing, tint.color, onSeek)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        IconBtn("share", "Share lyric", onShare, bg = SC.Surface, iconSize = 20.dp)
+                        MorphPlay(ui.playing, onToggle, tint, width = 64.dp, height = 56.dp)
+                        IconBtn("close", "Close lyrics", onBack, bg = SC.Surface, iconSize = 20.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.layoutBleed(): Modifier = this.then(
+    Modifier.layout { m, c ->
+        val w = c.maxWidth + 24.dp.roundToPx()
+        val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+        layout(c.maxWidth, p.height) { p.place(-12.dp.roundToPx(), 0) }
+    },
+)
+
+@Composable
+fun QueueScreen(vm: AppVm, onBack: () -> Unit) {
+    val ui = vm.player.ui.collectAsStateCompat()
+    QueueContent(ui, onBack, onClear = vm.player::clearUpNext, onJump = vm.player::jumpTo, onRemove = vm.player::removeAt)
+}
+
+@Composable
+fun QueueContent(ui: PlayerUi, onBack: () -> Unit, onClear: () -> Unit, onJump: (Int) -> Unit, onRemove: (Int) -> Unit) {
+    Column(Modifier.fillMaxSize().background(SC.Graphite).statusBarsPadding().navigationBarsPadding().padding(top = 16.dp)) {
+        TopRow(
+            start = { BackBtn(onBack) },
+            center = { Txt("Queue", ST.TitleLg) },
+            end = { Box(Modifier.heightIn(min = 48.dp).tap(onClear, 0.95f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { Txt("Clear", ST.LabelLg, SC.Primary) } },
+        )
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 32.dp)) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Txt("Now playing", ST.LabelMd, SC.OnSurfaceVariant)
+                    ui.song?.let { s ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(SS.Lg).background(SC.Surface).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Cover(s, Modifier.size(48.dp), SS.Md)
+                                Column {
+                                    Txt(s.title, ST.TitleMd, SC.Primary)
+                                    Txt(s.artist, ST.LabelMd, SC.OnSurfaceVariant)
+                                }
+                            }
+                            MIcon("graphic_eq", 20.dp, SC.Primary)
+                        }
+                    }
+                }
+            }
+            item { Txt("Next from: ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant, Modifier.padding(top = 24.dp, bottom = 8.dp)) }
+            val next = ui.upNext
+            if (next.isEmpty()) item { Txt("Nothing queued after this song.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(vertical = 16.dp)) }
+            itemsIndexed(next) { i, s ->
+                val idx = ui.index + 1 + i
+                Column {
+                    if (i > 0) Divider()
+                    SongRow(s, { onJump(idx) }) { Box(Modifier.size(32.dp).tap({ onRemove(idx) }, 0.85f, desc = "Remove from queue"), contentAlignment = Alignment.Center) { MIcon("drag_handle", 20.dp, SC.OnSurfaceVariant) } }
+                }
+            }
+        }
+    }
+}
+
+private val previewUi = PlayerUi(listOf(Demo.afterglow, Demo.nocturne, Demo.velvet, Demo.midnight), 0, true, 20_000, 252_000, false, false, "Night Drive")
+
+@Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
+@Composable
+private fun QueuePreview() = SoundlyTheme { QueueContent(previewUi, {}, {}, {}, {}) }
+
+@Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
+@Composable
+private fun LyricsPreview() = SoundlyTheme {
+    LyricsContent(PlayerUi(listOf(Demo.velvet), 0, true, 14_000, 228_000), Tint(SC.TintCrimson, SC.OnTintCrimson), Demo.lyrics, {}, {}, {}, {}, {})
+}

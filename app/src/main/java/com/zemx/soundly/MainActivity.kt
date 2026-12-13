@@ -1,0 +1,47 @@
+package com.zemx.soundly
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import com.zemx.soundly.nav.AppShell
+import com.zemx.soundly.ui.theme.SC
+import com.zemx.soundly.ui.theme.SoundlyTheme
+import androidx.activity.SystemBarStyle
+
+class MainActivity : ComponentActivity() {
+    private val vm: AppVm by viewModels()
+
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val prefs = getSharedPreferences("soundly_ui", MODE_PRIVATE)
+        val firstRun = !prefs.getBoolean("welcome_seen", false) && vm.session.tokenValue == null
+        setContent {
+            SoundlyTheme {
+                Box(Modifier.fillMaxSize().background(SC.Graphite)) {
+                    AppShell(vm, startOnSignIn = firstRun, onWelcomeSeen = { prefs.edit().putBoolean("welcome_seen", true).apply() })
+                }
+            }
+        }
+    }
+}

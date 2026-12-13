@@ -1,0 +1,181 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Queue (Dark) — Soundly</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'graphite': '#121214',
+        'background': '#121214',
+        'on-background': '#FFFFFF',
+        'surface': '#121214',
+        'surface-container-lowest': '#0E0E10',
+        'surface-container-low': '#161619',
+        'surface-container': '#1C1C20',
+        'surface-container-high': '#242429',
+        'surface-container-highest': '#2E2E34',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#A1A1AA',
+        'primary': '#1DB954',
+        'on-primary': '#08140C',
+        'primary-container': '#1DB954',
+        'on-primary-container': '#08140C',
+        'tint-crimson': '#D64A55',
+        'on-tint-crimson': '#101011',
+        'tint-amber': '#D99B38',
+        'on-tint-amber': '#121214',
+        'secondary': '#A1A1AA',
+        'on-secondary': '#121214',
+        'secondary-container': '#242429',
+        'on-secondary-container': '#FFFFFF',
+        'tertiary': '#1DB954',
+        'on-tertiary': '#08140C',
+        'tertiary-container': '#242429',
+        'on-tertiary-container': '#FFFFFF',
+        'outline': '#71717A',
+        'outline-variant': '#27272D',
+        'error': '#F87171',
+        'on-error': '#121214',
+        'error-container': '#450A0A',
+        'on-error-container': '#FEE2E2',
+        'scrim': '#000000',
+        'shadow': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'morph': '20px',
+        'expressive': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.7px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'tap-feedback': '120ms',
+        'spring-expressive': '300ms',
+      },
+      transitionDelay: {
+        'tap-feedback': '0ms',
+        'spring-expressive': '0ms',
+      },
+      transitionTimingFunction: {
+        'tap-feedback': 'ease-out',
+        'spring-expressive': 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-graphite text-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-graphite px-gutter-lg pt-gutter-md pb-gutter-xl flex flex-col gap-gutter-lg" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Top Bar -->
+    <header class="flex items-center justify-between -mx-3">
+      <button type="button" aria-label="Back" class="w-12 h-12 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container">
+        <span class="material-symbols-outlined text-2xl">arrow_back</span>
+      </button>
+      <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Queue</h1>
+      <button type="button" class="min-h-[48px] px-gutter-sm text-primary font-label text-label-lg">Clear</button>
+    </header>
+
+    <!-- Now Playing -->
+    <section class="flex flex-col gap-gutter-sm" aria-label="Now playing">
+      <h2 data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Now playing</h2>
+      <div class="rounded-lg bg-surface-container px-gutter-md py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDEmRKv1NdJh1UkLcQxD_EjM15uoKCVmBo7OEl-QOqE-6VT9qdo1HUfR09xSqhq-E-aVlVsNZfHAI7MlRYFZScNVJvSOO0K6U8o1_tQmR_35ZhJjF3yv-F6GwTUMNAu8xqE84e_vPcm40rqP3R0WpcgHCXIP-0Ab7R2QGZgLvGlxMaSl19Cm7ZqN32ZAaato57hvFbv58hXlK44zbpP4xYNMJv6mZLaLQABtxuopMf-fsUJongfZ1NgdA" alt="Afterglow in Tokyo" class="w-12 h-12 rounded-md object-cover shrink-0">
+          <div class="min-w-0 flex flex-col">
+            <span data-design-text-token="title-md" class="font-title text-title-md text-primary truncate">Afterglow in Tokyo</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Kiasmos</span>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-xl text-primary shrink-0" aria-hidden="true">graphic_eq</span>
+      </div>
+    </section>
+
+    <!-- Next in Queue -->
+    <section class="flex flex-col gap-gutter-sm" aria-label="Next in queue">
+      <h2 data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Next from: Night Drive</h2>
+      <ul class="divide-y divide-outline-variant">
+        <li class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrAtp9SrtgeZwFSUSMvHrkAE1RT0es2Y3y9Im5bwPdE6XSX7NxpljNvzBO4cO78GLAFhwsVMPT48e6nkF0hYqrv-g-KteWO28wOxbJmyFuT8laantWnNGC1ofIYZOjDEYyUYbH-DuKVWXRz-7Qbr1zTyA8oYv_4NlrLzbJ506CIBOb-x0oK5b8dUMaVc40FBwk0yw1AxeTg9ygZHAxvNpX5pCr-rVHEZo0yXijeWy9SUlOW98VWgQ4Yq" alt="Nocturne IV" class="w-12 h-12 rounded-md object-cover shrink-0">
+            <div class="min-w-0 flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Nocturne IV</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Nils Frahm</span>
+            </div>
+          </div>
+          <span class="material-symbols-outlined text-xl text-on-surface-variant shrink-0" aria-hidden="true">drag_handle</span>
+        </li>
+
+        <li class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCRltHaQOAfWiCnoIu7aTRNhvkTltACW6bqReCEhHtpqIpLl84FQkGubzdCdaHsFBSmz6O0Cv-1ysOOyH5T2ngnIDR3ty5Kl8QKFUV1kAuhPv-5Cf3XWqNRps1-TD03SJD8MEidxQTjo8dQkMhuL20pD-JZGzhQXtYRsFl8FQgE3OCcDMuqJuqQMN2k_VsCV4Vf9GErEPOnfw4qCFQwxTKVGEtdds7nCKHSmgP2THowmjH-kEJD" alt="Velvet Horizon" class="w-12 h-12 rounded-md object-cover shrink-0">
+            <div class="min-w-0 flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Velvet Horizon</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Kelela</span>
+            </div>
+          </div>
+          <span class="material-symbols-outlined text-xl text-on-surface-variant shrink-0" aria-hidden="true">drag_handle</span>
+        </li>
+
+        <li class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBYuzzwq12J5VUh73sCJ5XZViv8Lxej1Q1A8KfsBEzpN9L2ICSEydoyye0LNGsHUCaFfVdbWaWhLgGJDNBQxuVKxlYIyI5OYY4xZQpGO8KmfNSwEVYygfaPGlVLK5zUM3OWudLVANhI-0LIzqCHmwPNJK1OpBeQlmF-OD20zORdPOWl9b8OJl9XfPnUFYDDmLlXUbZMXw5xpb2ca1ysdYV2Du8g77ZhFdjgFwdfn_kxXvqalws" alt="Midnight Drift" class="w-12 h-12 rounded-md object-cover shrink-0">
+            <div class="min-w-0 flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Midnight Drift</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Rival Consoles</span>
+            </div>
+          </div>
+          <span class="material-symbols-outlined text-xl text-on-surface-variant shrink-0" aria-hidden="true">drag_handle</span>
+        </li>
+      </ul>
+    </section>
+  </div>
+
+
+</body></html>

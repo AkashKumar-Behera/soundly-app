@@ -1,0 +1,189 @@
+package com.zemx.soundly.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.zemx.soundly.AppVm
+import com.zemx.soundly.data.Demo
+import com.zemx.soundly.data.formatTime
+import com.zemx.soundly.player.PlayerUi
+import com.zemx.soundly.ui.components.*
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.offset
+import com.zemx.soundly.ui.theme.LocalTint
+import com.zemx.soundly.ui.theme.SC
+import com.zemx.soundly.ui.theme.SS
+import com.zemx.soundly.ui.theme.ST
+import com.zemx.soundly.ui.theme.SoundlyTheme
+import com.zemx.soundly.ui.theme.Tint
+
+private fun tintName(tint: Tint): String = when {
+    tint.color == SC.Primary -> "Soundly green"
+    else -> {
+        val hsv = FloatArray(3)
+        android.graphics.Color.RGBToHSV((tint.color.red * 255).toInt(), (tint.color.green * 255).toInt(), (tint.color.blue * 255).toInt(), hsv)
+        when {
+            hsv[0] < 15 || hsv[0] >= 345 -> "Crimson"
+            hsv[0] < 45 -> "Amber"
+            hsv[0] < 70 -> "Gold"
+            hsv[0] < 165 -> "Green"
+            hsv[0] < 200 -> "Teal"
+            hsv[0] < 260 -> "Blue"
+            hsv[0] < 310 -> "Violet"
+            else -> "Rose"
+        }
+    }
+}
+
+@Composable
+fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueue: () -> Unit, onMenu: () -> Unit) {
+    val ui = vm.player.ui.collectAsStateCompat()
+    val tint = rememberTint(ui.song, vm.dynamicColor)
+    val ctx = LocalContext.current
+    NowPlayingContent(
+        ui = ui, tint = tint, dynamic = vm.dynamicColor,
+        onBack = onBack, onMenu = onMenu, onLyrics = onLyrics, onQueue = onQueue,
+        onLike = { ui.song?.let(vm::toggleLike) },
+        onSeek = { f -> vm.player.seekTo((f * ui.durationMs).toLong()) },
+        onPrev = vm.player::previous, onToggle = vm.player::toggle, onNext = vm.player::next,
+        onShuffle = { vm.player.setShuffle(!ui.shuffle) }, onRepeat = { vm.player.setRepeat(!ui.repeat) },
+        onShare = {
+            ui.song?.let { s ->
+                val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${s.title} · ${s.artist} on Soundly")
+                ctx.startActivity(android.content.Intent.createChooser(i, "Share"))
+            }
+        },
+        onCast = { vm.toast = "Casting is not available yet" },
+    )
+}
+
+@Composable
+fun NowPlayingContent(
+    ui: PlayerUi, tint: Tint, dynamic: Boolean,
+    onBack: () -> Unit, onMenu: () -> Unit, onLyrics: () -> Unit, onQueue: () -> Unit, onLike: () -> Unit, onSeek: (Float) -> Unit,
+    onPrev: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onShuffle: () -> Unit, onRepeat: () -> Unit, onShare: () -> Unit, onCast: () -> Unit,
+) {
+    val song = ui.song
+    CompositionLocalProvider(LocalTint provides tint) {
+        Box(Modifier.fillMaxSize().background(SC.Graphite)) {
+            // Dynamic album-art wash: h-80, tint at 20%
+            Box(Modifier.fillMaxWidth().height(320.dp).background(tint.color.copy(alpha = 0.2f)))
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp)) {
+                TopRow(
+                    Modifier.offset12(), horizontalPadding = 0.dp,
+                    start = { BackBtn(onBack) },
+                    center = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Txt("Playing from ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant)
+                            Txt(if (dynamic) "Dynamic colour · ${tintName(tint)}" else "Soundly", ST.LabelSm)
+                        }
+                    },
+                    end = { IconBtn("more_vert", "More options", onMenu) },
+                )
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val cover = minOf(maxWidth, (maxHeight - 340.dp)).coerceAtLeast(120.dp)
+                    Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Cover(song, Modifier.size(cover), SS.Expressive)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Txt(song?.title ?: "Nothing playing", ST.HeadlineLg)
+                                Txt(song?.artist ?: "", ST.BodyLg, SC.OnSurfaceVariant)
+                            }
+                            val liked = song?.liked == true
+                            Box(Modifier.size(48.dp).clip(SS.Morph).background(SC.Surface).tap(onLike, 0.9f, desc = "Like song"), contentAlignment = Alignment.Center) {
+                                MIcon("favorite", 24.dp, if (liked) tint.color else SC.OnSurfaceVariant, filled = liked)
+                            }
+                        }
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val frac = if (ui.durationMs > 0) ui.positionMs.toFloat() / ui.durationMs else 0f
+                            WavySeekBar(frac, ui.playing, tint.color, onSeek)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Txt(formatTime((ui.positionMs / 1000).toInt()), ST.MonoSm, SC.OnSurfaceVariant)
+                                Txt(formatTime((ui.durationMs / 1000).toInt()), ST.MonoSm, SC.OnSurfaceVariant)
+                            }
+                        }
+                        TransportGroup(ui, tint, onPrev, onToggle, onNext)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ToggleHalf("shuffle", "Shuffle", ui.shuffle, tint, SS.GroupStartSm, onShuffle)
+                            ToggleHalf("repeat", "Repeat", ui.repeat, tint, SS.GroupEndSm, onRepeat)
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                    Row(Modifier.clip(SS.Full).background(SC.Surface).padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ToolbarBtn("lyrics", "Lyrics", onLyrics)
+                        ToolbarBtn("queue_music", "Queue", onQueue)
+                        ToolbarBtn("share", "Share", onShare)
+                        ToolbarBtn("cast", "Cast", onCast)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.offset12(): Modifier = this.then(Modifier.layoutNegative())
+
+/** The header bleeds 12dp past the 24dp page padding (`-mx-3`), so its buttons start at x = 12. */
+private fun Modifier.layoutNegative(): Modifier = this.then(
+    Modifier.layout { m, c ->
+        val w = c.maxWidth + 24.dp.roundToPx()
+        val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+        layout(c.maxWidth, p.height) { p.place(-12.dp.roundToPx(), 0) }
+    },
+)
+
+@Composable
+private fun ToggleHalf(icon: String, label: String, active: Boolean, tint: Tint, shape: androidx.compose.ui.graphics.Shape, onClick: () -> Unit) {
+    Row(
+        Modifier.height(44.dp).clip(shape).background(if (active) tint.color else SC.Surface).tap(onClick, 0.95f, desc = label).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        MIcon(icon, 18.dp, if (active) tint.on else SC.OnSurfaceVariant)
+        Txt(label, ST.LabelMd, if (active) tint.on else SC.OnSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ToolbarBtn(icon: String, desc: String, onClick: () -> Unit) {
+    Box(Modifier.size(48.dp, 44.dp).clip(SS.Full).tap(onClick, 0.9f, desc = desc), contentAlignment = Alignment.Center) { MIcon(icon, 20.dp, SC.OnSurface) }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
+@Composable
+private fun NowPlayingPreview() = SoundlyTheme {
+    NowPlayingContent(
+        PlayerUi(listOf(Demo.velvet), 0, true, 114_000, 228_000, false, true, "Velvet Hours"),
+        Tint(SC.TintCrimson, SC.OnTintCrimson), true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+    )
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
+@Composable
+private fun NowPlayingAmberPreview() = SoundlyTheme {
+    NowPlayingContent(
+        PlayerUi(listOf(Demo.nocturne), 0, true, 204_000, 312_000, false, true, "Analog Warmth"),
+        Tint(SC.TintAmber, SC.OnTintAmber), true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+    )
+}

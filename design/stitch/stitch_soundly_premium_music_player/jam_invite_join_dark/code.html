@@ -1,0 +1,202 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jam Invite &amp; Join (Dark) — Soundly</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'graphite': '#121214',
+        'background': '#121214',
+        'on-background': '#FFFFFF',
+        'surface': '#121214',
+        'surface-container-lowest': '#0E0E10',
+        'surface-container-low': '#161619',
+        'surface-container': '#1C1C20',
+        'surface-container-high': '#242429',
+        'surface-container-highest': '#2E2E34',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#A1A1AA',
+        'primary': '#1DB954',
+        'on-primary': '#08140C',
+        'primary-container': '#1DB954',
+        'on-primary-container': '#08140C',
+        'tint-crimson': '#D64A55',
+        'on-tint-crimson': '#101011',
+        'tint-amber': '#D99B38',
+        'on-tint-amber': '#121214',
+        'secondary': '#A1A1AA',
+        'on-secondary': '#121214',
+        'secondary-container': '#242429',
+        'on-secondary-container': '#FFFFFF',
+        'tertiary': '#1DB954',
+        'on-tertiary': '#08140C',
+        'tertiary-container': '#242429',
+        'on-tertiary-container': '#FFFFFF',
+        'outline': '#71717A',
+        'outline-variant': '#27272D',
+        'error': '#F87171',
+        'on-error': '#121214',
+        'error-container': '#450A0A',
+        'on-error-container': '#FEE2E2',
+        'scrim': '#000000',
+        'shadow': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'morph': '20px',
+        'expressive': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.7px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'tap-feedback': '120ms',
+        'spring-expressive': '300ms',
+      },
+      transitionDelay: {
+        'tap-feedback': '0ms',
+        'spring-expressive': '0ms',
+      },
+      transitionTimingFunction: {
+        'tap-feedback': 'ease-out',
+        'spring-expressive': 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-graphite text-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-surface-container-low pb-gutter-xl flex flex-col" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Sheet Handle + Header -->
+    <div class="pt-3 pb-2 flex justify-center">
+      <div class="w-9 h-1 rounded-full bg-outline"></div>
+    </div>
+    <header class="px-gutter-lg py-gutter-sm flex items-center justify-between">
+      <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">Invite to Jam</h1>
+      <button type="button" aria-label="Close" class="w-12 h-12 -mr-3 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container">
+        <span class="material-symbols-outlined text-2xl">close</span>
+      </button>
+    </header>
+
+    <main class="px-gutter-lg pt-gutter-md flex flex-col gap-gutter-xl">
+      <!-- Share Jam Code Card -->
+      <section class="rounded-expressive bg-surface-container p-gutter-lg flex flex-col items-center text-center gap-gutter-md" aria-label="Jam invite code">
+        <div class="flex items-center -space-x-3">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDXdpaELcfxaLFX0vZEzgLwgvLMM5mtvRp2AiIeWXBc0rcu2WqEu7Mfdbrofl6yzb2yh_uyw6QG_uvUwfXgMX-jtEfKUAhd8d5qbAzPtN5pWtyRyjpkt5TWmRJ6NoMfl01JGJKgh11Ahj-uSWm4rOmAgzEHEoUpKxg9_Ov8oE3JaMu1wxxpU89Qhw_lE_gNYY3jdplwJzEbyP0nmQNNkRbusL_fLHhCskiF2BlCBE11--wBVmx1" alt="Akash" class="w-14 h-14 rounded-full object-cover ring-2 ring-surface-container">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrAFdO0V6FKnXD6_Qedb9xJh7GHvlvGZHNDWGHh0bxmqOJHESG-CN3rWCk2PJW3u86lsdNqm3ezQO5Np7DbF4S7jV_sQJSy8cFsTFTfZSEukAkqyWXSuPMyHACvyOu_8QR779FETo6XcLaUjeMEFX6c61WReMSQoGgkfqCuROw9NsN2jJAbGL3fzdx8r7af0gmYgpH8ZGkBWwI7CVRgbitQIH5le2B8lPt1x7X5nrv-Nk_n5VQ" alt="Maya" class="w-14 h-14 rounded-full object-cover ring-2 ring-surface-container">
+        </div>
+        <div class="flex flex-col gap-1">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Session code</span>
+          <span data-design-text-token="display-lg-mobile" class="font-mono text-display-lg-mobile text-primary tracking-widest">SND-4829</span>
+        </div>
+        <!-- M3 Expressive Button Group -->
+        <div class="w-full grid grid-cols-2 gap-gutter-sm">
+          <button type="button" class="min-h-[48px] rounded-full bg-surface-container-high text-on-surface font-label text-label-lg inline-flex items-center justify-center gap-2 hover:bg-surface-container-highest">
+            <span class="material-symbols-outlined text-xl" aria-hidden="true">content_copy</span>
+            <span>Copy link</span>
+          </button>
+          <button type="button" class="min-h-[48px] rounded-full bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined text-xl" aria-hidden="true">share</span>
+            <span>Share</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Join by Code -->
+      <section class="flex flex-col gap-gutter-sm" aria-label="Join a Jam">
+        <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Join a friend&#39;s Jam</h2>
+        <div class="flex items-center gap-gutter-sm">
+          <input type="text" placeholder="Enter code (e.g. SND-4829)" aria-label="Jam invite code" class="flex-1 h-12 rounded-full bg-surface-container border border-outline-variant px-gutter-md font-mono text-body-md text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-0">
+          <button type="button" class="h-12 px-5 rounded-full bg-primary text-on-primary font-label text-label-lg shrink-0">Join</button>
+        </div>
+      </section>
+
+      <!-- Nearby Friends -->
+      <section class="flex flex-col gap-gutter-sm" aria-label="Friends">
+        <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface">Friends</h2>
+        <ul class="divide-y divide-outline-variant">
+          <li class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAFdO0V6FKnXD6_Qedb9xJh7GHvlvGZHNDWGHh0bxmqOJHESG-CN3rWCk2PJW3u86lsdNqm3ezQO5Np7DbF4S7jV_sQJSy8cFsTFTfZSEukAkqyWXSuPMyHACvyOu_8QR779FETo6XcLaUjeMEFX6c61WReMSQoGgkfqCuROw9NsN2jJAbGL3fzdx8r7af0gmYgpH8ZGkBWwI7CVRgbitQIH5le2B8lPt1x7X5nrv-Nk_n5VQ" alt="Maya" class="w-11 h-11 rounded-full object-cover shrink-0">
+              <div class="min-w-0 flex flex-col">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Maya</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-primary truncate">In this Jam</span>
+              </div>
+            </div>
+            <span class="px-3 py-1.5 rounded-full bg-primary/20 text-primary font-label text-label-md shrink-0">Connected</span>
+          </li>
+
+          <li class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <div class="w-11 h-11 rounded-full bg-surface-container-high flex items-center justify-center font-title text-title-md text-on-surface shrink-0">R</div>
+              <div class="min-w-0 flex flex-col">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Rohan</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Listening to Four Tet</span>
+              </div>
+            </div>
+            <button type="button" class="min-h-[40px] px-4 rounded-full bg-surface-container-high text-on-surface font-label text-label-md hover:bg-surface-container-highest shrink-0">Invite</button>
+          </li>
+
+          <li class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <div class="w-11 h-11 rounded-full bg-surface-container-high flex items-center justify-center font-title text-title-md text-on-surface shrink-0">E</div>
+              <div class="min-w-0 flex flex-col">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Elena</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Active 10m ago</span>
+              </div>
+            </div>
+            <button type="button" class="min-h-[40px] px-4 rounded-full bg-surface-container-high text-on-surface font-label text-label-md hover:bg-surface-container-highest shrink-0">Invite</button>
+          </li>
+        </ul>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>

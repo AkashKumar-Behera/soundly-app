@@ -1,0 +1,261 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jam (Dark) — Soundly</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'graphite': '#121214',
+        'background': '#121214',
+        'on-background': '#FFFFFF',
+        'surface': '#121214',
+        'surface-container-lowest': '#0E0E10',
+        'surface-container-low': '#161619',
+        'surface-container': '#1C1C20',
+        'surface-container-high': '#242429',
+        'surface-container-highest': '#2E2E34',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#A1A1AA',
+        'primary': '#1DB954',
+        'on-primary': '#08140C',
+        'primary-container': '#1DB954',
+        'on-primary-container': '#08140C',
+        'tint-crimson': '#D64A55',
+        'on-tint-crimson': '#101011',
+        'tint-amber': '#D99B38',
+        'on-tint-amber': '#121214',
+        'secondary': '#A1A1AA',
+        'on-secondary': '#121214',
+        'secondary-container': '#242429',
+        'on-secondary-container': '#FFFFFF',
+        'tertiary': '#1DB954',
+        'on-tertiary': '#08140C',
+        'tertiary-container': '#242429',
+        'on-tertiary-container': '#FFFFFF',
+        'outline': '#71717A',
+        'outline-variant': '#27272D',
+        'error': '#F87171',
+        'on-error': '#121214',
+        'error-container': '#450A0A',
+        'on-error-container': '#FEE2E2',
+        'scrim': '#000000',
+        'shadow': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'morph': '20px',
+        'expressive': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.7px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'tap-feedback': '120ms',
+        'spring-expressive': '300ms',
+      },
+      transitionDelay: {
+        'tap-feedback': '0ms',
+        'spring-expressive': '0ms',
+      },
+      transitionTimingFunction: {
+        'tap-feedback': 'ease-out',
+        'spring-expressive': 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-graphite text-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto relative bg-graphite pb-[160px]" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Flexible Top App Bar -->
+    <header class="px-gutter-lg pt-gutter-xl pb-gutter-md flex items-center justify-between gap-gutter-md">
+      <h1 data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-on-surface">Jam</h1>
+      <button type="button" aria-label="Jam settings" class="w-12 h-12 -mr-3 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface">
+        <span class="material-symbols-outlined text-2xl">more_vert</span>
+      </button>
+    </header>
+
+    <main class="px-gutter-lg flex flex-col gap-gutter-xl">
+      <!-- Connected Avatars + Live Listening Status -->
+      <section class="rounded-expressive bg-surface-container p-gutter-lg flex flex-col gap-gutter-lg" aria-label="Live listening session">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <div class="flex flex-col items-center gap-gutter-xs shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBTj4uuUrDKaJfMupdWzeOq24vVe8AK5xTfhD44QfyB-y6z02I7S-x-HMJmolacmPwkYZ1_uOxeCCcAmfEZ3VlUWMjNv9q-Tjtt8DPKdJjVc1M4W3I4Q-oG7VtHaDy7NLfxtvPA6LKdlj3QwYsl2DOPxFQN-za5-igauxVvWKNrQ9fMFjRQ4X9lv-BS5sQQznoLd0k6xEPJulMZc70fwcpRHhXG4O_lNeQdhOl-vosAo1ypfFlt" alt="Akash" class="w-14 h-14 rounded-full object-cover">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Akash</span>
+          </div>
+
+          <div class="flex-1 flex flex-col items-center gap-1 px-gutter-sm">
+            <div class="w-full h-1 bg-primary rounded-full"></div>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-primary">Listening live</span>
+          </div>
+
+          <div class="flex flex-col items-center gap-gutter-xs shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrAFdO0V6FKnXD6_Qedb9xJh7GHvlvGZHNDWGHh0bxmqOJHESG-CN3rWCk2PJW3u86lsdNqm3ezQO5Np7DbF4S7jV_sQJSy8cFsTFTfZSEukAkqyWXSuPMyHACvyOu_8QR779FETo6XcLaUjeMEFX6c61WReMSQoGgkfqCuROw9NsN2jJAbGL3fzdx8r7af0gmYgpH8ZGkBWwI7CVRgbitQIH5le2B8lPt1x7X5nrv-Nk_n5VQ" alt="Maya" class="w-14 h-14 rounded-full object-cover">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Maya</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-gutter-md pt-gutter-sm border-t border-outline-variant">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDEmRKv1NdJh1UkLcQxD_EjM15uoKCVmBo7OEl-QOqE-6VT9qdo1HUfR09xSqhq-E-aVlVsNZfHAI7MlRYFZScNVJvSOO0K6U8o1_tQmR_35ZhJjF3yv-F6GwTUMNAu8xqE84e_vPcm40rqP3R0WpcgHCXIP-0Ab7R2QGZgLvGlxMaSl19Cm7ZqN32ZAaato57hvFbv58hXlK44zbpP4xYNMJv6mZLaLQABtxuopMf-fsUJongfZ1NgdA" alt="Afterglow in Tokyo" class="w-12 h-12 rounded-md object-cover shrink-0">
+          <div class="min-w-0 flex-1 flex flex-col">
+            <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Afterglow in Tokyo</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Kiasmos · Synced</span>
+          </div>
+        </div>
+
+        <!-- M3 Expressive Button Group -->
+        <div class="flex items-center gap-gutter-sm">
+          <button type="button" class="flex-1 min-h-[48px] rounded-l-full rounded-r-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-lg" aria-hidden="true">person_add</span>
+            <span data-design-text-token="label-lg">Invite</span>
+          </button>
+          <button type="button" class="min-h-[48px] px-gutter-md rounded-r-full rounded-l-md bg-surface-container-high text-on-surface font-label text-label-lg">
+            <span data-design-text-token="label-lg">Leave</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Shared Queue List -->
+      <section class="flex flex-col gap-gutter-sm pb-gutter-md" aria-label="Shared queue">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Shared queue</h2>
+          <button type="button" class="min-h-[48px] px-gutter-sm text-primary font-label text-label-lg">+ Add track</button>
+        </div>
+
+        <ul class="divide-y divide-outline-variant">
+          <li class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAtp9SrtgeZwFSUSMvHrkAE1RT0es2Y3y9Im5bwPdE6XSX7NxpljNvzBO4cO78GLAFhwsVMPT48e6nkF0hYqrv-g-KteWO28wOxbJmyFuT8laantWnNGC1ofIYZOjDEYyUYbH-DuKVWXRz-7Qbr1zTyA8oYv_4NlrLzbJ506CIBOb-x0oK5b8dUMaVc40FBwk0yw1AxeTg9ygZHAxvNpX5pCr-rVHEZo0yXijeWy9SUlOW98VWgQ4Yq" alt="Nocturne IV" class="w-12 h-12 rounded-md object-cover shrink-0">
+              <div class="min-w-0 flex flex-col">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Nocturne IV</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Nils Frahm · Added by Maya</span>
+              </div>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">5:12</span>
+          </li>
+
+          <li class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCRltHaQOAfWiCnoIu7aTRNhvkTltACW6bqReCEhHtpqIpLl84FQkGubzdCdaHsFBSmz6O0Cv-1ysOOyH5T2ngnIDR3ty5Kl8QKFUV1kAuhPv-5Cf3XWqNRps1-TD03SJD8MEidxQTjo8dQkMhuL20pD-JZGzhQXtYRsFl8FQgE3OCcDMuqJuqQMN2k_VsCV4Vf9GErEPOnfw4qCFQwxTKVGEtdds7nCKHSmgP2THowmjH-kEJD" alt="Velvet Horizon" class="w-12 h-12 rounded-md object-cover shrink-0">
+              <div class="min-w-0 flex flex-col">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Velvet Horizon</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Kelela · Added by Akash</span>
+              </div>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">3:48</span>
+          </li>
+
+          <li class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBYuzzwq12J5VUh73sCJ5XZViv8Lxej1Q1A8KfsBEzpN9L2ICSEydoyye0LNGsHUCaFfVdbWaWhLgGJDNBQxuVKxlYIyI5OYY4xZQpGO8KmfNSwEVYygfaPGlVLK5zUM3OWudLVANhI-0LIzqCHmwPNJK1OpBeQlmF-OD20zORdPOWl9b8OJl9XfPnUFYDDmLlXUbZMXw5xpb2ca1ysdYV2Du8g77ZhFdjgFwdfn_kxXvqalws" alt="Midnight Drift" class="w-12 h-12 rounded-md object-cover shrink-0">
+              <div class="min-w-0 flex flex-col">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Midnight Drift</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Rival Consoles · Added by Maya</span>
+              </div>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0">4:26</span>
+          </li>
+        </ul>
+      </section>
+    </main>
+
+    <!-- Slim Mini Player + M3 Navigation Bar with Pill Indicator -->
+    <div class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-30 bg-surface-container-low">
+      <div class="relative bg-surface-container px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDEmRKv1NdJh1UkLcQxD_EjM15uoKCVmBo7OEl-QOqE-6VT9qdo1HUfR09xSqhq-E-aVlVsNZfHAI7MlRYFZScNVJvSOO0K6U8o1_tQmR_35ZhJjF3yv-F6GwTUMNAu8xqE84e_vPcm40rqP3R0WpcgHCXIP-0Ab7R2QGZgLvGlxMaSl19Cm7ZqN32ZAaato57hvFbv58hXlK44zbpP4xYNMJv6mZLaLQABtxuopMf-fsUJongfZ1NgdA" alt="Afterglow in Tokyo" class="w-11 h-11 rounded-md object-cover shrink-0">
+          <div class="min-w-0 flex flex-col">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface truncate">Afterglow in Tokyo</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant truncate">Kiasmos</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" aria-label="Pause" class="w-11 h-11 rounded-morph bg-primary text-on-primary flex items-center justify-center transition-transform duration-spring-expressive ease-spring-expressive active:scale-90">
+            <span class="material-symbols-outlined text-xl" style="font-variation-settings: &#39;FILL&#39; 1;">pause</span>
+          </button>
+          <button type="button" aria-label="Next track" class="w-11 h-11 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface">
+            <span class="material-symbols-outlined text-2xl">skip_next</span>
+          </button>
+        </div>
+        <div class="absolute bottom-0 left-0 right-0 h-1 bg-surface-container-highest">
+          <div class="h-full w-1/2 bg-primary"></div>
+        </div>
+      </div>
+
+      <nav aria-label="Primary navigation" class="px-gutter-sm py-2 grid grid-cols-4 items-center bg-surface-container-low border-t border-outline-variant">
+        <a href="#home" class="min-h-[48px] flex flex-col items-center justify-center gap-1 text-on-surface-variant hover:text-on-surface">
+          <span class="w-16 h-8 rounded-full flex items-center justify-center">
+            <span class="material-symbols-outlined text-xl">home</span>
+          </span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Home</span>
+        </a>
+        <a href="#search" class="min-h-[48px] flex flex-col items-center justify-center gap-1 text-on-surface-variant hover:text-on-surface">
+          <span class="w-16 h-8 rounded-full flex items-center justify-center">
+            <span class="material-symbols-outlined text-xl">search</span>
+          </span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Search</span>
+        </a>
+        <a href="#library" class="min-h-[48px] flex flex-col items-center justify-center gap-1 text-on-surface-variant hover:text-on-surface">
+          <span class="w-16 h-8 rounded-full flex items-center justify-center">
+            <span class="material-symbols-outlined text-xl">library_music</span>
+          </span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Library</span>
+        </a>
+        <a href="#jam" aria-current="page" class="min-h-[48px] flex flex-col items-center justify-center gap-1 text-primary">
+          <span class="w-16 h-8 rounded-full bg-primary/20 flex items-center justify-center">
+            <span class="material-symbols-outlined text-xl" style="font-variation-settings: &#39;FILL&#39; 1;">group</span>
+          </span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Jam</span>
+        </a>
+      </nav>
+    </div>
+  </div>
+
+
+</body></html>

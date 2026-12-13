@@ -1,0 +1,183 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Empty &amp; Loading States (Dark) — Soundly</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'graphite': '#121214',
+        'background': '#121214',
+        'on-background': '#FFFFFF',
+        'surface': '#121214',
+        'surface-container-lowest': '#0E0E10',
+        'surface-container-low': '#161619',
+        'surface-container': '#1C1C20',
+        'surface-container-high': '#242429',
+        'surface-container-highest': '#2E2E34',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#A1A1AA',
+        'primary': '#1DB954',
+        'on-primary': '#08140C',
+        'primary-container': '#1DB954',
+        'on-primary-container': '#08140C',
+        'tint-crimson': '#D64A55',
+        'on-tint-crimson': '#101011',
+        'tint-amber': '#D99B38',
+        'on-tint-amber': '#121214',
+        'secondary': '#A1A1AA',
+        'on-secondary': '#121214',
+        'secondary-container': '#242429',
+        'on-secondary-container': '#FFFFFF',
+        'tertiary': '#1DB954',
+        'on-tertiary': '#08140C',
+        'tertiary-container': '#242429',
+        'on-tertiary-container': '#FFFFFF',
+        'outline': '#71717A',
+        'outline-variant': '#27272D',
+        'error': '#F87171',
+        'on-error': '#121214',
+        'error-container': '#450A0A',
+        'on-error-container': '#FEE2E2',
+        'scrim': '#000000',
+        'shadow': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'morph': '20px',
+        'expressive': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.7px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'tap-feedback': '120ms',
+        'spring-expressive': '300ms',
+      },
+      transitionDelay: {
+        'tap-feedback': '0ms',
+        'spring-expressive': '0ms',
+      },
+      transitionTimingFunction: {
+        'tap-feedback': 'ease-out',
+        'spring-expressive': 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-graphite text-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-graphite pb-gutter-xl" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Top App Bar -->
+    <header class="px-gutter-lg pt-gutter-md pb-gutter-md flex flex-col gap-gutter-sm">
+      <div class="flex items-center justify-between">
+        <button type="button" aria-label="Back" class="w-12 h-12 -ml-3 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container">
+          <span class="material-symbols-outlined text-2xl">arrow_back</span>
+        </button>
+      </div>
+      <h1 data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-on-surface">Empty &amp; loading</h1>
+    </header>
+
+    <main class="px-gutter-lg flex flex-col gap-gutter-xl">
+      <!-- 1. M3 Expressive Wavy Loading State -->
+      <section class="rounded-expressive bg-surface-container p-gutter-lg flex flex-col gap-gutter-md" aria-label="Loading state">
+        <div class="flex flex-col items-center text-center gap-gutter-sm py-gutter-sm">
+          <!-- M3 Expressive Wavy Loading Indicator -->
+          <svg class="w-12 h-12 text-primary" viewBox="0 0 48 48" fill="none" aria-label="Loading">
+            <path d="M24 5 C27 5, 29 8.5, 32.5 9.5 C36 10.5, 39.5 8.5, 41.5 11.5 C43.5 14.5, 40.5 18, 41.5 21.5 C42.5 25, 45.5 27, 44.5 30.5 C43.5 34, 39.5 34.5, 37.5 37.5 C35.5 40.5, 36.5 44, 33 45 C29.5 46, 27.5 42.5, 24 42.5 C20.5 42.5, 18.5 46, 15 45 C11.5 44, 12.5 40.5, 10.5 37.5 C8.5 34.5, 4.5 34, 3.5 30.5 C2.5 27, 5.5 25, 6.5 21.5 C7.5 18, 4.5 14.5, 6.5 11.5 C8.5 8.5, 12 10.5, 15.5 9.5 C19 8.5, 21 5, 24 5 Z" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+          <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Syncing your library</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Fetching playlists and offline tracks</span>
+        </div>
+        <!-- Skeleton Rows -->
+        <div class="flex flex-col gap-gutter-sm" aria-hidden="true">
+          <div class="flex items-center gap-gutter-md">
+            <div class="w-12 h-12 rounded-md bg-surface-container-high shrink-0"></div>
+            <div class="flex-1 flex flex-col gap-2">
+              <div class="h-3.5 w-3/4 rounded-full bg-surface-container-high"></div>
+              <div class="h-3 w-1/2 rounded-full bg-surface-container-highest"></div>
+            </div>
+          </div>
+          <div class="flex items-center gap-gutter-md">
+            <div class="w-12 h-12 rounded-md bg-surface-container-high shrink-0"></div>
+            <div class="flex-1 flex flex-col gap-2">
+              <div class="h-3.5 w-2/3 rounded-full bg-surface-container-high"></div>
+              <div class="h-3 w-2/5 rounded-full bg-surface-container-highest"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Empty State: No Downloads -->
+      <section class="rounded-expressive bg-surface-container p-gutter-lg flex flex-col items-center text-center gap-gutter-md" aria-label="No downloads empty state">
+        <div class="w-16 h-16 rounded-morph bg-surface-container-high flex items-center justify-center text-primary">
+          <span class="material-symbols-outlined text-3xl" aria-hidden="true">download_for_offline</span>
+        </div>
+        <div class="flex flex-col gap-1">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">No downloads yet</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Save albums and playlists to listen on flights or offline.</p>
+        </div>
+        <button type="button" class="min-h-[48px] px-6 rounded-full bg-primary text-on-primary font-label text-label-lg">Browse playlists</button>
+      </section>
+
+      <!-- 3. Empty State: Empty Playlist -->
+      <section class="rounded-expressive bg-surface-container p-gutter-lg flex flex-col items-center text-center gap-gutter-md" aria-label="Empty playlist state">
+        <div class="w-16 h-16 rounded-morph bg-surface-container-high flex items-center justify-center text-on-surface-variant">
+          <span class="material-symbols-outlined text-3xl" aria-hidden="true">queue_music</span>
+        </div>
+        <div class="flex flex-col gap-1">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">This playlist is empty</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">Search for tracks or import from YouTube to get started.</p>
+        </div>
+        <button type="button" class="min-h-[48px] px-6 rounded-full bg-surface-container-high text-on-surface font-label text-label-lg hover:bg-surface-container-highest">Add songs</button>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>

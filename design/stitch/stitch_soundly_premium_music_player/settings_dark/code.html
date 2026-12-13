@@ -1,0 +1,239 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings (Dark) — Soundly</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'graphite': '#121214',
+        'background': '#121214',
+        'on-background': '#FFFFFF',
+        'surface': '#121214',
+        'surface-container-lowest': '#0E0E10',
+        'surface-container-low': '#161619',
+        'surface-container': '#1C1C20',
+        'surface-container-high': '#242429',
+        'surface-container-highest': '#2E2E34',
+        'on-surface': '#FFFFFF',
+        'on-surface-variant': '#A1A1AA',
+        'primary': '#1DB954',
+        'on-primary': '#08140C',
+        'primary-container': '#1DB954',
+        'on-primary-container': '#08140C',
+        'tint-crimson': '#D64A55',
+        'on-tint-crimson': '#101011',
+        'tint-amber': '#D99B38',
+        'on-tint-amber': '#121214',
+        'secondary': '#A1A1AA',
+        'on-secondary': '#121214',
+        'secondary-container': '#242429',
+        'on-secondary-container': '#FFFFFF',
+        'tertiary': '#1DB954',
+        'on-tertiary': '#08140C',
+        'tertiary-container': '#242429',
+        'on-tertiary-container': '#FFFFFF',
+        'outline': '#71717A',
+        'outline-variant': '#27272D',
+        'error': '#F87171',
+        'on-error': '#121214',
+        'error-container': '#450A0A',
+        'on-error-container': '#FEE2E2',
+        'scrim': '#000000',
+        'shadow': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'morph': '20px',
+        'expressive': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.7px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'tap-feedback': '120ms',
+        'spring-expressive': '300ms',
+      },
+      transitionDelay: {
+        'tap-feedback': '0ms',
+        'spring-expressive': '0ms',
+      },
+      transitionTimingFunction: {
+        'tap-feedback': 'ease-out',
+        'spring-expressive': 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-graphite text-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-graphite pb-gutter-xl" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Flexible Large Top App Bar -->
+    <header class="px-gutter-lg pt-gutter-md pb-gutter-md flex flex-col gap-gutter-sm">
+      <div class="flex items-center justify-between">
+        <button type="button" aria-label="Back" class="w-12 h-12 -ml-3 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container">
+          <span class="material-symbols-outlined text-2xl">arrow_back</span>
+        </button>
+      </div>
+      <h1 data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-on-surface">Settings</h1>
+    </header>
+
+    <main class="px-gutter-lg flex flex-col gap-gutter-lg">
+      <!-- Theme Connected Toggle Button Group -->
+      <section class="flex flex-col gap-gutter-sm" aria-label="Appearance">
+        <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Theme</span>
+        <div role="group" aria-label="Theme mode" class="grid grid-cols-3 gap-0.5 rounded-full overflow-hidden">
+          <button type="button" aria-pressed="true" class="min-h-[48px] bg-primary text-on-primary font-label text-label-lg flex items-center justify-center gap-1.5 rounded-l-full">
+            <span class="material-symbols-outlined text-lg" style="font-variation-settings: &#39;FILL&#39; 1;">dark_mode</span>
+            <span>Dark</span>
+          </button>
+          <button type="button" aria-pressed="false" class="min-h-[48px] bg-surface-container-high text-on-surface-variant font-label text-label-lg flex items-center justify-center gap-1.5 hover:text-on-surface">
+            <span class="material-symbols-outlined text-lg">light_mode</span>
+            <span>Light</span>
+          </button>
+          <button type="button" aria-pressed="false" class="min-h-[48px] bg-surface-container-high text-on-surface-variant font-label text-label-lg flex items-center justify-center gap-1.5 rounded-r-full hover:text-on-surface">
+            <span class="material-symbols-outlined text-lg">contrast</span>
+            <span>System</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Dynamic Colour Toggle -->
+      <section class="rounded-expressive bg-surface-container px-gutter-md py-gutter-md flex items-center justify-between gap-gutter-md" aria-label="Dynamic colour">
+        <div class="min-w-0 flex flex-col gap-0.5">
+          <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Dynamic colour</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Tint player and controls from album art</span>
+        </div>
+        <button type="button" role="switch" aria-checked="true" aria-label="Dynamic colour" class="w-13 h-8 w-[52px] rounded-full bg-primary p-1 flex items-center justify-end shrink-0 transition-all duration-spring-expressive ease-spring-expressive">
+          <span class="w-6 h-6 rounded-full bg-on-primary flex items-center justify-center">
+            <span class="material-symbols-outlined text-sm text-primary" aria-hidden="true">check</span>
+          </span>
+        </button>
+      </section>
+
+      <!-- Settings List Rows -->
+      <section aria-label="Preferences">
+        <ul class="divide-y divide-outline-variant">
+          <li>
+            <a href="#audio-quality" class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span class="material-symbols-outlined text-2xl text-on-surface-variant shrink-0" aria-hidden="true">graphic_eq</span>
+                <div class="min-w-0 flex flex-col">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Audio quality</span>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Lossless · 24-bit / 48 kHz</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-xl text-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+          </li>
+
+          <li>
+            <a href="#downloads-storage" class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span class="material-symbols-outlined text-2xl text-on-surface-variant shrink-0" aria-hidden="true">download_for_offline</span>
+                <div class="min-w-0 flex flex-col">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Downloads and storage</span>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant tabular-nums">1.4 GB used · Wi-Fi only</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-xl text-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+          </li>
+
+          <li>
+            <a href="#notifications" class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span class="material-symbols-outlined text-2xl text-on-surface-variant shrink-0" aria-hidden="true">notifications</span>
+                <div class="min-w-0 flex flex-col">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Notifications</span>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">New releases &amp; Jam invites</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-xl text-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+          </li>
+
+          <li>
+            <a href="#account" class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span class="material-symbols-outlined text-2xl text-on-surface-variant shrink-0" aria-hidden="true">person</span>
+                <div class="min-w-0 flex flex-col">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Account</span>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">akash@soundly.fm · Hi-Fi Plan</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-xl text-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+          </li>
+
+          <li>
+            <a href="#about" class="py-gutter-sm min-h-[64px] flex items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span class="material-symbols-outlined text-2xl text-on-surface-variant shrink-0" aria-hidden="true">info</span>
+                <div class="min-w-0 flex flex-col">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">About</span>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Soundly 4.2 · Android 16</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-xl text-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+          </li>
+
+          <li>
+            <button type="button" class="w-full py-gutter-sm min-h-[64px] flex items-center gap-gutter-md text-error text-left">
+              <span class="material-symbols-outlined text-2xl shrink-0" aria-hidden="true">logout</span>
+              <span data-design-text-token="title-md" class="font-title text-title-md">Log out</span>
+            </button>
+          </li>
+        </ul>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>

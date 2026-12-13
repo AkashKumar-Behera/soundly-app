@@ -1,0 +1,236 @@
+package com.zemx.soundly.ui.components
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.zemx.soundly.data.Song
+import com.zemx.soundly.player.PlayerUi
+import com.zemx.soundly.ui.theme.SC
+import com.zemx.soundly.ui.theme.SS
+import com.zemx.soundly.ui.theme.ST
+import com.zemx.soundly.ui.theme.Tint
+
+/**
+ * The squiggly part of the M3 Expressive slider. The HTML draws `M0 8 Q 10 2, 20 8 T ...` in a 160x16 box;
+ * here the half wavelength is [halfWave] and the control point sits 2x the amplitude off the centre line.
+ */
+fun wavePath(width: Float, centerY: Float, amplitude: Float, halfWave: Float, phase: Float): Path {
+    val path = Path()
+    var x = -phase
+    var up = true
+    path.moveTo(x, centerY)
+    while (x < width + halfWave) {
+        val cy = centerY + (if (up) -2 else 2) * amplitude
+        path.quadraticTo(x + halfWave / 2, cy, x + halfWave, centerY)
+        x += halfWave
+        up = !up
+    }
+    return path
+}
+
+/** Wavy seek bar: wave while playing, then the tall rounded handle, then the flat remaining track. */
+@Composable
+fun WavySeekBar(
+    progress: Float,
+    playing: Boolean,
+    tint: Color,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "wave")
+    val phaseAnim by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "phase")
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(0f) }
+    val shown = if (dragging) dragValue else progress.coerceIn(0f, 1f)
+    val ampTarget by animateDpAsState(if (playing) 3.dp else 0.dp, spring(stiffness = Spring.StiffnessLow), label = "amp")
+
+    Canvas(
+        modifier.fillMaxWidth().height(28.dp)
+            .pointerInput(Unit) { detectTapGestures { o -> onSeek((o.x / size.width).coerceIn(0f, 1f)) } }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { o -> dragging = true; dragValue = (o.x / size.width).coerceIn(0f, 1f) },
+                    onDragEnd = { dragging = false; onSeek(dragValue) },
+                    onDragCancel = { dragging = false },
+                ) { change, _ -> change.consume(); dragValue = (change.position.x / size.width).coerceIn(0f, 1f) }
+            },
+    ) {
+        val d = density
+        val handleW = 6f * d
+        val handleH = 24f * d
+        val gap = 4f * d
+        val total = size.width
+        val usable = total - handleW - gap
+        val playedW = (usable * shown).coerceAtLeast(0f)
+        val cy = size.height / 2
+        val stroke = 3.5f * d
+        // played wave
+        if (playedW > 0f) {
+            val halfWave = 21f * d
+            val path = wavePath(playedW, cy, ampTarget.toPx(), halfWave, phaseAnim * halfWave * 2)
+            clipRect(0f, 0f, playedW + 2f * d, size.height) {
+                drawPath(path, tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
+            }
+        }
+        // handle
+        val hx = playedW
+        drawRoundRect(tint, Offset(hx, cy - handleH / 2), Size(handleW, handleH), androidx.compose.ui.geometry.CornerRadius(handleW / 2))
+        // remaining track
+        val tx = hx + handleW + gap
+        if (tx < total) drawRoundRect(SC.SurfaceHighest, Offset(tx, cy - 2f * d), Size(total - tx, 4f * d), androidx.compose.ui.geometry.CornerRadius(2f * d))
+    }
+}
+
+/** A static squiggle with a flat remainder, used for import progress (68%). */
+@Composable
+fun SquiggleProgress(fraction: Float, color: Color, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.fillMaxWidth(fraction.coerceIn(0.05f, 1f)).height(12.dp)) {
+            val d = density
+            val path = wavePath(size.width, size.height / 2, 2.5f * d, size.width * 0.08f, 0f)
+            drawPath(path, color, style = Stroke(width = 3f * d, cap = StrokeCap.Round))
+        }
+        Box(Modifier.padding(start = 8.dp).weight(1f).height(4.dp).clip(CircleShape).background(SC.SurfaceHighest))
+    }
+}
+
+/** Shape-morphing play/pause: a pill while paused, a rounded square (20dp radius) while playing. */
+@Composable
+fun MorphPlay(
+    playing: Boolean,
+    onClick: () -> Unit,
+    tint: Tint,
+    modifier: Modifier = Modifier,
+    width: Dp = 80.dp,
+    height: Dp = 64.dp,
+    iconSize: Dp = 30.dp,
+    squareRadius: Dp = 20.dp,
+) {
+    val r by animateDpAsState(if (playing) squareRadius else height / 2, spring(0.5f, Spring.StiffnessMediumLow), label = "morph")
+    Box(
+        modifier.size(width, height).clip(RoundedCornerShape(r)).background(tint.color).tap(onClick, 0.9f, desc = if (playing) "Pause" else "Play"),
+        contentAlignment = Alignment.Center,
+    ) { MIcon(if (playing) "pause" else "play_arrow", iconSize, tint.on, filled = true) }
+}
+
+/** Previous / play-pause / next group from the master player. */
+@Composable
+fun TransportGroup(ui: PlayerUi, tint: Tint, onPrev: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(64.dp, 56.dp).clip(SS.GroupStart).background(SC.Surface).tap(onPrev, 0.9f, desc = "Previous track"), contentAlignment = Alignment.Center) {
+            MIcon("skip_previous", 30.dp, SC.OnSurface, filled = true)
+        }
+        MorphPlay(ui.playing, onToggle, tint)
+        Box(Modifier.size(64.dp, 56.dp).clip(SS.GroupEnd).background(SC.Surface).tap(onNext, 0.9f, desc = "Next track"), contentAlignment = Alignment.Center) {
+            MIcon("skip_next", 30.dp, SC.OnSurface, filled = true)
+        }
+    }
+}
+
+/** Slim mini player with the progress line along its bottom edge. */
+@Composable
+fun MiniPlayer(ui: PlayerUi, onOpen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
+    val song = ui.song ?: return
+    Box(modifier.fillMaxWidth().background(SC.Surface).tap(onOpen, 0.995f)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Cover(song, Modifier.size(44.dp), SS.Md)
+                Column(Modifier.weight(1f)) {
+                    Txt(song.title, ST.LabelLg)
+                    Txt(song.artist, ST.LabelMd, SC.OnSurfaceVariant)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(SS.Morph).background(SC.Primary).tap(onToggle, 0.9f, desc = if (ui.playing) "Pause" else "Play"), contentAlignment = Alignment.Center) {
+                    MIcon(if (ui.playing) "pause" else "play_arrow", 20.dp, SC.OnPrimary, filled = true)
+                }
+                IconBtn("skip_next", "Next track", onNext, box = 44.dp, tint = SC.OnSurfaceVariant)
+            }
+        }
+        val frac = if (ui.durationMs > 0) (ui.positionMs.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(SC.SurfaceHighest)) {
+            Box(Modifier.fillMaxWidth(frac).height(4.dp).background(SC.Primary))
+        }
+    }
+}
+
+data class NavItem(val route: String, val label: String, val icon: String)
+
+val NavItems = listOf(
+    NavItem("home", "Home", "home"),
+    NavItem("search", "Search", "search"),
+    NavItem("library", "Library", "library_music"),
+    NavItem("jam", "Jam", "group"),
+)
+
+@Composable
+fun BottomNav(current: String?, onSelect: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(SC.SurfaceLow)) {
+        Divider()
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+            NavItems.forEach { item ->
+                val active = current == item.route
+                Column(
+                    Modifier.weight(1f).height(52.dp).tap({ onSelect(item.route) }, 0.95f, desc = item.label),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                ) {
+                    Box(
+                        Modifier.size(64.dp, 32.dp).clip(CircleShape).background(if (active) SC.Primary.copy(alpha = 0.2f) else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) { MIcon(item.icon, 20.dp, if (active) SC.Primary else SC.OnSurfaceVariant, filled = active) }
+                    Txt(item.label, ST.LabelSm, if (active) SC.Primary else SC.OnSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/** Mini player on top of the nav bar, both on the same low surface, with the nav-bar inset below. */
+@Composable
+fun BottomChrome(ui: PlayerUi, route: String?, showNav: Boolean, onOpen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onNav: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(SC.SurfaceLow).navigationBarsPadding()) {
+        if (ui.song != null) MiniPlayer(ui, onOpen, onToggle, onNext)
+        if (showNav) BottomNav(route, onNav)
+    }
+}
