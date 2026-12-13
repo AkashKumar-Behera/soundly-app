@@ -39,7 +39,7 @@ object Demo {
     val requests = listOf(
         RequestJob("r1", "Live at KEXP", "Khruangbin", "done", null, null, null, "demo-10", null, "24m ago"),
         RequestJob("r2", "Montreux Jazz Live", "Nils Frahm", "downloading", 68, 15, null, null, null, "now"),
-        RequestJob("r3", "Tiny Desk Concert", "Fred again..", "queued", null, null, 2, null, null, "now"),
+        RequestJob("r3", "Tiny Desk Concert", "Fred again..", "queued", null, null, 1, null, null, "now"),
     )
 
     val lyrics = Lyrics(

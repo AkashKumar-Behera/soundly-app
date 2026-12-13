@@ -152,6 +152,6 @@ fun SearchField(value: String, onChange: (String) -> Unit) {
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun SearchPreview() = SoundlyTheme {
+internal fun SearchPreview() = SoundlyTheme {
     SearchContent("kiasmos", {}, Demo.genres, listOf(Demo.afterglow, Demo.looped), Demo.ytResults, {}, { _, _ -> }, {}, {})
 }

@@ -141,9 +141,16 @@ private fun Shelf(title: String, action: String?, onAction: () -> Unit, content:
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun HomePreview() = SoundlyTheme {
-    HomeContent(
-        "Good evening, Akash", "Akash", null, Demo.quickPicks, Demo.recent, Demo.homePlaylists, emptyList(), {}, { _, _, _ -> }, {},
-        { pl -> HueBox(pl.hue, Modifier.size(144.dp), SS.Lg) }, {}, {}, { songCountText(it.songCount) }, true, Demo.homePlaylists,
-    )
+internal fun HomePreview() = SoundlyTheme {
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.weight(1f)) {
+            HomeContent(
+                "Good evening, Akash", "Akash", null, Demo.quickPicks, Demo.recent, Demo.homePlaylists, emptyList(), {}, { _, _, _ -> }, {},
+                { pl -> HueBox(pl.hue, Modifier.size(144.dp), SS.Lg) }, {}, {}, { songCountText(it.songCount) }, true, Demo.homePlaylists,
+            )
+        }
+        com.zemx.soundly.ui.components.BottomChrome(
+            com.zemx.soundly.player.PlayerUi(listOf(Demo.afterglow), 0, true, 126_000, 252_000), "home", true, {}, {}, {}, {},
+        )
+    }
 }

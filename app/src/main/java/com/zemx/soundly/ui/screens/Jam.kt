@@ -262,10 +262,10 @@ private fun AddTrackSheet(vm: AppVm, onDismiss: () -> Unit) {
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun JamPreview() = SoundlyTheme {
+internal fun JamPreview() = SoundlyTheme {
     JamContent(JamState("SND482", listOf(JamMember("1", "Akash"), JamMember("2", "Maya")), listOf(Demo.nocturne, Demo.velvet, Demo.midnight), 0, true, true), "Akash", null, {}, {}, {}, {}, {})
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF161619, widthDp = 412, heightDp = 884)
 @Composable
-private fun InvitePreview() = SoundlyTheme { InviteContent("SND-4829", emptyList(), "Akash", {}, {}, {}, {}) }
+internal fun InvitePreview() = SoundlyTheme { InviteContent("SND-4829", emptyList(), "Akash", {}, {}, {}, {}) }

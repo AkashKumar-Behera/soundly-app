@@ -336,20 +336,20 @@ fun StatesScreen(onBack: () -> Unit) {
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun ProfilePreview() = SoundlyTheme { ProfileContent(Demo.user, 14, 0, Demo.history, {}, {}, {}, {}, false) }
+internal fun ProfilePreview() = SoundlyTheme { ProfileContent(Demo.user, 14, 0, Demo.history, {}, {}, {}, {}, false) }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun SettingsPreview() = SoundlyTheme { SettingsContent(true, {}, {}, "akash@soundly.fm · Hi-Fi Plan", "Wi-Fi only", true, {}, {}, {}, {}, {}, {}, {}, "Soundly 1.0 · Android 16") }
+internal fun SettingsPreview() = SoundlyTheme { SettingsContent(true, {}, {}, "akash@soundly.fm · Hi-Fi Plan", "Wi-Fi only", true, {}, {}, {}, {}, {}, {}, {}, "Soundly 1.0 · Android 16") }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun DownloadsPreview() = SoundlyTheme { DownloadsContent(true, false, {}, {}, {}, {}) }
+internal fun DownloadsPreview() = SoundlyTheme { DownloadsContent(true, false, {}, {}, {}, {}) }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun RequestsPreview() = SoundlyTheme { RequestsContent(Demo.requests, {}, {}, {}) }
+internal fun RequestsPreview() = SoundlyTheme { RequestsContent(Demo.requests, {}, {}, {}) }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun StatesPreview() = SoundlyTheme { StatesScreen {} }
+internal fun StatesPreview() = SoundlyTheme { StatesScreen {} }

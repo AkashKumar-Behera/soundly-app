@@ -210,12 +210,12 @@ fun CreatePlaylistContent(name: String, onName: (String) -> Unit, onClose: () ->
 
 @Preview(showBackground = true, backgroundColor = 0xFF1C1C20, widthDp = 412)
 @Composable
-private fun OptionsPreview() = SoundlyTheme { SongOptionsContent(Demo.velvet, true, {}, {}, {}, {}, {}, {}, {}) }
+internal fun OptionsPreview() = SoundlyTheme { SongOptionsContent(Demo.velvet, true, {}, {}, {}, {}, {}, {}, {}) }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 700)
 @Composable
-private fun AddPreview() = SoundlyTheme { AddToPlaylistContent(Demo.playlists.take(3), listOf("demo-pl-1"), {}, {}, {}, {}) }
+internal fun AddPreview() = SoundlyTheme { AddToPlaylistContent(Demo.playlists.take(3), listOf("demo-pl-1"), {}, {}, {}, {}) }
 
 @Preview(showBackground = true, backgroundColor = 0xFF1C1C20, widthDp = 412)
 @Composable
-private fun CreatePreview() = SoundlyTheme { CreatePlaylistContent("Midnight Transit", {}, {}, {}, {}) }
+internal fun CreatePreview() = SoundlyTheme { CreatePlaylistContent("Midnight Transit", {}, {}, {}, {}) }

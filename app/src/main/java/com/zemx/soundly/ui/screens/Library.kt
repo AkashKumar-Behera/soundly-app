@@ -87,7 +87,7 @@ fun LibraryContent(
             }
         }
         // FAB menu (expanded in the design)
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 36.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AnimatedVisibility(menuOpen, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FabItem("playlist_add", "New playlist") { menuOpen = false; onNew() }
@@ -115,6 +115,6 @@ private fun FabItem(icon: String, label: String, onClick: () -> Unit) {
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun LibraryPreview() = SoundlyTheme {
+internal fun LibraryPreview() = SoundlyTheme {
     LibraryContent(Demo.playlists, true, 0, {}, {}, {}, {}, {})
 }

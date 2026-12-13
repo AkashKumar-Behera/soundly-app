@@ -163,10 +163,10 @@ private val previewUi = PlayerUi(listOf(Demo.afterglow, Demo.nocturne, Demo.velv
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun QueuePreview() = SoundlyTheme { QueueContent(previewUi, {}, {}, {}, {}) }
+internal fun QueuePreview() = SoundlyTheme { QueueContent(previewUi, {}, {}, {}, {}) }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun LyricsPreview() = SoundlyTheme {
+internal fun LyricsPreview() = SoundlyTheme {
     LyricsContent(PlayerUi(listOf(Demo.velvet), 0, true, 14_000, 228_000), Tint(SC.TintCrimson, SC.OnTintCrimson), Demo.lyrics, {}, {}, {}, {}, {})
 }

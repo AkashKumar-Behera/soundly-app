@@ -1,6 +1,6 @@
 package com.zemx.soundly.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -34,7 +34,7 @@ private val Scheme = darkColorScheme(
 fun SoundlyTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = Scheme) {
         CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides SC.OnSurface) {
-            content()
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(SC.Graphite)) { content() }
         }
     }
 }

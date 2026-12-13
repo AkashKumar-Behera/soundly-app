@@ -172,7 +172,7 @@ private fun ToolbarBtn(icon: String, desc: String, onClick: () -> Unit) {
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun NowPlayingPreview() = SoundlyTheme {
+internal fun NowPlayingPreview() = SoundlyTheme {
     NowPlayingContent(
         PlayerUi(listOf(Demo.velvet), 0, true, 114_000, 228_000, false, true, "Velvet Hours"),
         Tint(SC.TintCrimson, SC.OnTintCrimson), true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
@@ -181,7 +181,7 @@ private fun NowPlayingPreview() = SoundlyTheme {
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun NowPlayingAmberPreview() = SoundlyTheme {
+internal fun NowPlayingAmberPreview() = SoundlyTheme {
     NowPlayingContent(
         PlayerUi(listOf(Demo.nocturne), 0, true, 204_000, 312_000, false, true, "Analog Warmth"),
         Tint(SC.TintAmber, SC.OnTintAmber), true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},

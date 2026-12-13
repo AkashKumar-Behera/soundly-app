@@ -94,4 +94,4 @@ private fun Step(n: String, text: String) {
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun SignInPreview() = SoundlyTheme { SignInContent(Api.Pairing("482913", "x", 600), null, {}, {}, {}, {}) }
+internal fun SignInPreview() = SoundlyTheme { SignInContent(Api.Pairing("482913", "x", 600), null, {}, {}, {}, {}) }

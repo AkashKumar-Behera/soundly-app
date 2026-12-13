@@ -228,12 +228,12 @@ fun PlaylistContent(pl: Playlist, songs: List<Song>?, playingId: String?, shuffl
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun ArtistPreview() = SoundlyTheme { ArtistContent("Kiasmos", null, listOf(Demo.afterglow, Demo.looped, Demo.blurred), true, false, {}, {}, {}, {}, { _, _ -> }) }
+internal fun ArtistPreview() = SoundlyTheme { ArtistContent("Kiasmos", null, listOf(Demo.afterglow, Demo.looped, Demo.blurred), true, false, {}, {}, {}, {}, { _, _ -> }) }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun AlbumPreview() = SoundlyTheme { AlbumContent("Blurred Lights LP", "Kiasmos", listOf(Demo.afterglow, Demo.harbour, Demo.staticDawn), null, {}, {}, {}, {}, {}) }
+internal fun AlbumPreview() = SoundlyTheme { AlbumContent("Blurred Lights LP", "Kiasmos", listOf(Demo.afterglow, Demo.harbour, Demo.staticDawn), null, {}, {}, {}, {}, {}) }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-private fun PlaylistPreview() = SoundlyTheme { PlaylistContent(Demo.playlists.first(), listOf(Demo.afterglow, Demo.velvet, Demo.nocturne), null, true, {}, {}, {}, {}, {}, "Akash") }
+internal fun PlaylistPreview() = SoundlyTheme { PlaylistContent(Demo.playlists.first(), listOf(Demo.afterglow, Demo.velvet, Demo.nocturne), null, true, {}, {}, {}, {}, {}, "Akash") }

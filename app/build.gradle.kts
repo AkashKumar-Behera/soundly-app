@@ -34,6 +34,7 @@ android {
         buildConfig = true
     }
     androidResources { noCompress += "ttf" }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 dependencies {
@@ -52,10 +53,18 @@ dependencies {
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.okhttp)
     implementation(libs.androidx.palette)
-    implementation(libs.androidx.datastore)
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("shots", System.getProperty("shots") ?: layout.buildDirectory.dir("shots").get().asFile.absolutePath)
 }
