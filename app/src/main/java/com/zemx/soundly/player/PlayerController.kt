@@ -174,6 +174,8 @@ class PlayerController(private val context: Context, private val api: Api, priva
     private var listenedMs = 0L
     private var cachedFor: String? = null
     private var reportedSong: String? = null
+    /** Direct YouTube songs already auto-saved to the Soundly server in this session (fires at most once per song). */
+    private val autoSavedYt = mutableSetOf<String>()
 
     /** Set by the jam so local controls are mirrored to the room. */
     var onUserAction: ((String, Long) -> Unit)? = null
@@ -489,7 +491,29 @@ class PlayerController(private val context: Context, private val api: Api, priva
                     if (d > 0 && d != s.durationMs) _ui.update { it.copy(durationMs = d) }
                     followKaraoke()
                     tickVolume(_pos.value, d)
-                    if (d > 0 && _pos.value * 10 >= d * 9 && cachedFor != cur.id) { cachedFor = cur.id; val song = cur; scope.launch { runCatching { val url = if (YtEngine.isYt(song.id)) kotlinx.coroutines.withContext(Dispatchers.IO) { YtEngine.audioUrl(YtEngine.videoId(song.id)) } else api.streamUrl(song.id); songCache.keep(song, api.client as okhttp3.OkHttpClient, url) } } }
+                    if (d > 0 && _pos.value * 10 >= d * 9 && cachedFor != cur.id) {
+                        cachedFor = cur.id
+                        val song = cur
+                        scope.launch {
+                            runCatching {
+                                val url = if (YtEngine.isYt(song.id)) kotlinx.coroutines.withContext(Dispatchers.IO) { YtEngine.audioUrl(YtEngine.videoId(song.id)) } else api.streamUrl(song.id)
+                                songCache.keep(song, api.client as okhttp3.OkHttpClient, url)
+                            }
+                        }
+                    }
+                    // Auto-save direct YouTube song to the Soundly server via POST /api/requests once after a real full listen (not on skip).
+                    if (d > 0 && YtEngine.isYt(cur.id) && _pos.value * 10 >= d * 9 && listenedMs * 10 >= d * 8 && cur.id !in autoSavedYt && session.tokenValue != null) {
+                        autoSavedYt += cur.id
+                        val song = cur
+                        val durSec = (d / 1000).toInt().coerceAtLeast(song.durationSec)
+                        scope.launch {
+                            val ok = runCatching {
+                                api.request(com.zemx.soundly.data.YtResult(YtEngine.videoId(song.id), song.title, song.artist, durSec, YtEngine.thumb(song.id), null, null))
+                                true
+                            }.getOrDefault(false)
+                            if (ok) onNotice?.invoke("Saved ${song.title} to your Soundly library")
+                        }
+                    }
                 }
             }
         }

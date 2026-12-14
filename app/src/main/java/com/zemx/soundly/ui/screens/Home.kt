@@ -137,8 +137,13 @@ private fun HomeContent(
         s.similarB?.let { (seed, list) -> item { SongShelf("Because you played ${seed.title}", list, "Because you played", onPlay, onSong) } }
         if (s.moods.isNotEmpty()) item(key = "moods") {
             CarouselShelf("Mixes for now", s.moods) { m, mod ->
-                Box(mod.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.hsv(m.hue.toFloat(), 0.55f, 0.55f), Color.hsv((m.hue + 40f) % 360f, 0.6f, 0.3f)))).tap({ onPlay(m.songs, 0, m.title) }, 0.98f, desc = "Play ${m.title}")) {
-                    Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) { Txt(m.title, ST.HeadlineMd, Color.White); Txt("${m.songs.size} songs", ST.LabelMd, Color.White.copy(alpha = 0.8f)) }
+                val covers = m.songs.filter { it.hasThumb }.map { it.id }.distinct().take(4)
+                val fakePl = Playlist(m.id, m.title, m.songs.size, coverSongId = covers.firstOrNull(), hue = m.hue, covers = covers)
+                Box(mod.fillMaxSize().tap({ onPlay(m.songs, 0, m.title) }, 0.98f, desc = "Play ${m.title}")) {
+                    PlaylistCover(fakePl, Modifier.fillMaxSize(), SS.Xl)
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, SC.Scrim.copy(alpha = 0.8f)))).padding(16.dp)) {
+                        Column { Txt(m.title, ST.HeadlineMd, Color.White, maxLines = 1); Txt("${m.songs.size} songs", ST.LabelMd, Color.White.copy(alpha = 0.85f), maxLines = 1) }
+                    }
                 }
             }
         }

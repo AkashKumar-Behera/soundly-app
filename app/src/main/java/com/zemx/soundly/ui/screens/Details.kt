@@ -74,14 +74,15 @@ fun ArtistScreen(vm: AppVm, name: String, go: (String) -> Unit, onBack: () -> Un
         onPlay = { i -> songs?.let { vm.player.play(it, i, name) } }, onMenu = { vm.optionsSong = it },
         onAlbum = { a, ar -> go(Routes.album(a, ar)) },
         onRequestAll = { vm.requestArtist(info?.browseId ?: "", name, info?.imageUrl) },
-        onRequest = vm::requestSong, onShuffle = { songs?.let { vm.player.setShuffle(true); vm.player.play(it.shuffled(), 0, name) } },
+        onPlayYt = { vm.player.play(listOf(com.zemx.soundly.player.YtEngine.song(it)), 0, name) },
+        onShuffle = { songs?.let { vm.player.setShuffle(true); vm.player.play(it.shuffled(), 0, name) } },
     )
 }
 
 @Composable
 fun ArtistContent(
     name: String, imageUrl: String?, songs: List<Song>?, live: Boolean, canRequest: Boolean, ytMore: List<YtResult>, onBack: () -> Unit,
-    onPlay: (Int) -> Unit, onMenu: (Song) -> Unit, onAlbum: (String, String) -> Unit, onRequestAll: () -> Unit = {}, onRequest: (YtResult) -> Unit = {}, onShuffle: () -> Unit = {},
+    onPlay: (Int) -> Unit, onMenu: (Song) -> Unit, onAlbum: (String, String) -> Unit, onRequestAll: () -> Unit = {}, onPlayYt: (YtResult) -> Unit = {}, onShuffle: () -> Unit = {},
 ) {
     val list = songs.orEmpty()
     val albums = list.filter { it.album.isNotBlank() }.distinctBy { it.album }
@@ -141,12 +142,12 @@ fun ArtistContent(
                     }
                 }
                 items2(ytMore) { r ->
-                    Row(Modifier.padding(horizontal = 24.dp).fillMaxWidth().heightIn2(64).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(horizontal = 24.dp).fillMaxWidth().heightIn2(64).tap({ onPlayYt(r) }, 0.99f, desc = "Play ${r.title}").padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (r.thumbnail.isNotBlank()) coil.compose.AsyncImage(r.thumbnail, r.title, Modifier.size(48.dp).clip(SS.Md), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                             Column(Modifier.weight(1f)) { Txt(r.title, ST.TitleMd); Txt(com.zemx.soundly.data.formatTime(r.durationSec), ST.LabelMd, SC.OnSurfaceVariant) }
                         }
-                        Pill("Request", { onRequest(r) }, kind = 2, hPad = 16.dp, textStyle = ST.LabelMd)
+                        MoreBtn("More options for ${r.title}") { onMenu(com.zemx.soundly.player.YtEngine.song(r)) }
                     }
                 }
             }

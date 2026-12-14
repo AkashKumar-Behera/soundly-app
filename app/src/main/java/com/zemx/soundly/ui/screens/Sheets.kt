@@ -61,6 +61,9 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
     // Pick up the freshest copy (liked state and cover flag) of the song while the sheet is open.
     val liked = vm.likes.any { it.id == song.id } || song.liked
     val sleepLabel = vm.player.ui.collectAsState().value.sleep
+    val isYt = com.zemx.soundly.player.YtEngine.isYt(song.id)
+    val ytId = if (isYt) com.zemx.soundly.player.YtEngine.videoId(song.id) else song.youtubeId
+    val alreadyRequested = ytId != null && (vm.ytResults.any { it.youtubeId == ytId && it.requestStatus != null } || vm.requests.any { it.youtubeId == ytId })
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = SC.Surface, shape = SS.SheetTop, scrimColor = SC.Scrim.copy(alpha = 0.6f),
@@ -69,6 +72,16 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
         SongOptionsContent(
             song, downloaded = song.demo || saved.any { it.id == song.id }, saving = busy[song.id], liked = liked,
             inPlayer = vm.optionsFromPlayer, sleepLabel = sleepLabel,
+            canRequestSong = isYt && vm.live && vm.user.role != "listener",
+            requested = alreadyRequested,
+            onRequestSong = {
+                if (ytId != null && !alreadyRequested) {
+                    vm.requestSong(com.zemx.soundly.data.YtResult(ytId, song.title, song.artist, song.durationSec, com.zemx.soundly.player.YtEngine.thumb(song.id), null, null))
+                } else if (alreadyRequested) {
+                    vm.say("Already requested", "View", Routes.Requests)
+                }
+                onDismiss()
+            },
             onSleep = { onDismiss(); vm.sleepOpen = true },
             onEqualizer = { onDismiss(); vm.playbackOpen = true },
             onAddPlaylist = { onDismiss(); vm.playlistPickerSong = song },
@@ -93,6 +106,7 @@ fun SongOptionsContent(
     song: Song, downloaded: Boolean, saving: Float? = null, liked: Boolean = song.liked,
     onAddPlaylist: () -> Unit, onQueue: () -> Unit, onPlayNext: () -> Unit = {}, onRadio: () -> Unit = {}, onLike: () -> Unit = {}, onArtist: () -> Unit, onAlbum: () -> Unit, onShare: () -> Unit, onDownload: () -> Unit, onInfo: () -> Unit,
     inPlayer: Boolean = false, sleepLabel: String? = null, onSleep: () -> Unit = {}, onEqualizer: () -> Unit = {},
+    canRequestSong: Boolean = false, requested: Boolean = false, onRequestSong: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
@@ -110,6 +124,9 @@ fun SongOptionsContent(
             OptionItem("playlist_add", "Add to playlist", onAddPlaylist)
             OptionItem("queue_play_next", "Play next", onPlayNext)
             OptionItem("add_to_queue", "Add to queue", onQueue)
+            if (canRequestSong) {
+                OptionItem(if (requested) "check_circle" else "download_for_offline", if (requested) "Requested" else "Request song", onRequestSong)
+            }
             OptionItem("radio", "Play similar songs", onRadio)
             if (inPlayer) {
                 OptionItem("bedtime", if (sleepLabel != null) "Sleep timer · $sleepLabel" else "Sleep timer", onSleep)

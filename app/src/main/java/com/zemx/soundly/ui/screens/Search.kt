@@ -59,6 +59,7 @@ fun SearchScreen(vm: AppVm, go: (String) -> Unit) {
         onMenu = { vm.optionsSong = it },
         suggestions = vm.suggestions, onRequest = vm::requestSong,
         onPlayYt = { vm.player.play(listOf(com.zemx.soundly.player.YtEngine.song(it)), 0, "YouTube") },
+        onYtMenu = { r -> vm.optionsSong = com.zemx.soundly.player.YtEngine.song(r) },
         onPlayLibrary = { id -> vm.playSongId(id) },
         onHistory = vm::onQuery, onForget = vm::forgetSearch, onClearHistory = vm::clearSearchHistory,
         onRequests = { go(Routes.Requests) },
@@ -69,7 +70,7 @@ fun SearchScreen(vm: AppVm, go: (String) -> Unit) {
 @Composable
 fun SearchContent(
     query: String, onQuery: (String) -> Unit, categories: List<Category>, songs: List<Song>, yt: List<YtResult>,
-    onCategory: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit, onMenu: (Song) -> Unit, onRequest: (YtResult) -> Unit, onPlayYt: (YtResult) -> Unit = {}, playingId: String? = null,
+    onCategory: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit, onMenu: (Song) -> Unit, onRequest: (YtResult) -> Unit, onPlayYt: (YtResult) -> Unit = {}, onYtMenu: (YtResult) -> Unit = {}, playingId: String? = null,
     ytLoading: Boolean = false, ytError: String? = null, history: List<String> = emptyList(), state: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     suggestions: List<String> = emptyList(), onPlayLibrary: (String) -> Unit = {}, onHistory: (String) -> Unit = {}, onForget: (String) -> Unit = {}, onClearHistory: () -> Unit = {}, onRequests: () -> Unit = {},
 ) {
@@ -170,10 +171,7 @@ fun SearchContent(
                             Txt("${r.channel} · ${formatTime(r.durationSec)}", ST.LabelMd, SC.OnSurfaceVariant)
                         }
                     }
-                    val label = when { r.songId != null -> "Play"; r.requestStatus != null -> "Requested"; else -> "Request song" }
-                    Box(Modifier.padding(start = 16.dp)) {
-                        Pill(label, { if (r.songId != null) onPlayLibrary(r.songId) else if (r.requestStatus == null) onRequest(r) }, kind = if (r.songId != null) 0 else 2, hPad = 16.dp, textStyle = ST.LabelMd)
-                    }
+                    MoreBtn("More options for ${r.title}") { onYtMenu(r) }
                 }
             }
         }
