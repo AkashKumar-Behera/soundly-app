@@ -61,9 +61,11 @@ class SoundlyWidget : GlanceAppWidget() {
         val song = ui.song
         val cover: Bitmap? = song?.takeIf { it.hasThumb || YtEngine.isYt(it.id) }?.let { s ->
             runCatching {
-                val url = if (YtEngine.isYt(s.id)) YtEngine.thumb(s.id) else app.api.thumbUrl(s.id)
+                val isYt = YtEngine.isYt(s.id)
+                val url = if (isYt) YtEngine.thumb(s.id) else app.api.thumbUrl(s.id)
                 val r = coil.Coil.imageLoader(context).execute(ImageRequest.Builder(context).data(url).size(Size(256, 256)).allowHardware(false).build())
-                (r.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                val bmp = (r.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                if (bmp != null && isYt) YtEngine.cropSquare(bmp) else bmp
             }.getOrNull()
         }
         val pal = resolvePalette(ThemeMode.of(app.session.theme), cover, song?.hue)

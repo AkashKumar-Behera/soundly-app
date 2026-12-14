@@ -289,16 +289,24 @@ class PlayerController(private val context: Context, private val api: Api, priva
         startTicker()
     }
 
-    /** Appends songs similar to the one playing once the queue is on its last song. */
+    /** Appends similar songs (or YouTube related songs) when the queue is running low. */
     private fun extendQueue() {
         val s = _ui.value
         val cur = s.song ?: return
-        if (!autoplay || onUserAction != null || cur.demo || sim || s.index < s.queue.size - 1 || extendedFor == cur.id || session.tokenValue == null) return
+        val isYt = YtEngine.isYt(cur.id)
+        val remaining = s.queue.size - 1 - s.index
+        if (!autoplay || onUserAction != null || cur.demo || sim || extendedFor == cur.id) return
+        if (!isYt && (remaining > 0 || session.tokenValue == null)) return
+        if (isYt && remaining > 2) return
         if (session.dataSaver && !onWifi()) return
         if (s.source == "Jam") return
         extendedFor = cur.id
         scope.launch {
-            val more = runCatching { api.radio(cur.id) }.getOrNull().orEmpty()
+            val more = if (isYt) {
+                kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { YtEngine.related(YtEngine.videoId(cur.id)) }.getOrNull().orEmpty() }
+            } else {
+                runCatching { api.radio(cur.id) }.getOrNull().orEmpty()
+            }
             val have = _ui.value.queue.map { it.id }.toSet()
             val fresh = more.filter { it.id !in have }.take(15)
             if (fresh.isNotEmpty() && _ui.value.song?.id == cur.id) {

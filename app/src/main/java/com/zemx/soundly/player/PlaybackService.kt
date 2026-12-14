@@ -42,13 +42,22 @@ private class AuthBitmapLoader : BitmapLoader {
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = executor.submit<Bitmap> {
         val local = SoundlyApp.instance.offline.coverFile(uri.lastPathSegment ?: "")
-        val bytes = if (uri.host == java.net.URI(SoundlyApp.instance.api.base).host) {
-            local?.takeIf { it.exists() }?.readBytes() ?: client.newCall(Request.Builder().url(uri.toString()).build()).execute().use { r ->
+        val isOwn = uri.host == java.net.URI(SoundlyApp.instance.api.base).host
+        val isYt = uri.host?.endsWith("ytimg.com") == true
+        val bytes = when {
+            isOwn -> local?.takeIf { it.exists() }?.readBytes() ?: client.newCall(Request.Builder().url(uri.toString()).build()).execute().use { r ->
                 if (!r.isSuccessful) throw java.io.IOException("cover ${r.code}")
                 r.body!!.bytes()
             }
-        } else throw java.io.IOException("not our host")
-        square(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+            isYt -> client.newCall(Request.Builder().url(uri.toString()).build()).execute().use { r ->
+                if (!r.isSuccessful) throw java.io.IOException("yt cover ${r.code}")
+                r.body!!.bytes()
+            }
+            else -> throw java.io.IOException("not our host")
+        }
+        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val sq = if (isYt) YtEngine.cropSquare(raw) else square(raw)
+        if (sq.width > 512) Bitmap.createScaledBitmap(sq, 512, 512, true) else sq
     }
 
     private fun square(b: Bitmap): Bitmap {

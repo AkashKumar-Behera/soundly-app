@@ -51,11 +51,24 @@ fun HueBox(hue: Int, modifier: Modifier = Modifier, shape: Shape = SS.Md, icon: 
     }
 }
 
+private object YtSquareCrop : coil.transform.Transformation {
+    override val cacheKey: String = "yt_square_crop"
+    override suspend fun transform(input: Bitmap, size: coil.size.Size): Bitmap =
+        com.zemx.soundly.player.YtEngine.cropSquare(input)
+}
+
 @Composable
 fun Cover(song: Song?, modifier: Modifier = Modifier, shape: Shape = SS.Md) {
     val api = SoundlyApp.instance.api
+    val ctx = LocalContext.current
     if (song != null && com.zemx.soundly.player.YtEngine.isYt(song.id)) {
-        Box(modifier.clip(shape).background(SC.SurfaceHigh)) { AsyncImage(model = com.zemx.soundly.player.YtEngine.thumb(song.id), contentDescription = song.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        val req = remember(song.id) {
+            ImageRequest.Builder(ctx)
+                .data(com.zemx.soundly.player.YtEngine.thumb(song.id))
+                .transformations(YtSquareCrop)
+                .build()
+        }
+        Box(modifier.clip(shape).background(SC.SurfaceHigh)) { AsyncImage(model = req, contentDescription = song.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     } else if (song != null && song.hasThumb && !song.demo) {
         Box(modifier.clip(shape).background(SC.SurfaceHigh)) {
             AsyncImage(
@@ -111,13 +124,16 @@ fun rememberTint(song: Song?, enabled: Boolean): Tint {
     LaunchedEffect(song?.id, enabled) {
         if (!enabled || song == null) { target = null; return@LaunchedEffect }
         if (target != null) return@LaunchedEffect
-        target = if (song.hasThumb && !song.demo) {
-            // Decode and Palette both run off the main thread; the result is cached per song.
+        val isYt = com.zemx.soundly.player.YtEngine.isYt(song.id)
+        target = if ((isYt || song.hasThumb) && !song.demo) {
+            // Decode and Palette both run off the main thread; YouTube art is square-cropped before Palette extraction.
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 runCatching {
-                    val res = context.imageLoader.execute(
-                        ImageRequest.Builder(context).data(SoundlyApp.instance.api.thumbUrl(song.id)).allowHardware(false).size(96).build(),
-                    )
+                    val url = if (isYt) com.zemx.soundly.player.YtEngine.thumb(song.id) else SoundlyApp.instance.api.thumbUrl(song.id)
+                    val req = ImageRequest.Builder(context).data(url).allowHardware(false).size(128)
+                        .apply { if (isYt) transformations(YtSquareCrop) }
+                        .build()
+                    val res = context.imageLoader.execute(req)
                     val bmp = ((res as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
                     bmp?.let { pickSwatch(it) }
                 }.getOrNull()
