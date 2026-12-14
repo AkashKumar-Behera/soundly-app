@@ -54,7 +54,7 @@ private fun totalDuration(songs: List<Song>): String {
 
 @Composable
 private fun DetailFrame(content: LazyListScope.() -> Unit) {
-    LazyColumn(Modifier.fillMaxSize().background(SC.Graphite), contentPadding = PaddingValues(bottom = 32.dp), content = content)
+    LazyColumn(Modifier.fillMaxSize().background(SC.Graphite), contentPadding = PaddingValues(bottom = 180.dp), content = content)
 }
 
 @Composable
@@ -314,7 +314,7 @@ fun PlaylistContent(
                         SplitPlay({ if (list.isNotEmpty()) onPlay(0) })
                     }
                 }
-                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(0.62f).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(0.62f).fillMaxSize(), contentPadding = PaddingValues(bottom = 180.dp)) {
                     if (songs == null) item { LoadingCard("Loading playlist", pl.title) }
                     else if (list.isEmpty()) item { EmptyBlock("queue_music", "No songs yet", "Add songs to build this playlist.", "Add songs", onAddSongs) }
                     itemsIndexed(list, key = { _, s -> s.id }) { i, s ->

@@ -95,6 +95,7 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
     if (route in tabSet && route != null && lastTab != route) lastTab = route
 
     LaunchedEffect(token) { if (token != null && showSignIn) showSignIn = false }
+    LaunchedEffect(vm.pendingInvite) { if (!vm.pendingInvite.isNullOrBlank()) showSignIn = true }
     // A join link: sign in first if needed, then land on the Jam tab and join that room.
     LaunchedEffect(vm.pendingJoin, token) {
         val code = vm.pendingJoin ?: return@LaunchedEffect

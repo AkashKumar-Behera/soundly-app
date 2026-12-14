@@ -96,7 +96,7 @@ fun JamScreen(vm: AppVm, go: (String) -> Unit) {
 
 @Composable
 fun JamContent(jam: JamState?, me: String, error: String?, menu: List<MenuEntry>, state: androidx.compose.foundation.lazy.LazyListState, onStart: () -> Unit, onInvite: () -> Unit, onLeave: () -> Unit, onAdd: () -> Unit, onPlay: (Int) -> Unit, onJoin: (String) -> Unit = {}) {
-    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 32.dp)) {
+    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 180.dp)) {
         item { LargeHeader("Jam", end = { MoreMenu("Jam options", menu) }) }
         item {
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -218,7 +218,7 @@ private fun InviteSheet(vm: AppVm, code: String, onDismiss: () -> Unit) {
 
 @Composable
 fun InviteContent(code: String, members: List<JamMember>, me: String, onClose: () -> Unit, onJoin: (String) -> Unit, onShare: () -> Unit, onCopy: () -> Unit) {
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 180.dp)) {
         Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), contentAlignment = Alignment.Center) { SheetHandle(36.dp) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Txt("Invite to Jam", ST.HeadlineLg)

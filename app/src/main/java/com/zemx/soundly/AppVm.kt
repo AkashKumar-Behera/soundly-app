@@ -595,6 +595,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun openJamLink(code: String) { pendingJoin = code.trim().uppercase() }
     /** Entry for shared song links: signs in first if needed, then plays the song. */
     fun openSongLink(songId: String) { pendingSong = songId.trim() }
+    /** Entry for shared invite links (/s/invite/<code>): opens SignIn with the invite code filled. */
+    var pendingInvite by mutableStateOf<String?>(null)
+    fun openInviteLink(code: String) { pendingInvite = code.trim().uppercase() }
+    suspend fun checkInviteValid(code: String): Boolean = safe {
+        val c = code.trim().uppercase()
+        if (c.isBlank()) false else api.call("GET", "/api/auth/invite/${com.zemx.soundly.data.enc(c)}").obj()?.b("valid") == true
+    } == true
 
     private fun connectJam(code: String) {
         val seed = jamSeed

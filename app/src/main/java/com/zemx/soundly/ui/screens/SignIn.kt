@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,19 +48,52 @@ fun SoundlyMark(modifier: Modifier = Modifier) {
 
 @Composable
 fun SignInScreen(vm: AppVm, onDone: () -> Unit) {
-    SignInContent(vm.pairing, vm.signInError, onStart = vm::startPairing, onCancel = vm::cancelPairing, onGuest = vm::guestSignIn, onSkip = onDone)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var inviteCode by androidx.compose.runtime.remember(vm.pendingInvite) { androidx.compose.runtime.mutableStateOf(vm.pendingInvite.orEmpty()) }
+    var inviteValid by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) }
+    androidx.compose.runtime.LaunchedEffect(inviteCode) {
+        val c = inviteCode.trim()
+        inviteValid = if (c.length >= 4) vm.checkInviteValid(c) else null
+    }
+    SignInContent(
+        pairing = vm.pairing,
+        error = vm.signInError,
+        inviteCode = inviteCode,
+        inviteValid = inviteValid,
+        onInviteChange = { inviteCode = it.uppercase().take(32) },
+        onGoogle = {
+            val q = inviteCode.trim().takeIf { it.isNotBlank() }?.let { "?invite=${android.net.Uri.encode(it)}" }.orEmpty()
+            val url = "${vm.api.base}/api/auth/google/start$q"
+            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        },
+        onStart = vm::startPairing,
+        onCancel = vm::cancelPairing,
+        onGuest = vm::guestSignIn,
+        onSkip = { vm.pendingInvite = null; onDone() },
+    )
 }
 
 @Composable
-fun SignInContent(pairing: Api.Pairing?, error: String?, onStart: () -> Unit, onCancel: () -> Unit, onGuest: () -> Unit, onSkip: () -> Unit) {
+fun SignInContent(
+    pairing: Api.Pairing?,
+    error: String?,
+    inviteCode: String = "",
+    inviteValid: Boolean? = null,
+    onInviteChange: (String) -> Unit = {},
+    onGoogle: () -> Unit = {},
+    onStart: () -> Unit,
+    onCancel: () -> Unit,
+    onGuest: () -> Unit,
+    onSkip: () -> Unit,
+) {
     Column(
         Modifier.fillMaxSize().background(SC.Graphite).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.padding(top = 24.dp)) { SoundlyMark() }
+        Box(Modifier.padding(top = 16.dp)) { SoundlyMark() }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Txt("Sign in to Soundly", ST.DisplayLgMobile, align = TextAlign.Center, maxLines = 2)
-            Txt("Link this phone to your account with a short code. No password is typed here.", ST.BodyMd, SC.OnSurfaceVariant, align = TextAlign.Center, maxLines = 3)
+            Txt("Sign in with Google, enter an invite code if you're new, or link with a watch code.", ST.BodyMd, SC.OnSurfaceVariant, align = TextAlign.Center, maxLines = 3)
         }
         if (pairing != null) {
             Column(Modifier.fillMaxWidth().clip(SS.Expressive).background(SC.Surface).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -76,9 +111,28 @@ fun SignInContent(pairing: Api.Pairing?, error: String?, onStart: () -> Unit, on
             }
             Pill("Cancel", onCancel, Modifier.fillMaxWidth(), kind = 1)
         } else {
-            Pill("Get a sign-in code", onStart, Modifier.fillMaxWidth())
-            Pill("Preview as guest", onGuest, Modifier.fillMaxWidth(), kind = 1)
-            Txt("Continue with demo data", ST.LabelLg, SC.OnSurfaceVariant, Modifier.tap(onSkip, 0.95f).padding(16.dp))
+            // New user invite code (optional; pre-filled from /s/invite/<code> deep link)
+            Column(Modifier.fillMaxWidth().clip(SS.Lg).background(SC.Surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt("New user invite code (optional)", ST.LabelMd, SC.OnSurfaceVariant)
+                Box(Modifier.fillMaxWidth().clip(SS.Full).background(SC.SurfaceHigh).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    if (inviteCode.isEmpty()) Txt("Paste invite code", ST.BodyMd, SC.OnSurfaceVariant)
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = inviteCode,
+                        onValueChange = onInviteChange,
+                        singleLine = true,
+                        textStyle = ST.BodyLg.copy(color = SC.OnSurface, fontFamily = JetBrainsMono),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(SC.Primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (inviteValid != null) {
+                    Txt(if (inviteValid) "Invite code is valid" else "Invite code not found or expired", ST.LabelSm, if (inviteValid) SC.Primary else SC.Error)
+                }
+            }
+            Pill("Sign in with Google", onGoogle, Modifier.fillMaxWidth(), icon = "login")
+            Pill("Link with watch code", onStart, Modifier.fillMaxWidth(), kind = 1, icon = "devices")
+            Pill("Preview as guest", onGuest, Modifier.fillMaxWidth(), kind = 2)
+            Txt("Continue with demo data", ST.LabelLg, SC.OnSurfaceVariant, Modifier.tap(onSkip, 0.95f).padding(12.dp))
         }
         if (error != null) Txt(error, ST.LabelMd, SC.Error, align = TextAlign.Center, maxLines = 3)
     }
@@ -94,4 +148,4 @@ private fun Step(n: String, text: String) {
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-internal fun SignInPreview() = SoundlyTheme { SignInContent(Api.Pairing("482913", "x", 600), null, {}, {}, {}, {}) }
+internal fun SignInPreview() = SoundlyTheme { SignInContent(Api.Pairing("482913", "x", 600), null, onStart = {}, onCancel = {}, onGuest = {}, onSkip = {}) }

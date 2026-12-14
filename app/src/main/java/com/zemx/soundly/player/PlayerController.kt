@@ -193,7 +193,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
     init {
         exo.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!sim) { _ui.update { it.copy(playing = isPlaying) }; if (isPlaying) startTicker() }
+                if (!sim) { _ui.update { it.copy(playing = isPlaying, loading = if (isPlaying) false else it.loading) }; if (isPlaying) startTicker() }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -204,7 +204,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
                 flushPlay()
                 _pos.value = 0
                 stopKaraoke()
-                _ui.update { it.copy(index = exo.currentMediaItemIndex.coerceAtLeast(0), positionMs = 0, durationMs = durationOf(it, exo.currentMediaItemIndex), loading = true) }
+                _ui.update { it.copy(index = exo.currentMediaItemIndex.coerceAtLeast(0), positionMs = 0, durationMs = durationOf(it, exo.currentMediaItemIndex), loading = exo.playbackState == Player.STATE_BUFFERING) }
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) onUserAction?.invoke("ended", 0)
                 if (sleepEndOfSong) { sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false; _ui.update { it.copy(sleep = null) }; com.zemx.soundly.util.Notifier.cancelSleep(context) }
                 extendQueue()

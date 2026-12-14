@@ -105,7 +105,43 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 
 @Composable
 private fun ListTab(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 180.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun BarRow(label: String, sub: String?, value: Int, max: Int, barColor: androidx.compose.ui.graphics.Color = SC.Primary) {
+    val frac = (value.toFloat() / max.coerceAtLeast(1)).coerceIn(0.04f, 1f)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Txt(label, ST.BodyMd, SC.OnSurface, maxLines = 1)
+                if (!sub.isNullOrBlank()) Txt(sub, ST.LabelSm, SC.OnSurfaceVariant, maxLines = 1)
+            }
+            Txt("$value", ST.MonoSm, barColor)
+        }
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(SC.SurfaceHigh)) {
+            Box(Modifier.fillMaxWidth(frac).height(6.dp).clip(CircleShape).background(barColor))
+        }
+    }
+}
+
+@Composable
+private fun AdminThumb(url: String?, fallbackHue: Int, modifier: Modifier = Modifier.size(52.dp)) {
+    if (!url.isNullOrBlank()) {
+        Box(modifier.clip(SS.Md).background(SC.SurfaceHigh)) {
+            coil.compose.AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    } else HueBox(fallbackHue, modifier, SS.Md)
 }
 
 @Composable
@@ -141,17 +177,55 @@ private fun OverviewTab(vm: AppVm) = Loaded(vm, { vm.api.admin("GET", "/stats") 
         val days = an.l("days")
         if (days.isNotEmpty()) item {
             Card {
-                Txt("Plays per day (14 days)", ST.TitleMd)
+                val totalDays = days.sumOf { it.n("plays") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Txt("Plays per day (14d)", ST.TitleMd)
+                    Txt("$totalDays total", ST.LabelMd, SC.Primary)
+                }
                 val max = days.maxOf { it.n("plays") }.coerceAtLeast(1)
                 Row(Modifier.fillMaxWidth().height(96.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
                     days.forEach { d -> Box(Modifier.weight(1f).fillMaxWidth().height((96 * d.n("plays") / max.toFloat()).coerceAtLeast(3f).dp).clip(CircleShape).background(SC.Primary)) }
                 }
             }
         }
+        val reqEntries = jobs?.entries?.mapNotNull { (k, v) ->
+            val count = (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: return@mapNotNull null
+            k to count
+        }.orEmpty()
+        if (reqEntries.isNotEmpty()) item {
+            val maxR = reqEntries.maxOf { it.second }.coerceAtLeast(1)
+            Card {
+                Txt("Requests by status", ST.TitleMd)
+                reqEntries.forEach { (status, count) ->
+                    val col = when (status.lowercase()) {
+                        "done", "completed" -> SC.Primary
+                        "failed", "rejected" -> SC.Error
+                        else -> SC.OnSurfaceVariant
+                    }
+                    BarRow(status.replace('_', ' ').replaceFirstChar { it.uppercase() }, null, count, maxR, col)
+                }
+            }
+        }
         val top = an.l("topSongs")
-        if (top.isNotEmpty()) item { Card { Txt("Top songs", ST.TitleMd); top.take(5).forEach { Txt("${it.s("title")} · ${it.s("artist")} · ${it.n("plays")} plays", ST.BodyMd, SC.OnSurfaceVariant) } } }
+        if (top.isNotEmpty()) item {
+            val maxT = top.maxOf { it.n("plays") }.coerceAtLeast(1)
+            Card {
+                Txt("Top songs", ST.TitleMd)
+                top.take(6).forEach {
+                    BarRow(it.s("title"), it.s("artist"), it.n("plays"), maxT, SC.Primary)
+                }
+            }
+        }
         val ls = an.l("topListeners")
-        if (ls.isNotEmpty()) item { Card { Txt("Top listeners", ST.TitleMd); ls.take(5).forEach { Txt("${it.s("name")} · ${it.n("plays")} plays", ST.BodyMd, SC.OnSurfaceVariant) } } }
+        if (ls.isNotEmpty()) item {
+            val maxL = ls.maxOf { it.n("plays") }.coerceAtLeast(1)
+            Card {
+                Txt("Top listeners", ST.TitleMd)
+                ls.take(6).forEach {
+                    BarRow(it.s("name"), null, it.n("plays"), maxL, SC.Primary)
+                }
+            }
+        }
     }
 }
 
@@ -169,16 +243,24 @@ private fun QueueTab(vm: AppVm) {
             if (list.isEmpty()) item { EmptyBlock("inbox", "Queue is empty", "No requests yet.") }
             items(list, key = { it.s("id") }) { r ->
                 val st = r.s("status")
+                val yid = r.s("youtubeId").ifBlank { r.s("youtube_id") }
+                val thumbUrl = r.s("thumbnail").ifBlank { if (yid.isNotBlank()) "https://i.ytimg.com/vi/$yid/hqdefault.jpg" else r.s("songId").takeIf { it.isNotBlank() }?.let { vm.api.thumbUrl(it) } ?: "" }
                 Card {
-                    Txt(r.s("title"), ST.TitleMd, maxLines = 2)
-                    Txt("${r.s("channel")} · ${r.s("userName")} · $st${if (r.s("rejectReason").isNotBlank()) " · " + r.s("rejectReason") else ""}", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AdminThumb(thumbUrl, (r.s("title").hashCode() and 0xffff) % 360)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Txt(r.s("title"), ST.TitleMd, maxLines = 2)
+                            Txt("${r.s("channel")} · ${r.s("userName")}", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1)
+                            Txt(st.replace('_', ' ') + if (r.s("rejectReason").isNotBlank()) " · " + r.s("rejectReason") else "", ST.LabelSm, if (st == "failed" || st == "rejected") SC.Error else SC.Primary, maxLines = 1)
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (st == "pending_approval") {
-                            Pill("Approve", { scope.launch { runCatching { vm.api.admin("POST", "/requests/${r.s("id")}/approve") }; reload() } }, height = 40.dp, hPad = 18.dp, textStyle = ST.LabelMd)
-                            Pill("Reject", { scope.launch { runCatching { vm.api.admin("POST", "/requests/${r.s("id")}/reject", buildJsonObject { put("reason", "Rejected by admin") }) }; reload() } }, kind = 1, height = 40.dp, hPad = 18.dp, textStyle = ST.LabelMd)
+                            Pill("Approve", { scope.launch { runCatching { vm.api.admin("POST", "/requests/${r.s("id")}/approve") }; reload() } }, height = 36.dp, hPad = 16.dp, textStyle = ST.LabelMd)
+                            Pill("Reject", { scope.launch { runCatching { vm.api.admin("POST", "/requests/${r.s("id")}/reject", buildJsonObject { put("reason", "Rejected by admin") }) }; reload() } }, kind = 1, height = 36.dp, hPad = 16.dp, textStyle = ST.LabelMd)
                         }
-                        if (st == "failed" || st == "rejected") Pill("Retry", { scope.launch { runCatching { vm.api.admin("POST", "/requests/${r.s("id")}/retry") }; reload() } }, kind = 1, height = 40.dp, hPad = 18.dp, textStyle = ST.LabelMd)
-                        if (st == "failed" || st == "rejected" || st == "done") Pill("Remove", { scope.launch { runCatching { vm.api.admin("DELETE", "/requests/${r.s("id")}") }; reload() } }, kind = 2, height = 40.dp, hPad = 18.dp, textStyle = ST.LabelMd)
+                        if (st == "failed" || st == "rejected") Pill("Retry", { scope.launch { runCatching { vm.api.admin("POST", "/requests/${r.s("id")}/retry") }; reload() } }, kind = 1, height = 36.dp, hPad = 16.dp, textStyle = ST.LabelMd)
+                        if (st == "failed" || st == "rejected" || st == "done") Pill("Remove", { scope.launch { runCatching { vm.api.admin("DELETE", "/requests/${r.s("id")}") }; reload() } }, kind = 2, height = 36.dp, hPad = 16.dp, textStyle = ST.LabelMd)
                     }
                 }
             }
@@ -206,9 +288,14 @@ private fun SongsTab(vm: AppVm) {
                         item { Txt("${res.n("matching")} of ${res.n("total")} songs · ${res.n("aacCount")} AAC", ST.LabelMd, SC.OnSurfaceVariant) }
                         items(res.l("songs"), key = { it.s("id") }) { s ->
                             Card {
-                                Txt(s.s("title"), ST.TitleMd, maxLines = 2)
-                                Txt("${s.s("artist")} · ${s.s("album")}", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1)
-                                Txt("${s.n("plays")} plays · ${s.n("likes")} likes · ${fmtMb(s.dbl("sizeBytes"))} · ${if (s.b("aac")) "AAC" else "MP3"} · ${s.s("addedBy")}", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    AdminThumb(vm.api.thumbUrl(s.s("id")), (s.s("title").hashCode() and 0xffff) % 360)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Txt(s.s("title"), ST.TitleMd, maxLines = 2)
+                                        Txt("${s.s("artist")} · ${s.s("album")}", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1)
+                                        Txt("${s.n("plays")} plays · ${s.n("likes")} likes · ${fmtMb(s.dbl("sizeBytes"))} · ${if (s.b("aac")) "AAC" else "MP3"}", ST.LabelSm, SC.OnSurfaceVariant, maxLines = 1)
+                                    }
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Pill("Edit", { edit = s }, kind = 1, height = 36.dp, hPad = 16.dp, textStyle = ST.LabelMd)
                                     Pill("Delete", { del = s }, kind = 1, height = 36.dp, hPad = 16.dp, textStyle = ST.LabelMd)
@@ -304,8 +391,10 @@ private fun InvitesTab(vm: AppVm) {
                 Pill("New member invite", {
                     scope.launch {
                         val r = runCatching { vm.api.admin("POST", "/invites", buildJsonObject { put("role", "member"); put("expiresInDays", 7) }) }.getOrNull()
-                        if (r != null && r.s("link").isNotBlank()) {
-                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "Join me on Soundly: ${r.s("link")}")
+                        val code = r?.s("code").orEmpty()
+                        if (code.isNotBlank()) {
+                            val deepLink = "${vm.api.base}/s/invite/$code"
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "Join me on Soundly: $deepLink")
                             ctx.startActivity(android.content.Intent.createChooser(send, "Share invite").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                         } else vm.say("Could not create the invite")
                         reload()
@@ -325,10 +414,25 @@ private fun InvitesTab(vm: AppVm) {
             item { SectionTitle("Invites") }
             if (invites.isEmpty()) item { Txt("No invites yet.", ST.BodyMd, SC.OnSurfaceVariant) }
             items(invites, key = { "i" + it.s("code") }) { i ->
+                val code = i.s("code")
+                val used = i.s("usedBy").isNotBlank()
                 Card {
-                    Txt(i.s("code"), ST.TitleMd)
-                    Txt("${i.s("role")} · expires ${i.s("expiresAt").take(10)} · ${if (i.s("usedBy").isNotBlank()) "used" else "unused"}", ST.LabelMd, SC.OnSurfaceVariant)
-                    if (i.s("usedBy").isBlank()) Pill("Revoke", { scope.launch { runCatching { vm.api.admin("DELETE", "/invites/${i.s("code")}") }; reload() } }, kind = 1, height = 36.dp, hPad = 16.dp, textStyle = ST.LabelMd)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(code, ST.TitleMd)
+                            Txt("${i.s("role")} · expires ${i.s("expiresAt").take(10)} · ${if (used) "used" else "unused"}", ST.LabelMd, SC.OnSurfaceVariant)
+                        }
+                        if (!used) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Pill("Share", {
+                                    val deepLink = "${vm.api.base}/s/invite/$code"
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "Join me on Soundly: $deepLink")
+                                    ctx.startActivity(android.content.Intent.createChooser(send, "Share invite").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd, icon = "share")
+                                Pill("Revoke", { scope.launch { runCatching { vm.api.admin("DELETE", "/invites/$code") }; reload() } }, kind = 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd)
+                            }
+                        }
+                    }
                 }
             }
         }

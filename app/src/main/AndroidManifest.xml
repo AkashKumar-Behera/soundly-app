@@ -49,6 +49,7 @@
                 <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/s/playlist/" />
                 <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/s/album/" />
                 <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/s/artist/" />
+                <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/s/invite/" />
                 <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/song/" />
             </intent-filter>
             <!-- Google Assistant: "Play <song> on Soundly" -->

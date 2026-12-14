@@ -99,7 +99,7 @@ fun LibraryContent(
         val cols = if (grid) (if (isLandscape()) 4 else 2) else 1
         LazyVerticalGrid(
             GridCells.Fixed(cols), Modifier.fillMaxSize(), state,
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 120.dp),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 180.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(if (grid) 20.dp else 0.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {

@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                 "song" -> { vm.openSongLink(id); i.data = null; return }
                 "playlist" -> { vm.shortcut = Routes.playlist(id); i.data = null; return }
                 "artist" -> { vm.shortcut = Routes.artist(id); i.data = null; return }
+                "invite" -> { vm.openInviteLink(id); i.data = null; return }
                 "album" -> {
                     val parts = id.split("::", limit = 2)
                     vm.shortcut = Routes.album(parts[0], parts.getOrElse(1) { "" })
