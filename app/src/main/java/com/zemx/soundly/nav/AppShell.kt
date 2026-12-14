@@ -129,18 +129,23 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
     val back: () -> Unit = { nav.popBackStack() }
     LaunchedEffect(vm.shortcut) { vm.shortcut?.let { r -> vm.shortcut = null; vm.playerOpen = false; if (r in tabSet) go(r) else nav.navigate(r) { launchSingleTop = true } } }
 
+    val land = com.zemx.soundly.ui.components.isLandscape()
+    val navRoute = if (route in tabSet) route else lastTab.takeIf { route in tabSet }
     Box(Modifier.fillMaxSize().background(SC.Graphite)) {
-        Scaffold(
-            containerColor = SC.Graphite,
-            contentWindowInsets = WindowInsets(0),
-            bottomBar = {
-                BottomChrome(
-                    ui, vm.player, if (route in tabSet) route else lastTab.takeIf { route in tabSet }, true,
-                    { vm.playerOpen = true }, vm.player::toggle, vm.player::next, onNav = go,
-                    onSleep = { vm.sleepOpen = true }, onDevices = { vm.devicesOpen = true },
-                )
-            },
-        ) { inner ->
+        Row(Modifier.fillMaxSize()) {
+            if (land) com.zemx.soundly.ui.components.NavRail(navRoute, go)
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                containerColor = SC.Graphite,
+                contentWindowInsets = WindowInsets(0),
+                bottomBar = {
+                    BottomChrome(
+                        ui, vm.player, navRoute, !land,
+                        { vm.playerOpen = true }, vm.player::toggle, vm.player::next, onNav = go,
+                        onSleep = { vm.sleepOpen = true }, onDevices = { vm.devicesOpen = true },
+                    )
+                },
+            ) { inner ->
             val dragX = remember { androidx.compose.animation.core.Animatable(0f) }
             val scope = androidx.compose.runtime.rememberCoroutineScope()
             Box(
@@ -195,6 +200,7 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
                     composable(Routes.Admin) { AdminScreen(vm, back) }
                 }
             }
+        }
         }
 
         // Seasonal scenery sits over the pages and under the player, and never takes a touch.

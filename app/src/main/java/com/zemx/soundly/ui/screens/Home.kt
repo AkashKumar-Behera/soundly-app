@@ -114,17 +114,18 @@ private fun HomeContent(
         }
         if (s.loading) item(key = "skeleton") { HomeSkeleton(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = androidx.compose.animation.core.tween(260))) }
         if (s.quick.isNotEmpty()) item(key = "quick") {
+            val cols = if (isLandscape()) 3 else 2
             Column(Modifier.padding(horizontal = 24.dp).animateItem(fadeInSpec = androidx.compose.animation.core.tween(320)).animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                s.quick.chunked(2).forEach { pair ->
+                s.quick.chunked(cols).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { q ->
+                        row.forEach { q ->
                             Row(Modifier.weight(1f).height(56.dp).clip(SS.Lg).background(SC.Surface).tap(q.onClick, 0.95f), verticalAlignment = Alignment.CenterVertically) {
                                 q.cover()
                                 Spacer(Modifier.width(8.dp))
                                 Txt(q.title, ST.LabelLg, modifier = Modifier.weight(1f).padding(end = 8.dp))
                             }
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }

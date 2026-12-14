@@ -14,6 +14,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -199,7 +200,7 @@ private fun MiniProgress(pos: () -> Long, durationMs: Long, modifier: Modifier) 
     Box(modifier.fillMaxWidth().height(3.dp).background(SC.SurfaceHighest)) { Box(Modifier.fillMaxWidth(frac).height(3.dp).background(SC.Primary)) }
 }
 
-/** Slim mini player with the progress line along its bottom edge. */
+/** Floating Musify-style mini player card: 24dp rounded, inset 12dp, 72dp tall, 56dp cover, marquee title, wavy progress play/pause ring, skip-next, and 3-dot menu. */
 @Composable
 fun MiniPlayer(
     ui: PlayerUi,
@@ -214,13 +215,28 @@ fun MiniPlayer(
     onDevices: (() -> Unit)? = null,
 ) {
     val song = ui.song ?: return
-    Box(modifier.fillMaxWidth().background(SC.Surface).tap(onOpen, 0.995f)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Cover(song, Modifier.size(44.dp).androidx_onPos { CoverMorph.mini = it }, SS.Md)
-                Column(Modifier.weight(1f)) {
-                    Txt(song.title, ST.LabelLg)
-                    Txt(if (ui.device != null) "Playing on ${ui.device}" else song.artist, ST.LabelMd, if (ui.device != null) SC.Primary else SC.OnSurfaceVariant)
+    val cardShape = RoundedCornerShape(24.dp)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .height(72.dp)
+            .clip(cardShape)
+            .background(SC.SurfaceHigh)
+            .background(SC.Primary.copy(alpha = 0.08f))
+            .tap(onOpen, 0.99f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 8.dp, end = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Cover(song, Modifier.size(56.dp).androidx_onPos { CoverMorph.mini = it }, RoundedCornerShape(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Txt(song.title, ST.TitleMd, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE), maxLines = 1)
+                    Txt(if (ui.device != null) "Playing on ${ui.device}" else song.artist, ST.LabelMd, if (ui.device != null) SC.Primary else SC.OnSurfaceVariant, maxLines = 1)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -230,7 +246,7 @@ fun MiniPlayer(
                         MIcon(if (ui.playing) "pause" else "play_arrow", 18.dp, SC.OnPrimary, filled = true)
                     }
                 }
-                IconBtn("skip_next", "Next track", onNext, box = 40.dp, tint = SC.OnSurfaceVariant)
+                IconBtn("skip_next", "Next track", onNext, box = 40.dp, tint = SC.OnSurface)
                 if (onShuffle != null || onRepeat != null) {
                     val repLabel = when (ui.repeatMode) { 1 -> "Repeat: All"; 2 -> "Repeat: One"; else -> "Repeat: Off" }
                     MoreMenu("Mini player options", buildList {
@@ -242,7 +258,6 @@ fun MiniPlayer(
                 }
             }
         }
-        MiniProgress(pos, ui.durationMs, Modifier.align(Alignment.BottomStart))
     }
 }
 
@@ -299,7 +314,7 @@ val NavItems = listOf(
 /** Each item is one tap target: the whole quarter of the bar (icon, label and the space around them) with a ripple. */
 @Composable
 fun BottomNav(current: String?, onSelect: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(SC.SurfaceLow)) {
+    Column(Modifier.fillMaxWidth().background(SC.SurfaceLow).navigationBarsPadding()) {
         Divider()
         Row(Modifier.fillMaxWidth().height(68.dp)) {
             NavItems.forEach { item ->
@@ -331,6 +346,55 @@ fun BottomNav(current: String?, onSelect: (String) -> Unit) {
     }
 }
 
+/** True when the device is in landscape orientation (or wide >= 600dp). */
+@Composable
+fun isLandscape(): Boolean {
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    return cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE || cfg.screenWidthDp >= 600
+}
+
+/** Vertical navigation rail used on the left in landscape mode. */
+@Composable
+fun NavRail(current: String?, onSelect: (String) -> Unit) {
+    Column(
+        Modifier
+            .width(84.dp)
+            .fillMaxHeight()
+            .background(SC.SurfaceLow)
+            .padding(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+    ) {
+        NavItems.forEach { item ->
+            val active = current == item.route
+            val pill by androidx.compose.animation.animateColorAsState(if (active) SC.Primary.copy(alpha = 0.2f) else Color.Transparent, tween(220), label = "rpill")
+            val fg by androidx.compose.animation.animateColorAsState(if (active) SC.Primary else SC.OnSurfaceVariant, tween(220), label = "rfg")
+            val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(interactionSource = src, indication = null, role = androidx.compose.ui.semantics.Role.Tab) { onSelect(item.route) }
+                    .semantics { contentDescription = item.label }
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(56.dp, 32.dp)
+                        .clip(CircleShape)
+                        .background(pill)
+                        .indication(src, androidx.compose.material3.ripple(bounded = true, color = SC.Primary)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MIcon(item.icon, 22.dp, fg, filled = active)
+                }
+                Txt(item.label, ST.LabelSm, fg, maxLines = 1)
+            }
+        }
+    }
+}
+
 /** Mini player on top of the nav bar, both on the same low surface, with the nav-bar inset below. */
 @Composable
 fun BottomChrome(
@@ -346,7 +410,7 @@ fun BottomChrome(
     onDevices: (() -> Unit)? = null,
 ) {
     val posState = player?.pos?.collectAsState()
-    Column(Modifier.fillMaxWidth().background(SC.SurfaceLow).navigationBarsPadding()) {
+    Column(Modifier.fillMaxWidth().background(Color.Transparent)) {
         androidx.compose.animation.AnimatedVisibility(ui.song != null, enter = androidx.compose.animation.expandVertically(tween(260)) + fadeIn(tween(200)), exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(150))) {
             MiniPlayer(
                 ui, { posState?.value ?: ui.positionMs }, onOpen, onToggle, onNext,

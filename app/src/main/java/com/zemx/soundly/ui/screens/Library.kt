@@ -96,8 +96,9 @@ fun LibraryContent(
     )
     val chips = buildList { add("Artists" to Routes.Artists); add("History" to Routes.History); add("Requests" to Routes.Requests); if (showWrapped) add("Wrapped" to Routes.Wrapped) }
     Box(Modifier.fillMaxSize()) {
+        val cols = if (grid) (if (isLandscape()) 4 else 2) else 1
         LazyVerticalGrid(
-            GridCells.Fixed(if (grid) 2 else 1), Modifier.fillMaxSize(), state,
+            GridCells.Fixed(cols), Modifier.fillMaxSize(), state,
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 120.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(if (grid) 20.dp else 0.dp),
         ) {

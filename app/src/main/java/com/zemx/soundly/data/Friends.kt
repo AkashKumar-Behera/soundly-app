@@ -58,10 +58,10 @@ object Friends {
 data class FriendUser(val id: String, val name: String, val avatarUrl: String?, val following: Boolean)
 data class FriendNow(val userId: String, val name: String, val avatarUrl: String?, val song: Song?, val playing: Boolean, val at: Long)
 
-/** GET /api/friends (optional ?q= search): followed users or matching people to follow. */
+/** GET /api/friends/ (optional ?q= search): followed users or matching people to follow. */
 suspend fun Api.friends(q: String = ""): List<FriendUser> {
     if (!Friends.ENABLED) return emptyList()
-    val path = if (q.isBlank()) "/api/friends" else "/api/friends?q=${enc(q.trim())}"
+    val path = if (q.isBlank()) "/api/friends/" else "/api/friends/?q=${enc(q.trim())}"
     return call("GET", path).obj()?.get("friends").arr().orEmpty().mapNotNull { e ->
         val o = e.obj() ?: return@mapNotNull null
         FriendUser(o.str("id") ?: return@mapNotNull null, o.str("name") ?: "", o.str("avatarUrl"), o.bool("following"))

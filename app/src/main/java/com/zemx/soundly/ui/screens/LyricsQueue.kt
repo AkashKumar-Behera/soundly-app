@@ -127,65 +127,93 @@ private fun Modifier.layoutBleed(): Modifier = this.then(
 @Composable
 fun QueueScreen(vm: AppVm, onBack: () -> Unit) {
     val ui = vm.player.ui.collectAsStateCompat()
-    QueueContent(ui, onBack, onClear = vm.player::clearUpNext, onJump = vm.player::jumpTo, onRemove = vm.player::removeAt, onMove = vm.player::move, userQueued = vm.player.userQueued)
+    QueueContent(ui, onBack, onClear = vm.player::clearUpNext, onJump = vm.player::jumpTo, onRemove = vm.player::removeAt, onMove = vm.player::move, userQueued = vm.player.userQueued, landscape = isLandscape())
 }
 
 @Composable
-fun QueueContent(ui: PlayerUi, onBack: () -> Unit, onClear: () -> Unit, onJump: (Int) -> Unit, onRemove: (Int) -> Unit, onMove: (Int, Int) -> Unit = { _, _ -> }, userQueued: Set<String> = emptySet()) {
+fun QueueContent(ui: PlayerUi, onBack: () -> Unit, onClear: () -> Unit, onJump: (Int) -> Unit, onRemove: (Int) -> Unit, onMove: (Int, Int) -> Unit = { _, _ -> }, userQueued: Set<String> = emptySet(), landscape: Boolean = false) {
     Column(Modifier.fillMaxSize().background(SC.Graphite).statusBarsPadding().navigationBarsPadding().padding(top = 16.dp)) {
         TopRow(
             start = { BackBtn(onBack) },
             center = { Txt("Queue", ST.TitleLg) },
             end = { Box(Modifier.heightIn(min = 48.dp).tap(onClear, 0.95f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { Txt("Clear", ST.LabelLg, SC.Primary) } },
         )
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 32.dp)) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (landscape) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Column(Modifier.weight(0.42f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Txt("Now playing", ST.LabelMd, SC.OnSurfaceVariant)
                     ui.song?.let { s ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(SS.Lg).background(SC.Surface).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Cover(s, Modifier.size(48.dp), SS.Md)
-                                Column {
-                                    Txt(s.title, ST.TitleMd, SC.Primary)
-                                    Txt(s.artist, ST.LabelMd, SC.OnSurfaceVariant)
-                                }
-                            }
-                            MIcon("graphic_eq", 20.dp, SC.Primary)
+                        Column(Modifier.fillMaxWidth().clip(SS.Expressive).background(SC.Surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Cover(s, Modifier.size(160.dp), SS.Lg)
+                            Txt(s.title, ST.HeadlineMd, SC.Primary, maxLines = 2)
+                            Txt(s.artist, ST.BodyMd, SC.OnSurfaceVariant, maxLines = 1)
                         }
                     }
                 }
+                QueueUpNextList(ui, onJump, onRemove, onMove, userQueued, Modifier.weight(0.58f), showNowPlaying = false)
             }
-            val next = ui.upNext
-            val manual = next.takeWhile { it.id in userQueued }.size
-            item { Txt(if (manual > 0) "Playing next" else "Next from: ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant, Modifier.padding(top = 24.dp, bottom = 8.dp)) }
-            if (next.isEmpty()) item { Txt("Nothing queued after this song.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(vertical = 16.dp)) }
-            itemsIndexed(next, key = { _, s -> s.id }, contentType = { _, _ -> "song" }) { i, s ->
-                val idx = ui.index + 1 + i
-                val currentIdx by androidx.compose.runtime.rememberUpdatedState(idx)
-                val queueSize by androidx.compose.runtime.rememberUpdatedState(ui.queue.size)
-                val playingIdx by androidx.compose.runtime.rememberUpdatedState(ui.index)
-                val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.toPx() }
-                var drag by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-                val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(confirmValueChange = { v -> if (v != androidx.compose.material3.SwipeToDismissBoxValue.Settled) { onRemove(currentIdx); true } else false })
-                Column(Modifier.animateItem()) {
-                    if (manual > 0 && i == manual) Txt("From ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant, Modifier.padding(top = 16.dp, bottom = 8.dp))
-                    else if (i > 0) Divider()
-                    androidx.compose.material3.SwipeToDismissBox(dismiss, backgroundContent = { Box(Modifier.fillMaxSize().background(SC.Error.copy(alpha = 0.25f)), contentAlignment = Alignment.CenterEnd) { MIcon("delete", 22.dp, SC.Error, modifier = Modifier.padding(end = 16.dp)) } }) {
-                        Box(Modifier.background(SC.Graphite)) {
-                            SongRow(s, { onJump(currentIdx) }) {
-                                // Drag the handle up or down; every row's height moves it one place continuously.
-                                Box(
-                                    Modifier.size(40.dp).androidx_graphicsY { drag }.pointerInput(s.id) {
-                                        detectVerticalDragGestures(onDragEnd = { drag = 0f }, onDragCancel = { drag = 0f }) { change, d ->
-                                            change.consume(); drag += d
-                                            if (drag > rowPx * 0.6f && currentIdx + 1 < queueSize) { onMove(currentIdx, currentIdx + 1); drag -= rowPx }
-                                            else if (drag < -rowPx * 0.6f && currentIdx - 1 > playingIdx) { onMove(currentIdx, currentIdx - 1); drag += rowPx }
-                                        }
-                                    },
-                                    contentAlignment = Alignment.Center,
-                                ) { MIcon("drag_handle", 22.dp, SC.OnSurfaceVariant) }
+        } else {
+            QueueUpNextList(ui, onJump, onRemove, onMove, userQueued, Modifier.fillMaxSize(), showNowPlaying = true)
+        }
+    }
+}
+
+@Composable
+fun QueueUpNextList(
+    ui: PlayerUi,
+    onJump: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onMove: (Int, Int) -> Unit,
+    userQueued: Set<String>,
+    modifier: Modifier = Modifier,
+    showNowPlaying: Boolean = true,
+) {
+    LazyColumn(modifier, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 32.dp)) {
+        if (showNowPlaying) item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt("Now playing", ST.LabelMd, SC.OnSurfaceVariant)
+                ui.song?.let { s ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(SS.Lg).background(SC.Surface).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Cover(s, Modifier.size(48.dp), SS.Md)
+                            Column {
+                                Txt(s.title, ST.TitleMd, SC.Primary)
+                                Txt(s.artist, ST.LabelMd, SC.OnSurfaceVariant)
                             }
+                        }
+                        MIcon("graphic_eq", 20.dp, SC.Primary)
+                    }
+                }
+            }
+        }
+        val next = ui.upNext
+        val manual = next.takeWhile { it.id in userQueued }.size
+        item { Txt(if (manual > 0) "Playing next" else "Next from: ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant, Modifier.padding(top = if (showNowPlaying) 24.dp else 4.dp, bottom = 8.dp)) }
+        if (next.isEmpty()) item { Txt("Nothing queued after this song.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(vertical = 16.dp)) }
+        itemsIndexed(next, key = { _, s -> s.id }, contentType = { _, _ -> "song" }) { i, s ->
+            val idx = ui.index + 1 + i
+            val currentIdx by androidx.compose.runtime.rememberUpdatedState(idx)
+            val queueSize by androidx.compose.runtime.rememberUpdatedState(ui.queue.size)
+            val playingIdx by androidx.compose.runtime.rememberUpdatedState(ui.index)
+            val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.toPx() }
+            var drag by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+            val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(confirmValueChange = { v -> if (v != androidx.compose.material3.SwipeToDismissBoxValue.Settled) { onRemove(currentIdx); true } else false })
+            Column(Modifier.animateItem()) {
+                if (manual > 0 && i == manual) Txt("From ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant, Modifier.padding(top = 16.dp, bottom = 8.dp))
+                else if (i > 0) Divider()
+                androidx.compose.material3.SwipeToDismissBox(dismiss, backgroundContent = { Box(Modifier.fillMaxSize().background(SC.Error.copy(alpha = 0.25f)), contentAlignment = Alignment.CenterEnd) { MIcon("delete", 22.dp, SC.Error, modifier = Modifier.padding(end = 16.dp)) } }) {
+                    Box(Modifier.background(SC.Graphite)) {
+                        SongRow(s, { onJump(currentIdx) }) {
+                            Box(
+                                Modifier.size(40.dp).androidx_graphicsY { drag }.pointerInput(s.id) {
+                                    detectVerticalDragGestures(onDragEnd = { drag = 0f }, onDragCancel = { drag = 0f }) { change, d ->
+                                        change.consume(); drag += d
+                                        if (drag > rowPx * 0.6f && currentIdx + 1 < queueSize) { onMove(currentIdx, currentIdx + 1); drag -= rowPx }
+                                        else if (drag < -rowPx * 0.6f && currentIdx - 1 > playingIdx) { onMove(currentIdx, currentIdx - 1); drag += rowPx }
+                                    }
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) { MIcon("drag_handle", 22.dp, SC.OnSurfaceVariant) }
                         }
                     }
                 }

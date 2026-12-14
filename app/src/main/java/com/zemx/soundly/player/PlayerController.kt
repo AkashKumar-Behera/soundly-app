@@ -176,6 +176,12 @@ class PlayerController(private val context: Context, private val api: Api, priva
     private var reportedSong: String? = null
     /** Direct YouTube songs already auto-saved to the Soundly server in this session (fires at most once per song). */
     private val autoSavedYt = mutableSetOf<String>()
+    /** Token incremented on every track change/skip so stale retry or prefetch results are ignored. */
+    private var trackToken = 0L
+    private var retryJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var retryCount = 0
+    private var consecutiveAutoSkips = 0
 
     /** Set by the jam so local controls are mirrored to the room. */
     var onUserAction: ((String, Long) -> Unit)? = null
@@ -188,28 +194,83 @@ class PlayerController(private val context: Context, private val api: Api, priva
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (sim) return
+                trackToken++
+                retryJob?.cancel()
+                retryCount = 0
                 flushPlay()
                 _pos.value = 0
                 stopKaraoke()
-                _ui.update { it.copy(index = exo.currentMediaItemIndex.coerceAtLeast(0), positionMs = 0, durationMs = durationOf(it, exo.currentMediaItemIndex)) }
+                _ui.update { it.copy(index = exo.currentMediaItemIndex.coerceAtLeast(0), positionMs = 0, durationMs = durationOf(it, exo.currentMediaItemIndex), loading = true) }
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) onUserAction?.invoke("ended", 0)
                 if (sleepEndOfSong) { sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false; _ui.update { it.copy(sleep = null) }; com.zemx.soundly.util.Notifier.cancelSleep(context) }
                 extendQueue()
+                prefetchUpNext()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (sim) return
                 _ui.update { it.copy(loading = state == Player.STATE_BUFFERING) }
-                if (state == Player.STATE_READY) _ui.update { it.copy(durationMs = if (exo.duration > 0) exo.duration else durationOf(it, it.index)) }
+                if (state == Player.STATE_READY) {
+                    consecutiveAutoSkips = 0
+                    retryCount = 0
+                    _ui.update { it.copy(durationMs = if (exo.duration > 0) exo.duration else durationOf(it, it.index)) }
+                }
                 if (state == Player.STATE_ENDED) { _ui.update { it.copy(playing = false) }; onUserAction?.invoke("ended", 0) }
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 if (sim) return
-                _ui.update { it.copy(playing = false, loading = false) }
-                val cur = _ui.value.song
-                val msg = if (cur != null && YtEngine.isYt(cur.id)) "Could not play this YouTube track" else "Playback failed"
-                onNotice?.invoke(msg)
+                val cur = _ui.value.song ?: return
+                val tok = trackToken
+                if (YtEngine.isYt(cur.id)) {
+                    val vid = YtEngine.videoId(cur.id)
+                    if (retryCount < 2) {
+                        retryCount++
+                        val attempt = retryCount
+                        _ui.update { it.copy(loading = true) }
+                        retryJob?.cancel()
+                        retryJob = scope.launch {
+                            delay(450L * attempt)
+                            if (tok != trackToken || _ui.value.song?.id != cur.id) return@launch
+                            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                YtEngine.invalidate(vid)
+                                runCatching { YtEngine.audioUrl(vid, preferAlt = attempt >= 1) }
+                            }
+                            if (tok != trackToken || _ui.value.song?.id != cur.id) return@launch
+                            exo.prepare()
+                            exo.play()
+                        }
+                        return
+                    }
+                    // Final fallback: check if the Soundly server already has this song; otherwise auto-skip so the queue never stops.
+                    retryJob?.cancel()
+                    retryJob = scope.launch {
+                        val serverMatch = if (session.tokenValue != null) {
+                            runCatching { api.search(cur.title).firstOrNull { it.youtubeId == vid } }.getOrNull()
+                        } else null
+                        if (tok != trackToken || _ui.value.song?.id != cur.id) return@launch
+                        if (serverMatch != null) {
+                            val idx = _ui.value.index
+                            if (idx in _ui.value.queue.indices) {
+                                _ui.update { st -> st.copy(queue = st.queue.toMutableList().also { it[idx] = serverMatch }) }
+                                exo.replaceMediaItem(idx, mediaItem(serverMatch))
+                                exo.prepare(); exo.play()
+                                return@launch
+                            }
+                        }
+                        _ui.update { it.copy(playing = false, loading = false) }
+                        onNotice?.invoke("Skipped ${cur.title} (unavailable)")
+                        if (consecutiveAutoSkips < 4 && exo.hasNextMediaItem()) {
+                            consecutiveAutoSkips++
+                            exo.seekToNextMediaItem()
+                            exo.prepare()
+                            exo.play()
+                        }
+                    }
+                } else {
+                    _ui.update { it.copy(playing = false, loading = false) }
+                    onNotice?.invoke("Playback failed")
+                }
             }
         })
     }
@@ -247,6 +308,11 @@ class PlayerController(private val context: Context, private val api: Api, priva
         if (session.streamWifiOnly && !want.demo && offline.localFile(want.id) == null && !songCache.isCached(want.id) && !onWifi()) { onNotice?.invoke("Stream on Wi-Fi only is on. Save the song or connect to Wi-Fi."); return }
         flushPlay()
         userAdded.clear()
+        trackToken++
+        retryJob?.cancel()
+        prefetchJob?.cancel()
+        retryCount = 0
+        consecutiveAutoSkips = 0
         val i = index.coerceIn(songs.indices)
         sim = songs[i].demo
         _pos.value = 0
@@ -263,7 +329,23 @@ class PlayerController(private val context: Context, private val api: Api, priva
         }
         startTicker()
         extendQueue()
+        prefetchUpNext()
         onUserAction?.invoke("play", 0)
+    }
+
+    /** Background-resolves the next 2 YouTube songs in Up Next so pressing Skip is instant. */
+    private fun prefetchUpNext() {
+        prefetchJob?.cancel()
+        if (session.dataSaver && !onWifi()) return
+        val nextTwo = _ui.value.upNext.filter { YtEngine.isYt(it.id) }.take(2)
+        if (nextTwo.isEmpty()) return
+        val tok = trackToken
+        prefetchJob = scope.launch(Dispatchers.IO) {
+            for (s in nextTwo) {
+                if (tok != trackToken) return@launch
+                YtEngine.prefetch(YtEngine.videoId(s.id))
+            }
+        }
     }
 
     /** Set by [DeviceLink] while this phone is a remote control for another device: user actions are sent there instead. */
@@ -312,6 +394,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
             if (fresh.isNotEmpty() && _ui.value.song?.id == cur.id) {
                 _ui.update { it.copy(queue = it.queue + fresh) }
                 exo.addMediaItems(fresh.map(::mediaItem))
+                prefetchUpNext()
             }
         }
     }
@@ -329,7 +412,11 @@ class PlayerController(private val context: Context, private val api: Api, priva
             _pos.value = 0
             if (n < 0) _ui.update { it.copy(playing = false, positionMs = 0) }
             else _ui.update { it.copy(index = n, positionMs = 0, durationMs = durationOf(it, n)) }
-        } else if (exo.hasNextMediaItem()) exo.seekToNextMediaItem() else if (s.repeat && s.queue.isNotEmpty()) exo.seekTo(0, 0) else exo.seekTo(0)
+        } else if (exo.hasNextMediaItem()) {
+            trackToken++; retryJob?.cancel(); retryCount = 0
+            exo.seekToNextMediaItem()
+            if (exo.playbackState == Player.STATE_IDLE) { exo.prepare(); exo.play() }
+        } else if (s.repeat && s.queue.isNotEmpty()) exo.seekTo(0, 0) else exo.seekTo(0)
         onUserAction?.invoke("next", 0)
     }
 

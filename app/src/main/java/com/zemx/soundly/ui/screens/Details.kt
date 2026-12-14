@@ -282,6 +282,33 @@ fun PlaylistContent(
     menu: List<MenuEntry> = emptyList(), reorder: Boolean = false, onMove: (Int, Int) -> Unit = { _, _ -> }, onRemove: (Song) -> Unit = {}, canEdit: Boolean = false,
 ) {
     val list = songs.orEmpty()
+    if (isLandscape()) {
+        Column(Modifier.fillMaxSize().background(SC.Graphite)) {
+            TopBarBack(onBack, menu)
+            Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Column(Modifier.weight(0.38f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    PlaylistCover(pl, Modifier.size(180.dp), SS.Expressive)
+                    Txt(pl.title, ST.HeadlineMd, align = TextAlign.Center, maxLines = 2)
+                    Txt("By $owner · ${songCountText(if (songs == null) pl.songCount else list.size)}", ST.LabelMd, SC.OnSurfaceVariant, align = TextAlign.Center)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Pill("Shuffle", onShuffle, kind = if (shuffle) 0 else 2, icon = "shuffle", hPad = 14.dp)
+                        SplitPlay({ if (list.isNotEmpty()) onPlay(0) })
+                    }
+                }
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(0.62f).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    if (songs == null) item { LoadingCard("Loading playlist", pl.title) }
+                    else if (list.isEmpty()) item { EmptyBlock("queue_music", "No songs yet", "Add songs to build this playlist.", "Add songs", onAddSongs) }
+                    itemsIndexed(list, key = { _, s -> s.id }) { i, s ->
+                        Column {
+                            if (i > 0) Divider()
+                            SongRow(s, { onPlay(i) }, active = s.id == playingId) { MoreBtn("Song options") { onMenu(s) } }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     DetailFrame {
         item { TopBarBack(onBack, menu) }
         item {

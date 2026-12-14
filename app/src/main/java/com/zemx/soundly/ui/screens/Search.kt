@@ -111,9 +111,10 @@ fun SearchContent(
             item {
                 Column(Modifier.padding(horizontal = 24.dp).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     SectionTitle("Browse genres")
-                    categories.chunked(2).forEach { pair ->
+                    val gCols = if (isLandscape()) 4 else 2
+                    categories.chunked(gCols).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            pair.forEach { g ->
+                            row.forEach { g ->
                                 Row(
                                     Modifier.weight(1f).heightIn(min = 56.dp).clip(SS.Lg).background(SC.Surface).tap({ onCategory(g.label) }, 0.95f).padding(horizontal = 16.dp, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
@@ -125,7 +126,7 @@ fun SearchContent(
                                     MIcon("chevron_right", 18.dp, SC.OnSurfaceVariant)
                                 }
                             }
-                            if (pair.size == 1) Box(Modifier.weight(1f))
+                            repeat(gCols - row.size) { Box(Modifier.weight(1f)) }
                         }
                     }
                 }

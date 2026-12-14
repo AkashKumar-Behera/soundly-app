@@ -18,6 +18,7 @@ import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 
 /**
  * Plays YouTube on the phone with NewPipeExtractor: no server involved while just listening.
@@ -32,9 +33,13 @@ object YtEngine {
     /** Uploading a finished song to the Soundly backend needs a server route that does not exist yet (see deploy/README-upload.md). */
     const val UPLOAD_ENABLED = false
 
+    private data class CachedUrl(val url: String, val expiresAtMs: Long, val alts: List<String> = emptyList())
+
     private var ready = false
-    private val urls = ConcurrentHashMap<String, Pair<String, Long>>()
+    private val urls = ConcurrentHashMap<String, CachedUrl>()
     private val relatedCache = ConcurrentHashMap<String, List<Song>>()
+    /** Cap concurrent NewPipeExtractor resolves to 2 so rapid skipping never floods YouTube. */
+    private val gate = Semaphore(2)
     private val http = OkHttpClient()
 
     private val downloader = object : Downloader() {
@@ -97,26 +102,76 @@ object YtEngine {
         return relatedCache[videoId].orEmpty()
     }
 
-    /** Audio stream address matched to quality / data-saver settings. Blocking: call from a loader thread. Cached for 4 hours since addresses expire. */
-    fun audioUrl(videoId: String): String {
+    private fun parseExpiryMs(url: String): Long {
+        val sec = Regex("[?&]expire=(\\d{9,12})").find(url)?.groupValues?.get(1)?.toLongOrNull()
+        val now = System.currentTimeMillis()
+        return if (sec != null && sec * 1000L > now + 60_000L) (sec * 1000L - 300_000L) else (now + 4 * 3600_000L)
+    }
+
+    /** Drops any cached stream URL for [videoId] so the next resolve fetches a fresh one. */
+    fun invalidate(videoId: String) {
+        urls.keys.filter { it.startsWith("$videoId:") }.forEach { urls.remove(it) }
+    }
+
+    /** Background prefetch of [videoId] (best-effort, ignores errors). */
+    fun prefetch(videoId: String) {
+        runCatching { audioUrl(videoId) }
+    }
+
+    /**
+     * Audio stream address matched to quality / data-saver settings.
+     * Concurrency-limited (max 2), caches until YouTube's `expire` timestamp, retries with backoff on 403/429
+     * and falls back to alternate audio formats/itags on retry.
+     */
+    fun audioUrl(videoId: String, preferAlt: Boolean = false): String {
         val app = runCatching { com.zemx.soundly.SoundlyApp.instance }.getOrNull()
         val saverOnMobile = app != null && app.session.dataSaver && !app.player.onWifi()
         val quality = if (saverOnMobile) "low" else app?.session?.quality ?: "auto"
         val cacheKey = "$videoId:$quality"
-        urls[cacheKey]?.let { (u, t) -> if (System.currentTimeMillis() - t < 4 * 3600_000L) return u }
-        init()
-        val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
-        cacheRelated(videoId, info)
-        val streams = info.audioStreams.filter { it.content.isNotBlank() }
-        val preferred = streams.filter { it.format?.suffix == "m4a" }.ifEmpty { streams }
-        val sorted = preferred.sortedBy { it.averageBitrate }
-        val pick = when (quality) {
-            "low" -> sorted.firstOrNull { it.averageBitrate >= 48 } ?: sorted.firstOrNull()
-            "normal" -> sorted.minByOrNull { kotlin.math.abs(it.averageBitrate - 128) }
-            else -> sorted.lastOrNull()
-        } ?: error("No audio stream for this video")
-        urls[cacheKey] = pick.content to System.currentTimeMillis()
-        return pick.content
+        val now = System.currentTimeMillis()
+        urls[cacheKey]?.let { c ->
+            if (c.expiresAtMs > now) {
+                if (preferAlt && c.alts.isNotEmpty()) return c.alts.first()
+                if (!preferAlt) return c.url
+            }
+        }
+        gate.acquire()
+        try {
+            // Re-check cache after acquiring semaphore in case a concurrent prefetch just finished.
+            if (!preferAlt) {
+                urls[cacheKey]?.let { c -> if (c.expiresAtMs > System.currentTimeMillis()) return c.url }
+            }
+            init()
+            var lastErr: Throwable? = null
+            for (attempt in 0..2) {
+                try {
+                    val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
+                    cacheRelated(videoId, info)
+                    val streams = info.audioStreams.filter { it.content.isNotBlank() }
+                    val m4a = streams.filter { it.format?.suffix == "m4a" }.sortedBy { it.averageBitrate }
+                    val other = streams.filter { it.format?.suffix != "m4a" }.sortedBy { it.averageBitrate }
+                    val primaryList = if (preferAlt && other.isNotEmpty()) other else m4a.ifEmpty { other }
+                    val pick = when (quality) {
+                        "low" -> primaryList.firstOrNull { it.averageBitrate >= 48 } ?: primaryList.firstOrNull()
+                        "normal" -> primaryList.minByOrNull { kotlin.math.abs(it.averageBitrate - 128) }
+                        else -> primaryList.lastOrNull()
+                    } ?: error("No audio stream for this video")
+                    val altUrls = (other + m4a).map { it.content }.filter { it != pick.content }.distinct()
+                    urls[cacheKey] = CachedUrl(pick.content, parseExpiryMs(pick.content), altUrls)
+                    return pick.content
+                } catch (e: ReCaptchaException) {
+                    lastErr = e
+                    Thread.sleep(1500L * (attempt + 1))
+                } catch (e: Throwable) {
+                    lastErr = e
+                    val isRate = e.message?.contains("403") == true || e.message?.contains("429") == true
+                    if (attempt < 2) Thread.sleep(if (isRate) 1200L * (attempt + 1) else 350L * (attempt + 1))
+                }
+            }
+            throw lastErr ?: IllegalStateException("No audio stream for $videoId")
+        } finally {
+            gate.release()
+        }
     }
 
     /** Wraps a data source so "yt://ID" is replaced by the real address when it opens. */

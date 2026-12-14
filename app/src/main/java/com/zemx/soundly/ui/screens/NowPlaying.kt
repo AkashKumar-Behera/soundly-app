@@ -129,6 +129,39 @@ fun NowPlayingContent(
                     },
                     end = { IconBtn("more_vert", "More options", onMenu) },
                 )
+                if (isLandscape()) {
+                    Row(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BoxWithConstraints(Modifier.weight(0.46f).fillMaxSize(), contentAlignment = Alignment.Center) {
+                            val cover = minOf(maxWidth, maxHeight).coerceAtLeast(140.dp)
+                            Cover(song, Modifier.size(cover).onGloballyPositioned { if (!CoverMorph.flying) CoverMorph.big = it.boundsInRoot() }.graphicsLayer { alpha = if (CoverMorph.flying) 0f else 1f }, SS.Expressive)
+                        }
+                        Column(Modifier.weight(0.54f), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Txt(song?.title ?: "Nothing playing", ST.HeadlineMd, maxLines = 1)
+                                    Txt(song?.artist ?: "", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 1)
+                                }
+                                val liked = song?.liked == true
+                                Box(Modifier.size(44.dp).clip(SS.Morph).background(SC.Surface).tap(onLike, 0.9f, desc = "Like song"), contentAlignment = Alignment.Center) {
+                                    MIcon("favorite", 22.dp, if (liked) tint.color else SC.OnSurfaceVariant, filled = liked)
+                                }
+                            }
+                            SeekBlock(pos, ui.durationMs, ui.playing, tint.color, onSeek)
+                            TransportGroup(ui, tint, onPrev, onToggle, onNext)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ToggleHalf("shuffle", "Shuffle", ui.shuffle, tint, SS.GroupStartSm, onShuffle)
+                                ToggleHalf(if (ui.repeatMode == 2) "repeat_one" else "repeat", if (ui.repeatMode == 2) "Repeat one" else "Repeat", ui.repeat, tint, SS.GroupEndSm, onRepeat)
+                            }
+                            Row(Modifier.clip(SS.Full).background(SC.Surface).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ToolbarBtn("lyrics", "Lyrics", onLyrics)
+                                ToolbarBtn("queue_music", "Queue", onQueue)
+                                ToolbarBtn("bedtime", "Sleep timer", onSleep)
+                                ToolbarBtn("share", "Share", onShare)
+                                ToolbarBtn("cast", "Cast", onCast)
+                            }
+                        }
+                    }
+                } else {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val extra = if (karaoke?.on == true) 400.dp else 340.dp
                     val cover = minOf(maxWidth, (maxHeight - extra)).coerceAtLeast(120.dp)
@@ -167,6 +200,7 @@ fun NowPlayingContent(
                         ToolbarBtn("share", "Share", onShare)
                         ToolbarBtn("cast", "Cast", onCast)
                     }
+                }
                 }
             }
         }
