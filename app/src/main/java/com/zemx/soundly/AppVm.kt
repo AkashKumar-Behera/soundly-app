@@ -443,6 +443,17 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
     val updateRequired get() = update?.required(BuildConfig.VERSION_CODE) == true
 
+    val devices = com.zemx.soundly.player.DeviceLink(viewModelScope, api, session, player)
+    var devicesOpen by mutableStateOf(false)
+    init { viewModelScope.launch { token.collect { if (it != null) devices.start() else devices.stop() } } }
+
+    /** What the players show: when the music is on another device, that device's song, state and name. */
+    fun shownPlayer(ui: com.zemx.soundly.player.PlayerUi): com.zemx.soundly.player.PlayerUi {
+        val r = devices.remote ?: return ui
+        val st = r.state ?: return ui.copy(device = r.name)
+        return ui.copy(queue = listOf(Song(st.songId, st.title, st.artist, durationSec = st.duration.toInt(), hasThumb = st.thumbUrl != null)), index = 0, playing = st.playing, durationMs = (st.duration * 1000).toLong(), positionMs = (st.position * 1000).toLong(), device = r.name)
+    }
+
     var spotifyOpen by mutableStateOf(false)
 
     // ---------- Jam chat (needs the server relay: see deploy/README-jam-chat.md) ----------

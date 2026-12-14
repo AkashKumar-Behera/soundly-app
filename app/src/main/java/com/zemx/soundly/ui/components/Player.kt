@@ -1,6 +1,8 @@
 package com.zemx.soundly.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -204,10 +206,10 @@ fun MiniPlayer(ui: PlayerUi, pos: () -> Long, onOpen: () -> Unit, onToggle: () -
     Box(modifier.fillMaxWidth().background(SC.Surface).tap(onOpen, 0.995f)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Cover(song, Modifier.size(44.dp), SS.Md)
+                Cover(song, Modifier.size(44.dp).androidx_onPos { CoverMorph.mini = it }, SS.Md)
                 Column(Modifier.weight(1f)) {
                     Txt(song.title, ST.LabelLg)
-                    Txt(song.artist, ST.LabelMd, SC.OnSurfaceVariant)
+                    Txt(if (ui.device != null) "Playing on ${ui.device}" else song.artist, ST.LabelMd, if (ui.device != null) SC.Primary else SC.OnSurfaceVariant)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -255,6 +257,14 @@ fun WavyProgressRing(pos: () -> Long, durationMs: Long, playing: Boolean, loadin
         drawCircle(track, r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
         if (frac > 0.004f) drawPath(path(0f, frac), color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
     }
+}
+
+/** Where the cover sits in the full player and in the mini player: the collapse animation flies one cover between them. */
+object CoverMorph {
+    var big by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    var mini by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    /** True while the sheet is moving: the full player hides its own cover and the flying one is drawn instead. */
+    var flying by androidx.compose.runtime.mutableStateOf(false)
 }
 
 data class NavItem(val route: String, val label: String, val icon: String)
@@ -311,3 +321,5 @@ fun BottomChrome(ui: PlayerUi, player: com.zemx.soundly.player.PlayerController?
         if (showNav) BottomNav(route, onNav)
     }
 }
+
+internal fun Modifier.androidx_onPos(f: (androidx.compose.ui.geometry.Rect) -> Unit): Modifier = this.then(Modifier.onGloballyPositioned { f(it.boundsInRoot()) })

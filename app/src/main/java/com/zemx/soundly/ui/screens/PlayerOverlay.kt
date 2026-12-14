@@ -1,5 +1,6 @@
 package com.zemx.soundly.ui.screens
 
+import androidx.compose.foundation.layout.size
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -30,6 +31,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import com.zemx.soundly.AppVm
+import androidx.compose.runtime.collectAsState
+import com.zemx.soundly.ui.components.Cover
+import com.zemx.soundly.ui.components.CoverMorph
 import com.zemx.soundly.ui.theme.SC
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -53,12 +57,13 @@ fun PlayerOverlay(vm: AppVm, go: (String) -> Unit) {
         }
         androidx.compose.runtime.LaunchedEffect(open) { if (!open) { kotlinx.coroutines.delay(450); vm.playerPanel = null } }
         BackHandler(open) { if (vm.playerPanel != null) vm.playerPanel = null else vm.playerOpen = false }
+        val moving = offset.value > 1f && offset.value < hPx - 1f
+        androidx.compose.runtime.SideEffect { CoverMorph.flying = moving && CoverMorph.big != null && CoverMorph.mini != null }
         if (offset.value < hPx - 1f) {
             val progress = (1f - offset.value / hPx).coerceIn(0f, 1f)
             androidx.compose.foundation.layout.Box(
                 Modifier.fillMaxSize()
                     .offset { IntOffset(0, offset.value.roundToInt()) }
-                    .graphicsLayer { alpha = (0.35f + progress * 0.65f).coerceIn(0f, 1f) }
                     .background(SC.Graphite)
                     .draggable(
                         rememberDraggableState { d -> scope.launch { offset.snapTo((offset.value + d).coerceIn(0f, hPx)) } },
@@ -88,6 +93,14 @@ fun PlayerOverlay(vm: AppVm, go: (String) -> Unit) {
                     }
                 }
             }
+        }
+        // One solid cover flies from its place in the full player to its place in the mini player, following the finger.
+        val big = CoverMorph.big; val mini = CoverMorph.mini; val song = vm.player.ui.collectAsState().value.song
+        if (CoverMorph.flying && big != null && mini != null) {
+            val t = (offset.value / (hPx * 0.55f)).coerceIn(0f, 1f)
+            fun l(a: Float, b: Float) = a + (b - a) * t
+            val w = l(big.width, mini.width); val h = l(big.height, mini.height)
+            Cover(song, Modifier.offset { IntOffset(l(big.left, mini.left).roundToInt(), l(big.top, mini.top).roundToInt()) }.size(with(LocalDensity.current) { w.toDp() }, with(LocalDensity.current) { h.toDp() }), com.zemx.soundly.ui.theme.SS.Lg)
         }
     }
 }

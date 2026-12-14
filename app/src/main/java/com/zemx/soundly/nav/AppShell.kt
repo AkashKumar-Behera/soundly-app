@@ -87,7 +87,7 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = base(entry)
-    val ui = vm.player.ui.collectAsStateCompat()
+    val ui = vm.shownPlayer(vm.player.ui.collectAsStateCompat())
     val token by vm.token.collectAsState()
     var showSignIn by rememberSaveable { mutableStateOf(startOnSignIn) }
     var lastTab by rememberSaveable { mutableStateOf(Routes.Home) }
@@ -196,6 +196,7 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
             Box(Modifier.fillMaxSize().background(SC.Graphite)) { SignInScreen(vm, onDone = { onWelcomeSeen(); showSignIn = false }) }
         }
 
+        if (vm.devicesOpen) DevicesSheet(vm) { vm.devicesOpen = false }
         // Sheets
         vm.optionsSong?.let { s ->
             SongOptionsSheet(s, vm, onDismiss = { vm.optionsSong = null }, go = go)

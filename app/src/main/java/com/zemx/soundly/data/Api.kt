@@ -233,6 +233,8 @@ class Api(private val session: Session) {
         durationSec = o.int("duration") ?: 0, hasThumb = o.bool("thumb"), hue = o.int("hue") ?: 200,
     )
 
+    companion object { fun parseJsonStatic(text: String): JsonObject? = runCatching { json.parseToJsonElement(text).obj() }.getOrNull() }
+
     fun parseJson(text: String): JsonObject? = runCatching { json.parseToJsonElement(text).obj() }.getOrNull()
     fun jsonObj(e: JsonElement?) = e.obj()
     fun jsonArr(e: JsonElement?) = e.arr()

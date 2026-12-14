@@ -1,5 +1,9 @@
 package com.zemx.soundly.ui.screens
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.graphics.graphicsLayer
+import com.zemx.soundly.ui.components.CoverMorph
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -68,7 +72,7 @@ data class KaraokeUi(val status: String, val on: Boolean, val loading: Boolean, 
 
 @Composable
 fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueue: () -> Unit, onMenu: () -> Unit) {
-    val ui = vm.player.ui.collectAsStateCompat()
+    val ui = vm.shownPlayer(vm.player.ui.collectAsStateCompat())
     val tint = rememberTint(ui.song, true)
     val ctx = LocalContext.current
     val posState = vm.player.pos.collectAsState()
@@ -95,10 +99,7 @@ fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueu
                 ctx.startActivity(android.content.Intent.createChooser(i, "Share"))
             }
         },
-        onCast = {
-            val i = android.content.Intent(android.provider.Settings.ACTION_CAST_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { ctx.startActivity(i) }.onFailure { runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-        },
+        onCast = { vm.devicesOpen = true },
     )
 }
 
@@ -119,7 +120,7 @@ fun NowPlayingContent(
                     start = { IconBtn("keyboard_arrow_down", "Minimise player", onBack) },
                     center = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Txt("Playing from ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant)
+                            Txt(if (ui.device != null) "Playing on ${ui.device}" else "Playing from ${ui.source.ifBlank { "your library" }}", ST.LabelMd, if (ui.device != null) SC.Primary else SC.OnSurfaceVariant)
                             Txt(if (dynamic) "Dynamic colour · ${tintName(tint)}" else "Soundly", ST.LabelSm)
                         }
                     },
@@ -129,7 +130,7 @@ fun NowPlayingContent(
                     val extra = if (karaoke?.on == true) 400.dp else 340.dp
                     val cover = minOf(maxWidth, (maxHeight - extra)).coerceAtLeast(120.dp)
                     Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Cover(song, Modifier.size(cover), SS.Expressive)
+                        Cover(song, Modifier.size(cover).onGloballyPositioned { if (!CoverMorph.flying) CoverMorph.big = it.boundsInRoot() }.graphicsLayer { alpha = if (CoverMorph.flying) 0f else 1f }, SS.Expressive)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Txt(song?.title ?: "Nothing playing", ST.HeadlineLg)

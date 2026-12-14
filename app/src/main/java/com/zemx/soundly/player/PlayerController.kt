@@ -40,6 +40,8 @@ data class PlayerUi(
     val source: String = "",
     /** Buffering or fetching the stream: the mini player shows a spinner. */
     val loading: Boolean = false,
+    /** Name of the other device the music is on (this phone is its remote), or null. */
+    val device: String? = null,
 ) {
     val song: Song? get() = queue.getOrNull(index)
     val upNext: List<Song> get() = if (index in queue.indices) queue.drop(index + 1) else emptyList()
@@ -185,7 +187,16 @@ class PlayerController(private val context: Context, private val api: Api, priva
         onUserAction?.invoke("play", 0)
     }
 
-    fun toggle() = setPlaying(!_ui.value.playing)
+    /** Set by [DeviceLink] while this phone is a remote control for another device: user actions are sent there instead. */
+    interface RemoteHook { fun intercept(cmd: String, arg: Long): Boolean }
+    var remote: RemoteHook? = null
+
+    fun toggle() { if (remote?.intercept("toggle", 0) == true) return; setPlaying(!_ui.value.playing) }
+    fun setPlayingLocal(target: Boolean) = setPlaying(target)
+    fun nextLocal() = nextImpl()
+    fun previousLocal() = previousImpl()
+    fun seekLocal(ms: Long) = seekImpl(ms)
+    fun setVolume(v: Float) { exo.volume = v }
 
     fun setPlaying(target: Boolean) {
         val s = _ui.value
@@ -215,7 +226,8 @@ class PlayerController(private val context: Context, private val api: Api, priva
         }
     }
 
-    fun next() {
+    fun next() { if (remote?.intercept("next", 0) == true) return; nextImpl() }
+    private fun nextImpl() {
         val s = _ui.value
         if (sim) {
             val n = when {
@@ -231,14 +243,16 @@ class PlayerController(private val context: Context, private val api: Api, priva
         onUserAction?.invoke("next", 0)
     }
 
-    fun previous() {
+    fun previous() { if (remote?.intercept("prev", 0) == true) return; previousImpl() }
+    private fun previousImpl() {
         val s = _ui.value
         if (_pos.value > 3000 || s.index <= 0) seekTo(0)
         else if (sim) { _pos.value = 0; _ui.update { it.copy(index = it.index - 1, positionMs = 0, durationMs = durationOf(it, it.index - 1)) } }
         else { exo.seekToPreviousMediaItem(); onUserAction?.invoke("jump:${(s.index - 1).coerceAtLeast(0)}", 0) }
     }
 
-    fun seekTo(ms: Long) {
+    fun seekTo(ms: Long) { if (remote?.intercept("seek", ms) == true) return; seekImpl(ms) }
+    private fun seekImpl(ms: Long) {
         val m = ms.coerceAtLeast(0)
         if (!sim) exo.seekTo(m)
         _pos.value = m
