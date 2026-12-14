@@ -251,6 +251,7 @@ fun PlayerOverlay(vm: AppVm, go: (String) -> Unit) {
                             userQueued = vm.player.userQueued,
                             modifier = Modifier.weight(1f).fillMaxWidth().background(SC.Graphite),
                             showNowPlaying = false,
+                            onLoadMore = vm.player::loadMoreUpNext,
                         )
                     }
                 }

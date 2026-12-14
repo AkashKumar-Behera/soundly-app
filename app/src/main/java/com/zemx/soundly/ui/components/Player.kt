@@ -222,18 +222,18 @@ fun MiniPlayer(
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .height(72.dp)
             .clip(cardShape)
-            .background(SC.SurfaceHigh)
-            .background(SC.Primary.copy(alpha = 0.08f))
+            .background(SC.Surface)
+            .background(SC.Primary.copy(alpha = 0.06f))
             .tap(onOpen, 0.99f),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Cover(song, Modifier.size(56.dp).androidx_onPos { CoverMorph.mini = it }, RoundedCornerShape(12.dp))
+                Cover(song, Modifier.size(52.dp).androidx_onPos { CoverMorph.mini = it }, RoundedCornerShape(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Txt(song.title, ST.TitleMd, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE), maxLines = 1)
                     Txt(if (ui.device != null) "Playing on ${ui.device}" else song.artist, ST.LabelMd, if (ui.device != null) SC.Primary else SC.OnSurfaceVariant, maxLines = 1)
@@ -242,8 +242,8 @@ fun MiniPlayer(
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).tap(onToggle, 0.9f, desc = if (ui.playing) "Pause" else "Play"), contentAlignment = Alignment.Center) {
                     WavyProgressRing(pos, ui.durationMs, ui.playing, ui.loading, Modifier.size(48.dp))
-                    Box(Modifier.size(30.dp).clip(CircleShape).background(SC.Primary), contentAlignment = Alignment.Center) {
-                        MIcon(if (ui.playing) "pause" else "play_arrow", 18.dp, SC.OnPrimary, filled = true)
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(SC.Primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                        MIcon(if (ui.playing) "pause" else "play_arrow", 20.dp, SC.Primary, filled = true)
                     }
                 }
                 IconBtn("skip_next", "Next track", onNext, box = 40.dp, tint = SC.OnSurface)
@@ -261,36 +261,44 @@ fun MiniPlayer(
     }
 }
 
-/** Play button ring: the song's progress as a wavy circle while playing, flat when paused, and a spinning arc while the stream loads. */
+/** Musify-style scalloped "cookie" progress ring: full 12-bump cookie outline as dim track, played progress drawn on the exact same cookie path clockwise from 12 o'clock. */
 @Composable
 fun WavyProgressRing(pos: () -> Long, durationMs: Long, playing: Boolean, loading: Boolean, modifier: Modifier = Modifier) {
-    val amp by androidx.compose.animation.core.animateFloatAsState(if (playing && !loading) 1f else 0f, tween(400), label = "amp")
-    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "wave")
-    val phase by t.animateFloat(0f, (2 * Math.PI).toFloat(), androidx.compose.animation.core.infiniteRepeatable(tween(1800, easing = androidx.compose.animation.core.LinearEasing)), label = "ph")
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "cookie")
     val spin by t.animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "spin")
-    val track = SC.SurfaceHighest; val color = SC.Primary
+    val color = SC.Primary
+    val track = SC.Primary.copy(alpha = 0.25f)
     androidx.compose.foundation.Canvas(modifier) {
-        val stroke = 2.5.dp.toPx(); val r = size.minDimension / 2 - stroke * 1.15f; val c = center
-        if (loading) {
-            drawCircle(track, r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-            drawArc(color, spin, 100f, false, androidx.compose.ui.geometry.Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            return@Canvas
-        }
-        val frac = if (durationMs > 0) (pos().toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-        fun path(from: Float, to: Float): androidx.compose.ui.graphics.Path {
-            val p = androidx.compose.ui.graphics.Path(); val steps = 90; val waves = 8
+        val stroke = 2.8.dp.toPx()
+        val amp = 1.4.dp.toPx()
+        val r = size.minDimension / 2 - stroke - amp
+        val c = center
+        val bumps = 12
+        fun cookiePath(from: Float, to: Float, close: Boolean = false): androidx.compose.ui.graphics.Path {
+            val p = androidx.compose.ui.graphics.Path()
+            val steps = 120
             var first = true
             for (i in 0..steps) {
                 val f = from + (to - from) * i / steps
                 val a = f * 2 * Math.PI.toFloat() - Math.PI.toFloat() / 2
-                val rr = r + amp * 1.1.dp.toPx() * kotlin.math.sin(f * waves * 2 * Math.PI.toFloat() + phase)
-                val x = c.x + rr * kotlin.math.cos(a); val y = c.y + rr * kotlin.math.sin(a)
+                val rr = r + amp * kotlin.math.cos(f * bumps * 2 * Math.PI.toFloat())
+                val x = c.x + rr * kotlin.math.cos(a)
+                val y = c.y + rr * kotlin.math.sin(a)
                 if (first) { p.moveTo(x, y); first = false } else p.lineTo(x, y)
             }
+            if (close) p.close()
             return p
         }
-        drawCircle(track, r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-        if (frac > 0.004f) drawPath(path(0f, frac), color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        // Full scalloped cookie outline as dim track
+        drawPath(cookiePath(0f, 1f, close = true), track, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        if (loading) {
+            drawArc(color, spin, 100f, false, androidx.compose.ui.geometry.Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            return@Canvas
+        }
+        val frac = if (durationMs > 0) (pos().toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+        if (frac > 0.004f) {
+            drawPath(cookiePath(0f, frac, close = false), color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
     }
 }
 

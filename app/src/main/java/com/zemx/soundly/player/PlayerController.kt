@@ -45,6 +45,8 @@ data class PlayerUi(
     val loading: Boolean = false,
     /** Name of the other device the music is on (this phone is its remote), or null. */
     val device: String? = null,
+    /** True while fetching more Up Next / radio songs for infinite scroll. */
+    val loadingMore: Boolean = false,
 ) {
     val repeat: Boolean get() = repeatMode != 0
     val song: Song? get() = queue.getOrNull(index)
@@ -106,7 +108,9 @@ class PlayerController(private val context: Context, private val api: Api, priva
 
     /** Keep playing similar songs when the queue runs out (the web's "Autoplay"). */
     var autoplay = true
-    private var extendedFor: String? = null
+    private var extendJob: Job? = null
+    private var autoAddedCount = 0
+    private val maxAutoAdded = 50
 
     private val _ui = MutableStateFlow(PlayerUi(shuffle = session.shuffle, repeatMode = session.repeatMode))
 
@@ -311,8 +315,10 @@ class PlayerController(private val context: Context, private val api: Api, priva
         trackToken++
         retryJob?.cancel()
         prefetchJob?.cancel()
+        extendJob?.cancel()
         retryCount = 0
         consecutiveAutoSkips = 0
+        autoAddedCount = 0
         val i = index.coerceIn(songs.indices)
         sim = songs[i].demo
         _pos.value = 0
@@ -371,30 +377,77 @@ class PlayerController(private val context: Context, private val api: Api, priva
         startTicker()
     }
 
-    /** Appends similar songs (or YouTube related songs) when the queue is running low. */
-    private fun extendQueue() {
+    /** Called by Queue UI when the user scrolls near the bottom of Up Next (loads ~10 more, up to 50 auto-added max). */
+    fun loadMoreUpNext() {
+        extendQueue(pageSize = 10, force = true)
+    }
+
+    /**
+     * Auto-fills Up Next with at least 20 songs on single-song start, tops up by ~10 when <5 remain or on scroll,
+     * capped at 50 auto-added songs (user-added songs do not count toward the cap).
+     */
+    private fun extendQueue(pageSize: Int = 20, force: Boolean = false) {
         val s = _ui.value
         val cur = s.song ?: return
-        val isYt = YtEngine.isYt(cur.id)
+        if (!autoplay || onUserAction != null || cur.demo || sim || s.source == "Jam") return
+        if (autoAddedCount >= maxAutoAdded) return
+        if (extendJob?.isActive == true) return
         val remaining = s.queue.size - 1 - s.index
-        if (!autoplay || onUserAction != null || cur.demo || sim || extendedFor == cur.id) return
-        if (!isYt && (remaining > 0 || session.tokenValue == null)) return
-        if (isYt && remaining > 2) return
+        if (!force && remaining >= 5) return
         if (session.dataSaver && !onWifi()) return
-        if (s.source == "Jam") return
-        extendedFor = cur.id
-        scope.launch {
-            val more = if (isYt) {
-                kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { YtEngine.related(YtEngine.videoId(cur.id)) }.getOrNull().orEmpty() }
-            } else {
-                runCatching { api.radio(cur.id) }.getOrNull().orEmpty()
-            }
-            val have = _ui.value.queue.map { it.id }.toSet()
-            val fresh = more.filter { it.id !in have }.take(15)
-            if (fresh.isNotEmpty() && _ui.value.song?.id == cur.id) {
-                _ui.update { it.copy(queue = it.queue + fresh) }
-                exo.addMediaItems(fresh.map(::mediaItem))
-                prefetchUpNext()
+        val need = minOf(pageSize, maxAutoAdded - autoAddedCount)
+        if (need <= 0) return
+        val tok = trackToken
+        _ui.update { it.copy(loadingMore = true) }
+        extendJob = scope.launch {
+            try {
+                val have = _ui.value.queue.map { it.id }.toMutableSet()
+                val seed = _ui.value.queue.lastOrNull() ?: cur
+                val collected = mutableListOf<Song>()
+
+                fun addUnique(list: List<Song>) {
+                    for (item in list) {
+                        if (collected.size >= need) break
+                        if (item.id != cur.id && have.add(item.id)) collected += item
+                    }
+                }
+
+                if (YtEngine.isYt(seed.id)) {
+                    val first = kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { YtEngine.related(YtEngine.videoId(seed.id)) }.getOrDefault(emptyList()) }
+                    addUnique(first)
+                    // Second hop if YouTube returned fewer than requested
+                    if (collected.size < need) {
+                        val hopSeed = collected.lastOrNull() ?: first.lastOrNull()
+                        if (hopSeed != null && YtEngine.isYt(hopSeed.id)) {
+                            val second = kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { YtEngine.related(YtEngine.videoId(hopSeed.id)) }.getOrDefault(emptyList()) }
+                            addUnique(second)
+                        }
+                    }
+                } else if (session.tokenValue != null) {
+                    val radio = runCatching { api.radio(seed.id) }.getOrDefault(emptyList())
+                    addUnique(radio)
+                    if (collected.size < need) {
+                        val recent = runCatching { api.recent() }.getOrDefault(emptyList())
+                        addUnique(recent)
+                    }
+                    if (collected.size < need) {
+                        val newest = runCatching { api.newest(30) }.getOrDefault(emptyList())
+                        addUnique(newest)
+                    }
+                    if (collected.size < need && !seed.youtubeId.isNullOrBlank()) {
+                        val ytTopUp = kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { YtEngine.related(seed.youtubeId) }.getOrDefault(emptyList()) }
+                        addUnique(ytTopUp)
+                    }
+                }
+
+                if (tok == trackToken && collected.isNotEmpty() && _ui.value.song?.id == cur.id) {
+                    autoAddedCount += collected.size
+                    _ui.update { it.copy(queue = it.queue + collected) }
+                    exo.addMediaItems(collected.map(::mediaItem))
+                    prefetchUpNext()
+                }
+            } finally {
+                if (tok == trackToken) _ui.update { it.copy(loadingMore = false) }
             }
         }
     }
@@ -491,8 +544,10 @@ class PlayerController(private val context: Context, private val api: Api, priva
         val s = _ui.value
         if (s.index !in s.queue.indices) return
         userAdded.clear()
+        autoAddedCount = 0
+        extendJob?.cancel()
         if (!sim && exo.mediaItemCount > s.index + 1) exo.removeMediaItems(s.index + 1, exo.mediaItemCount)
-        _ui.update { it.copy(queue = it.queue.take(it.index + 1)) }
+        _ui.update { it.copy(queue = it.queue.take(it.index + 1), loadingMore = false) }
     }
 
     fun removeAt(index: Int) {

@@ -127,11 +127,11 @@ private fun Modifier.layoutBleed(): Modifier = this.then(
 @Composable
 fun QueueScreen(vm: AppVm, onBack: () -> Unit) {
     val ui = vm.player.ui.collectAsStateCompat()
-    QueueContent(ui, onBack, onClear = vm.player::clearUpNext, onJump = vm.player::jumpTo, onRemove = vm.player::removeAt, onMove = vm.player::move, userQueued = vm.player.userQueued, landscape = isLandscape())
+    QueueContent(ui, onBack, onClear = vm.player::clearUpNext, onJump = vm.player::jumpTo, onRemove = vm.player::removeAt, onMove = vm.player::move, userQueued = vm.player.userQueued, landscape = isLandscape(), onLoadMore = vm.player::loadMoreUpNext)
 }
 
 @Composable
-fun QueueContent(ui: PlayerUi, onBack: () -> Unit, onClear: () -> Unit, onJump: (Int) -> Unit, onRemove: (Int) -> Unit, onMove: (Int, Int) -> Unit = { _, _ -> }, userQueued: Set<String> = emptySet(), landscape: Boolean = false) {
+fun QueueContent(ui: PlayerUi, onBack: () -> Unit, onClear: () -> Unit, onJump: (Int) -> Unit, onRemove: (Int) -> Unit, onMove: (Int, Int) -> Unit = { _, _ -> }, userQueued: Set<String> = emptySet(), landscape: Boolean = false, onLoadMore: () -> Unit = {}) {
     Column(Modifier.fillMaxSize().background(SC.Graphite).statusBarsPadding().navigationBarsPadding().padding(top = 16.dp)) {
         TopRow(
             start = { BackBtn(onBack) },
@@ -150,10 +150,10 @@ fun QueueContent(ui: PlayerUi, onBack: () -> Unit, onClear: () -> Unit, onJump: 
                         }
                     }
                 }
-                QueueUpNextList(ui, onJump, onRemove, onMove, userQueued, Modifier.weight(0.58f), showNowPlaying = false)
+                QueueUpNextList(ui, onJump, onRemove, onMove, userQueued, Modifier.weight(0.58f), showNowPlaying = false, onLoadMore = onLoadMore)
             }
         } else {
-            QueueUpNextList(ui, onJump, onRemove, onMove, userQueued, Modifier.fillMaxSize(), showNowPlaying = true)
+            QueueUpNextList(ui, onJump, onRemove, onMove, userQueued, Modifier.fillMaxSize(), showNowPlaying = true, onLoadMore = onLoadMore)
         }
     }
 }
@@ -167,6 +167,7 @@ fun QueueUpNextList(
     userQueued: Set<String>,
     modifier: Modifier = Modifier,
     showNowPlaying: Boolean = true,
+    onLoadMore: () -> Unit = {},
 ) {
     LazyColumn(modifier, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 32.dp)) {
         if (showNowPlaying) item {
@@ -217,6 +218,13 @@ fun QueueUpNextList(
                         }
                     }
                 }
+                if (i >= next.lastIndex - 2) LaunchedEffect(next.size) { onLoadMore() }
+            }
+        }
+        if (ui.loadingMore) item(key = "loading_more") {
+            Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                LoadingBlob(size = 18.dp)
+                Txt("Loading more…", ST.LabelMd, SC.OnSurfaceVariant)
             }
         }
     }
