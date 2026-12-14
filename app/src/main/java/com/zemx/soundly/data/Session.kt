@@ -47,6 +47,14 @@ class Session(context: Context) {
         get() = prefs.getBoolean("lib_grid", true)
         set(v) = prefs.edit().putBoolean("lib_grid", v).apply()
 
+    var imageCacheMb: Int
+        get() = prefs.getInt("image_cache_mb", CacheLimits.IMAGE_DEFAULT)
+        set(v) = prefs.edit().putInt("image_cache_mb", CacheLimits.clampImage(v)).apply()
+
+    var songCacheMb: Int
+        get() = prefs.getInt("song_cache_mb", CacheLimits.SONG_DEFAULT)
+        set(v) = prefs.edit().putInt("song_cache_mb", CacheLimits.clampSong(v)).apply()
+
     var libSort: String
         get() = prefs.getString("lib_sort", "recent") ?: "recent"
         set(v) = prefs.edit().putString("lib_sort", v).apply()

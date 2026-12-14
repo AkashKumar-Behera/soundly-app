@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Soundly</string>
+    <string name="sc_liked">Liked</string>
+    <string name="sc_liked_long">Liked songs</string>
+    <string name="sc_search">Search</string>
+    <string name="sc_search_long">Search Soundly</string>
+    <string name="sc_jam">Jam</string>
+    <string name="sc_jam_long">Listen together</string>
 </resources>

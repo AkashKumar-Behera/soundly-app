@@ -25,7 +25,8 @@ class SoundlyApp : Application(), ImageLoaderFactory {
         session = Session(this)
         api = Api(session)
         offline = com.zemx.soundly.data.OfflineStore(this, api, session)
-        player = PlayerController(this, api, session, offline)
+        songCache = com.zemx.soundly.data.SongCache(this, session)
+        player = PlayerController(this, api, session, offline, songCache)
     }
 
     /** Covers come from /api/thumb which needs the session token; the Api client adds it for our host only. */
@@ -33,8 +34,10 @@ class SoundlyApp : Application(), ImageLoaderFactory {
         ImageLoader.Builder(this).okHttpClient(api.client as OkHttpClient).crossfade(120).respectCacheHeaders(false)
             .components { add(coil.decode.SvgDecoder.Factory()) }
             .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.25).build() }
-            .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("covers")).maxSizeBytes(120L * 1024 * 1024).build() }
+            .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("covers")).maxSizeBytes(com.zemx.soundly.data.CacheLimits.clampImage(session.imageCacheMb).toLong() * 1024 * 1024).build() }
             .build()
+
+    lateinit var songCache: com.zemx.soundly.data.SongCache
 
     companion object {
         lateinit var instance: SoundlyApp

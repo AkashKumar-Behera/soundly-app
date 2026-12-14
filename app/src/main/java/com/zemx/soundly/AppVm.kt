@@ -1,5 +1,7 @@
 package com.zemx.soundly
 
+import androidx.compose.runtime.mutableIntStateOf
+import com.zemx.soundly.BuildConfig
 import com.zemx.soundly.nav.Routes
 import android.app.Application
 import androidx.compose.runtime.getValue
@@ -426,6 +428,42 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private var jamClockOffset = 0L
 
     /** A join link (https .../room/CODE or soundly://jam/CODE) that arrived before we could act on it (sign-in first). */
+    /** Set when version.json offers a newer build; [updateRequired] when the installed one is below minVersionCode. */
+    var update by mutableStateOf<com.zemx.soundly.util.UpdateInfo?>(null)
+    var updateDismissed by mutableStateOf(false)
+    private var lastUpdateCheck = 0L
+    fun checkForUpdate(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastUpdateCheck < com.zemx.soundly.util.Updater.CHECK_EVERY_MS) return
+        lastUpdateCheck = now
+        viewModelScope.launch {
+            val info = com.zemx.soundly.util.Updater.fetch(BuildConfig.UPDATE_URL)
+            update = info?.takeIf { it.available(BuildConfig.VERSION_CODE) }
+        }
+    }
+    val updateRequired get() = update?.required(BuildConfig.VERSION_CODE) == true
+
+    var spotifyOpen by mutableStateOf(false)
+
+    // ---------- Jam chat (needs the server relay: see deploy/README-jam-chat.md) ----------
+    var chat by mutableStateOf<List<com.zemx.soundly.ui.screens.ChatMessage>>(emptyList())
+    var chatUnread by mutableIntStateOf(0)
+    var chatOpen by mutableStateOf(false)
+    fun sendChat(text: String, song: Song?) {
+        socket?.send(buildJsonObject {
+            put("type", "chat"); put("text", text)
+            if (song != null) put("track", buildJsonObject { put("id", song.id); put("title", song.title); put("artist", song.artist); put("album", song.album); put("duration", song.durationSec); put("hue", song.hue); put("hue2", (song.hue + 40) % 360); put("thumb", song.hasThumb) })
+        }.toString())
+    }
+    private fun onChatMessage(o: kotlinx.serialization.json.JsonObject) {
+        val from = api.jsonObj(o["from"]) ?: return
+        val m = com.zemx.soundly.ui.screens.ChatMessage(api.jsonStr(o, "id") ?: return, api.jsonStr(from, "id") ?: "", api.jsonStr(from, "name") ?: "", api.jsonStr(o, "text") ?: "", api.jsonObj(o["track"])?.let(api::jamTrack), System.currentTimeMillis())
+        chat = (chat + m).takeLast(200)
+        if (!chatOpen && m.fromName != user.name) chatUnread++
+    }
+
+    /** A home-screen shortcut waiting for the shell to open its page. */
+    var shortcut by mutableStateOf<String?>(null)
     var pendingJoin by mutableStateOf<String?>(null)
     private var jamSeed = false
     private var jamAttempts = 0
@@ -512,6 +550,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     private fun onJamMessage(o: kotlinx.serialization.json.JsonObject) {
         when (api.jsonStr(o, "type")) {
+            "chat" -> if (com.zemx.soundly.ui.screens.JamChat.ENABLED) onChatMessage(o)
             "pong" -> {
                 val server = (o["serverNow"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toLong() ?: return
                 jamClockOffset = server - System.currentTimeMillis()

@@ -106,7 +106,7 @@ fun ArtistContent(
         else {
             item { Column(Modifier.padding(horizontal = 24.dp).padding(top = 24.dp)) { SectionTitle("Popular") } }
             if (list.isEmpty()) item { Txt("No songs by $name in the library yet.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(24.dp), maxLines = 2) }
-            itemsIndexed(list.take(10)) { i, s ->
+            itemsIndexed(list.take(10), key = { _, s -> s.id }, contentType = { _, _ -> "song" }) { i, s ->
                 Column(Modifier.padding(horizontal = 24.dp)) {
                     if (i > 0) Divider()
                     SongRow(

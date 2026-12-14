@@ -1,8 +1,11 @@
 package com.zemx.soundly.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,7 +49,7 @@ class Quick(val title: String, val cover: @Composable () -> Unit, val onClick: (
 class HomeState(
     val greeting: String, val avatarName: String, val avatarUrl: String?, val live: Boolean,
     val quick: List<Quick>, val recent: List<Song>, val playlists: List<Playlist>, val made: List<Song>, val added: List<Song>,
-    val similarA: Pair<Song, List<Song>>?, val similarB: Pair<Song, List<Song>>?, val loading: Boolean,
+    val similarA: Pair<Song, List<Song>>?, val similarB: Pair<Song, List<Song>>?, val loading: Boolean, val wrappedYear: Int? = null,
 )
 
 @Composable
@@ -65,7 +68,7 @@ fun HomeScreen(vm: AppVm, go: (String) -> Unit) {
     HomeContent(
         HomeState(
             "${greeting()}, $first", first, vm.user.avatarUrl, vm.live, quick, vm.recent, vm.homePlaylists, vm.madeForYou, vm.recentlyAdded,
-            vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(),
+            vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(), if (vm.user.isAdmin) (com.zemx.soundly.util.WrappedWindow.openYear() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) else com.zemx.soundly.util.WrappedWindow.openYear(),
         ),
         state, onProfile = { go(Routes.Profile) }, onWrapped = { go(Routes.Wrapped) }, onPlay = play,
         onSong = { vm.optionsSong = it },
@@ -80,28 +83,35 @@ private fun HomeContent(
 ) {
     LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
         item {
-            LargeHeader(s.greeting, end = {
-                Box(Modifier.size(48.dp).tap(onProfile, 0.9f, desc = "Open profile"), contentAlignment = Alignment.Center) {
-                    Avatar(s.avatarName, s.avatarUrl, Modifier.size(40.dp), hue = 150)
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Txt(s.greeting.substringBefore(", "), ST.TitleLg, SC.OnSurfaceVariant)
+                    Txt(s.greeting.substringAfter(", ", s.avatarName), ST.DisplayLgMobile, maxLines = 1)
                 }
-            })
+                Box(Modifier.padding(start = 16.dp).size(48.dp).tap(onProfile, 0.9f, desc = "Open profile"), contentAlignment = Alignment.Center) {
+                    Avatar(s.avatarName, s.avatarUrl, Modifier.size(44.dp), hue = 150)
+                }
+            }
         }
-        if (s.live) item {
+        if (s.live && s.wrappedYear != null) item {
             Row(
                 Modifier.padding(horizontal = 24.dp).fillMaxWidth().clip(SS.Lg).background(SC.Primary.copy(alpha = 0.16f)).tap(onWrapped, 0.98f).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Box(Modifier.size(44.dp).clip(SS.Morph).background(SC.Primary), contentAlignment = Alignment.Center) { MIcon("auto_awesome", 24.dp, SC.OnPrimary, filled = true) }
                 Column(Modifier.weight(1f)) {
-                    Txt("Your Soundly Wrapped", ST.TitleMd)
+                    Txt("Your ${s.wrappedYear} Wrapped", ST.TitleMd)
                     Txt("See what you listened to most, as a story.", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
                 }
                 MIcon("chevron_right", 20.dp, SC.OnSurfaceVariant)
             }
         }
-        if (s.loading) item { Column(Modifier.padding(horizontal = 24.dp)) { repeat(5) { SkeletonRow() } } }
-        if (s.quick.isNotEmpty()) item {
-            Column(Modifier.padding(horizontal = 24.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (s.loading) item(key = "skeleton") { HomeSkeleton(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = androidx.compose.animation.core.tween(260))) }
+        if (s.quick.isNotEmpty()) item(key = "quick") {
+            Column(Modifier.padding(horizontal = 24.dp).animateItem(fadeInSpec = androidx.compose.animation.core.tween(320)).animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 s.quick.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         pair.forEach { q ->
@@ -122,9 +132,14 @@ private fun HomeContent(
         s.similarA?.let { (seed, list) -> item { SongShelf("Because you played ${seed.title}", list, "Because you played", onPlay, onSong) } }
         if (s.recent.isNotEmpty()) item { SongShelf("Recently played", s.recent, "Recently played", onPlay, onSong, "See all", onSeeAllRecent) }
         s.similarB?.let { (seed, list) -> item { SongShelf("Because you played ${seed.title}", list, "Because you played", onPlay, onSong) } }
-        if (s.playlists.isNotEmpty()) item {
-            Shelf("Made for you", "See all", onSeeAllPlaylists) {
-                items(s.playlists, key = { it.id }) { pl -> ShelfCard(pl.title, if (pl.description.isNotBlank()) pl.description else songCountText(pl.songCount), { onPlaylist(pl) }) { PlaylistCover(pl, Modifier.size(144.dp), SS.Lg) } }
+        if (s.playlists.isNotEmpty()) item(key = "made") {
+            CarouselShelf("Made for you", s.playlists, "See all", onSeeAllPlaylists) { pl, mod ->
+                Box(mod.fillMaxSize().tap({ onPlaylist(pl) }, 0.98f, desc = pl.title)) {
+                    PlaylistCover(pl, Modifier.fillMaxSize(), SS.Xl)
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, SC.Scrim.copy(alpha = 0.75f)))).padding(16.dp)) {
+                        Column { Txt(pl.title, ST.TitleMd, Color.White, maxLines = 1); Txt(if (pl.description.isNotBlank()) pl.description else songCountText(pl.songCount), ST.LabelMd, Color.White.copy(alpha = 0.8f), maxLines = 1) }
+                    }
+                }
             }
         }
         if (s.made.isNotEmpty()) item { SongShelf("More to explore", s.made, "More to explore", onPlay, onSong) }
@@ -134,8 +149,8 @@ private fun HomeContent(
 
 @Composable
 private fun SongShelf(title: String, list: List<Song>, source: String, onPlay: (List<Song>, Int, String) -> Unit, onSong: (Song) -> Unit, action: String? = null, onAction: () -> Unit = {}) {
-    Shelf(title, action, onAction) {
-        items(list, key = { it.id }) { s ->
+    Shelf(title, action, onAction, Modifier.fillMaxWidth()) {
+        items(list, key = { it.id }, contentType = { "card" }) { s ->
             ShelfCard(s.title, s.artist, { onPlay(list, list.indexOf(s), source) }, onLongClick = { onSong(s) }) { Cover(s, Modifier.size(144.dp), SS.Lg) }
         }
     }

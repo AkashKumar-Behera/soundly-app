@@ -1,5 +1,6 @@
 package com.zemx.soundly.ui.components
 
+import com.zemx.soundly.ui.theme.symbolsFamily
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -70,7 +71,7 @@ fun MIcon(name: String, size: Dp = 24.dp, tint: Color = LocalContentColor.curren
             softWrap = false,
             modifier = Modifier.wrapContentSize(Alignment.Center, unbounded = true),
             style = TextStyle(
-                fontFamily = if (filled) SymbolsFilled else SymbolsOutlined,
+                fontFamily = symbolsFamily(filled, size.value.toInt().coerceIn(20, 48)),
                 fontSize = sp,
                 lineHeight = sp,
                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),

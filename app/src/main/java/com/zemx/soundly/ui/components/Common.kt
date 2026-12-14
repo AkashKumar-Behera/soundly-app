@@ -1,5 +1,6 @@
 package com.zemx.soundly.ui.components
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -52,8 +53,8 @@ fun ScrollTopEffect(vm: AppVm, route: String, state: androidx.compose.foundation
 
 /** Horizontal shelf with a title and an optional action on the right. */
 @Composable
-fun Shelf(title: String, action: String? = null, onAction: () -> Unit = {}, content: LazyListScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+fun Shelf(title: String, action: String? = null, onAction: () -> Unit = {}, modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             SectionTitle(title)
             if (action != null) Txt(action, ST.LabelMd, SC.OnSurfaceVariant, Modifier.tap(onAction, 0.95f).padding(vertical = 8.dp))
@@ -106,3 +107,20 @@ fun SettingRow(icon: String, title: String, subtitle: String? = null, onClick: (
     }
 }
 
+
+/** Big-card row with the Material 3 carousel behaviour (hero card, next card expands as you swipe, the rest shrink to masked slivers). The card design is Soundly's own. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun <T> CarouselShelf(title: String, items: List<T>, action: String? = null, onAction: () -> Unit = {}, card: @Composable (T, Modifier) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            SectionTitle(title)
+            if (action != null) Txt(action, ST.LabelMd, SC.OnSurfaceVariant, Modifier.tap(onAction, 0.95f).padding(vertical = 8.dp))
+        }
+        val state = androidx.compose.material3.carousel.rememberCarouselState { items.size }
+        androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel(
+            state = state, preferredItemWidth = 230.dp, itemSpacing = 8.dp, contentPadding = PaddingValues(horizontal = 24.dp),
+            modifier = Modifier.fillMaxWidth().height(230.dp),
+        ) { i -> card(items[i], Modifier.maskClip(SS.Xl)) }
+    }
+}

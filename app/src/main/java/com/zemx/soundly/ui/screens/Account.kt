@@ -1,5 +1,9 @@
 package com.zemx.soundly.ui.screens
 
+import com.zemx.soundly.SoundlyApp
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -61,13 +65,16 @@ fun ProfileScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         vm.user, vm.playlists.size, vm.likes.size, vm.history, onBack, onSettings = { go(Routes.Settings) },
         onPlay = { vm.player.play(listOf(it), 0, "Listening history") }, onMenu = { vm.optionsSong = it }, live = vm.live,
         onRequests = { go(Routes.Requests) }, onHistory = { go(Routes.History) }, onWrapped = { go(Routes.Wrapped) }, onAdmin = if (vm.user.isAdmin) ({ go(Routes.Admin) }) else null,
+        showWrapped = vm.user.isAdmin || com.zemx.soundly.util.WrappedWindow.openYear() != null,
+        onPlaylists = { go(Routes.Library) }, onLiked = { go(Routes.playlist("liked")) },
     )
 }
 
 @Composable
 fun ProfileContent(
     user: UserInfo, playlists: Int, likes: Int, history: List<HistoryItem>, onBack: () -> Unit, onSettings: () -> Unit, onPlay: (Song) -> Unit, onMenu: (Song) -> Unit, live: Boolean,
-    onRequests: () -> Unit = {}, onHistory: () -> Unit = {}, onWrapped: () -> Unit = {}, onAdmin: (() -> Unit)? = null,
+    onRequests: () -> Unit = {}, onHistory: () -> Unit = {}, onWrapped: () -> Unit = {}, onAdmin: (() -> Unit)? = null, showWrapped: Boolean = false,
+    onPlaylists: () -> Unit = {}, onLiked: () -> Unit = {},
 ) {
     Frame {
         item { TopRow(Modifier.statusBarsPadding().padding(top = 16.dp), start = { BackBtn(onBack) }, end = { IconBtn("settings", "Settings", onSettings) }) }
@@ -81,15 +88,14 @@ fun ProfileContent(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Stat(playlists.toString(), "Playlists", Modifier.weight(1f))
-                    Stat(likes.toString(), "Liked", Modifier.weight(1f))
-                    Stat(if (live && user.dailyLimit > 0) "${user.requestsToday}/${user.dailyLimit}" else history.size.toString(), if (live && user.dailyLimit > 0) "Requests today" else "Recent plays", Modifier.weight(1f), highlight = true)
+                    Stat(playlists.toString(), "Playlists", Modifier.weight(1f), onClick = onPlaylists)
+                    Stat(likes.toString(), "Liked", Modifier.weight(1f), onClick = onLiked)
+                    Stat(if (live && user.dailyLimit > 0) "${user.requestsToday}/${user.dailyLimit}" else history.size.toString(), if (live && user.dailyLimit > 0) "Requested today" else "Requested", Modifier.weight(1f), highlight = true, onClick = onRequests)
                 }
                 Column {
                     SettingRow("download_for_offline", "Song requests", "Track what you asked for", onRequests)
                     Divider()
-                    SettingRow("auto_awesome", "Wrapped", "Your listening, story style", onWrapped)
-                    Divider()
+                    if (showWrapped) { SettingRow("auto_awesome", "Wrapped", "Your year, story style", onWrapped); Divider() }
                     SettingRow("history", "Listening history", "Everything you played", onHistory)
                     if (onAdmin != null) { Divider(); SettingRow("admin_panel_settings", "Admin panel", "Queue, users, songs and settings", onAdmin) }
                 }
@@ -97,7 +103,7 @@ fun ProfileContent(
             }
         }
         if (history.isEmpty()) item { Txt("Nothing played yet.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) }
-        itemsIndexed(history.take(15)) { i, h ->
+        itemsIndexed(history.take(15), contentType = { _, _ -> "song" }) { i, h ->
             Column(Modifier.padding(horizontal = 24.dp)) {
                 if (i > 0) Divider()
                 SongRow(h.song, { onPlay(h.song) }, subtitle = "${h.song.artist}${if (h.whenText.isNotBlank()) " · " + h.whenText else ""}") { MoreBtn("Song options") { onMenu(h.song) } }
@@ -107,8 +113,8 @@ fun ProfileContent(
 }
 
 @Composable
-private fun Stat(value: String, label: String, modifier: Modifier, highlight: Boolean = false) {
-    Column(modifier.clip(SS.Lg).background(SC.Surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun Stat(value: String, label: String, modifier: Modifier, highlight: Boolean = false, onClick: (() -> Unit)? = null) {
+    Column(modifier.clip(SS.Lg).background(SC.Surface).tap(onClick, 0.96f, desc = label).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Txt(value, ST.HeadlineMd, if (highlight) SC.Primary else SC.OnSurface)
         Txt(label, ST.LabelMd, SC.OnSurfaceVariant)
     }
@@ -127,8 +133,10 @@ fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         offline = vm.offlineMode, onOffline = vm::updateOffline,
         onAccount = { if (!vm.live) go(Routes.SignIn) else go(Routes.Profile) },
         onSignOut = { if (vm.live) vm.signOut() else go(Routes.SignIn) },
+        onSpotify = { vm.spotifyOpen = true; go(Routes.Library) },
         onStorage = { go(Routes.Storage) }, onNotifications = { go(Routes.Notifications) }, onAbout = { go(Routes.About) },
         onRequests = { go(Routes.Requests) }, onWrapped = { go(Routes.Wrapped) }, onHistory = { go(Routes.History) },
+        showWrapped = vm.user.isAdmin || com.zemx.soundly.util.WrappedWindow.openYear() != null,
         onAdmin = if (vm.user.isAdmin) ({ go(Routes.Admin) }) else null,
         version = "Soundly ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE}",
     )
@@ -138,8 +146,8 @@ fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
 fun SettingsContent(
     mode: ThemeMode, onMode: (ThemeMode) -> Unit, onBack: () -> Unit, account: String, storage: String, signedIn: Boolean,
     autoplay: Boolean = true, onAutoplay: (Boolean) -> Unit = {}, wifiOnly: Boolean = false, onWifiOnly: (Boolean) -> Unit = {}, offline: Boolean = false, onOffline: (Boolean) -> Unit = {},
-    onAccount: () -> Unit, onSignOut: () -> Unit, onStorage: () -> Unit, onNotifications: () -> Unit, onAbout: () -> Unit,
-    onRequests: () -> Unit = {}, onWrapped: () -> Unit = {}, onHistory: () -> Unit = {}, onAdmin: (() -> Unit)? = null, version: String,
+    onAccount: () -> Unit, onSignOut: () -> Unit, onStorage: () -> Unit, onNotifications: () -> Unit, onAbout: () -> Unit, onSpotify: () -> Unit = {},
+    onRequests: () -> Unit = {}, onWrapped: () -> Unit = {}, onHistory: () -> Unit = {}, onAdmin: (() -> Unit)? = null, showWrapped: Boolean = false, version: String,
 ) {
     Frame {
         item { PageHeader("Settings", onBack) }
@@ -161,13 +169,14 @@ fun SettingsContent(
                     Divider()
                     SettingRow("download_for_offline", "Downloads and storage", storage, onStorage)
                     Divider()
+                    SettingRow("download", "Import Spotify playlist", "Bring a public playlist into Soundly", onSpotify)
+                    Divider()
                     SettingRow("notifications", "Notifications", "Requests, Jam invites, new songs", onNotifications)
                 }
                 Column {
                     SettingRow("download", "Song requests", "Status of what you asked for", onRequests)
                     Divider()
-                    SettingRow("auto_awesome", "Wrapped", "Your year, 30 days or all time", onWrapped)
-                    Divider()
+                    if (showWrapped) { SettingRow("auto_awesome", "Wrapped", "Your year in music", onWrapped); Divider() }
                     SettingRow("history", "Listening history", "Everything you played", onHistory)
                     if (onAdmin != null) { Divider(); SettingRow("admin_panel_settings", "Admin panel", "Manage Soundly", onAdmin) }
                 }
@@ -230,7 +239,7 @@ fun DownloadsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
     val free = remember(bytes) { ctx.filesDir.usableSpace }
     var confirm by remember { mutableStateOf(false) }
     DownloadsContent(
-        saved, bytes, free, busy, vm.offlineMode, vm::updateOffline, vm.wifiOnly, vm::updateWifiOnly, onBack,
+        saved, bytes, free, busy, vm.offlineMode, vm::updateOffline, vm.wifiOnly, vm::updateWifiOnly, onBack, extra = { CacheSettings(vm, go) },
         onBrowse = { go(Routes.Library) }, onPlay = { i -> vm.player.play(saved, i, "Saved offline") },
         onRemove = { vm.offline.remove(it.id) }, onMenu = { vm.optionsSong = it }, onClear = { confirm = true }, sizeOf = vm.offline::sizeOf,
     )
@@ -246,6 +255,7 @@ fun DownloadsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
 fun DownloadsContent(
     saved: List<Song>, bytes: Long, free: Long, busy: Map<String, Float>, offline: Boolean, onOffline: (Boolean) -> Unit, wifiOnly: Boolean, onWifiOnly: (Boolean) -> Unit, onBack: () -> Unit,
     onBrowse: () -> Unit, onPlay: (Int) -> Unit, onRemove: (Song) -> Unit, onMenu: (Song) -> Unit, onClear: () -> Unit, sizeOf: (String) -> Long,
+    extra: @Composable () -> Unit = {},
 ) {
     Frame {
         item { PageHeader("Downloads", onBack) }
@@ -270,6 +280,7 @@ fun DownloadsContent(
                 }
             }
         }
+        item(key = "cachesettings") { extra() }
         busy.forEach { (id, p) -> item(key = "busy$id") { Txt("Saving… ${(p * 100).toInt()}%", ST.LabelMd, SC.Primary, Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) } }
         if (saved.isEmpty()) item { Box(Modifier.padding(24.dp)) { EmptyBlock("download_for_offline", "Nothing saved yet", "Open a song's menu and choose Save for offline, or save a whole playlist from its menu.", "Browse library", onBrowse, primary = false) } }
         itemsIndexed(saved, key = { _, s -> s.id }) { i, s ->
@@ -283,6 +294,34 @@ fun DownloadsContent(
     }
 }
 
+/** Image and song caches: limits, used space and Clear. Limits take effect when the app next starts; Clear is immediate. */
+@Composable
+private fun CacheSettings(vm: AppVm, go: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val cache = SoundlyApp.instance.songCache
+    val songs by cache.songs.collectAsState()
+    val songBytes by cache.usedBytes.collectAsState()
+    var imageMb by remember { mutableIntStateOf(vm.session.imageCacheMb) }
+    var songMb by remember { mutableIntStateOf(vm.session.songCacheMb) }
+    var imageUsed by remember { mutableStateOf(coil.Coil.imageLoader(ctx).diskCache?.size ?: 0L) }
+    fun label(mb: Int) = if (mb >= 1024) "${mb / 1024} GB" else "$mb MB"
+    Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle("Image cache")
+        Txt("${formatBytes(imageUsed)} used of ${label(imageMb)}", ST.BodyMd, SC.OnSurfaceVariant)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(com.zemx.soundly.data.CacheLimits.image) { mb -> Pill(label(mb), { imageMb = mb; vm.session.imageCacheMb = mb }, kind = if (imageMb == mb) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
+        Pill("Clear image cache", { coil.Coil.imageLoader(ctx).diskCache?.clear(); coil.Coil.imageLoader(ctx).memoryCache?.clear(); imageUsed = 0; vm.say("Image cache cleared") }, kind = 1, height = 40.dp, hPad = 16.dp, icon = "delete", textStyle = ST.LabelMd)
+        SectionTitle("Song cache")
+        Txt("Songs you finish are kept here to play offline. ${songs.size} songs · ${formatBytes(songBytes)} used of ${label(songMb)}", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(com.zemx.soundly.data.CacheLimits.song) { mb -> Pill(label(mb), { songMb = mb; vm.session.songCacheMb = mb }, kind = if (songMb == mb) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
+        Txt("Size limits apply the next time the app starts.", ST.LabelMd, SC.OnSurfaceVariant)
+        Pill("Clear song cache", { cache.clear(); vm.say("Song cache cleared") }, kind = 1, height = 40.dp, hPad = 16.dp, icon = "delete", textStyle = ST.LabelMd)
+        if (songs.isNotEmpty()) {
+            SectionTitle("Recently cached")
+            songs.take(30).forEachIndexed { i, s -> SongRow(s, { vm.player.play(songs, i, "Recently cached") }, subtitle = s.artist) }
+        }
+    }
+}
+
 // ---------- Song requests ----------
 @Composable
 fun RequestsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
@@ -290,7 +329,7 @@ fun RequestsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
     val admin = vm.user.isAdmin
     RequestsContent(vm.requests, vm.user, onBack, onNew = { go(Routes.Search) }, onPlay = { r ->
         val id = r.songId
-        if (id != null) vm.playSongId(id) else vm.say("Find it in Search")
+        if (id != null) vm.playSongId(id) else if (!r.youtubeId.isNullOrBlank()) vm.player.play(listOf(com.zemx.soundly.player.YtEngine.song(com.zemx.soundly.data.YtResult(r.youtubeId, r.title, r.channel, 0, "", null, null))), 0, "YouTube") else vm.say("Find it in Search")
     }, onApprove = if (admin) ({ vm.adminDecide(it, true) }) else null, onReject = if (admin) ({ vm.adminDecide(it, false) }) else null)
 }
 
@@ -322,13 +361,27 @@ fun RequestsContent(
     }
 }
 
+/** Added songs use the app's own cover (token-authenticated /api/thumb); requests still waiting use YouTube's thumbnail. */
+@Composable
+private fun RequestArt(r: RequestJob) {
+    val hue = (r.title.hashCode() and 0xffff) % 360
+    when {
+        r.songId != null -> Cover(Song(r.songId, r.title, r.channel, hasThumb = true, hue = hue, demo = r.songId.startsWith("demo")), Modifier.size(56.dp), SS.Md)
+        !r.youtubeId.isNullOrBlank() -> coil.compose.AsyncImage(
+            model = "https://i.ytimg.com/vi/${r.youtubeId}/hqdefault.jpg", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.size(56.dp).clip(SS.Md).background(SC.SurfaceHigh),
+        )
+        else -> HueBox(hue, Modifier.size(56.dp), SS.Md)
+    }
+}
+
 @Composable
 private fun RequestCard(r: RequestJob, onPlay: (RequestJob) -> Unit, onApprove: ((RequestJob) -> Unit)?, onReject: ((RequestJob) -> Unit)?) {
     val active = r.status == "downloading" || r.status == "uploading"
     Column(Modifier.fillMaxWidth().clip(SS.Expressive).background(SC.Surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                HueBox((r.title.hashCode() and 0xffff) % 360, Modifier.size(56.dp), SS.Md)
+                RequestArt(r)
                 Column(Modifier.weight(1f)) {
                     Txt(r.title, ST.TitleMd)
                     Txt("${r.channel} · YouTube${if (r.userName.isNotBlank()) " · ${r.userName}" else ""}", ST.LabelMd, SC.OnSurfaceVariant)

@@ -94,3 +94,12 @@ Nothing secret is in the repo. "Preview as guest" uses the read-only guest sessi
   and gesture feel are built from the API and Media3 docs but not seen on hardware.
 - Games are not built (out of scope). The Cast button opens Android's cast/Bluetooth settings.
 - Jam: reordering the shared queue is not supported by the server.
+
+## Round 3 (J1 to J26)
+- **Install this one:** `app/build/outputs/apk/release/app-release.apk` (minified, signed with the debug key, release speed). `app-debug.apk` is slower.
+- Updates: the app reads `version.json` (deploy/README-update.md). Every build must be signed with the same key. Bump `versionCode` in `app/build.gradle.kts` each release.
+- Spotify import works from the public embed page (max 100 tracks). Optional Web API keys go in git-ignored `local.properties` as `spotify.clientId` / `spotify.clientSecret`.
+- YouTube on the phone (NewPipeExtractor) can break when YouTube changes; stream addresses expire; some videos are locked; YouTube's terms do not allow downloading. Upload to the backend is off until the route in `deploy/README-upload.md` exists.
+- Jam chat is built but off (`JamChat.ENABLED`) until the room server relays chat: `deploy/README-jam-chat.md`.
+- Cache size limits (Settings > Downloads and storage) apply on the next app start; Clear works at once.
+- Not verified without a device: Assistant voice commands, Android Auto, lock screen art, install flow, real YouTube playback, scroll feel at 120 Hz, ripple and slide feel.

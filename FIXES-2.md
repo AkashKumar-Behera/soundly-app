@@ -22,3 +22,21 @@ J6. Bottom nav tap feel. Tapping a bottom nav item shows a big white square/box 
 
 J7. Tab transitions. Switching bottom nav tabs still jumps instantly. Make the whole page slide horizontally: going to a tab on the right slides the current page out to the left and the new one in from the right, and the reverse for tabs on the left (direction by tab index), smooth with a short fade, about 300 ms. Also allow a left/right swipe on the page content to move between adjacent tabs if it doesn't fight horizontal carousels. Confirm the old content doesn't flash first.
 
+
+J8. Swipe between tabs. Left/right swipe on page content changes the bottom nav tab: Home -> Search -> Library -> Jam and back (swipe left goes to the next tab on the right). Works on empty areas and vertical lists; horizontal carousels/rows and the seek bar keep their own horizontal scroll (they win). Pager-like follow-the-finger feel with the J7 slide, not a sudden switch.
+
+J9. Home greeting. "Good afternoon Akash" is crammed on one line. Make it two lines: small greeting ("Good afternoon") on top, the name ("Akash") larger right below, clean hierarchy, avatar aligned to the block.
+
+J10. Wrapped. "Your Soundly Wrapped" currently shows as a daily thing. Make it a yearly Wrapped for the current year and hide its Home card / entry points until 25 Dec (show from 25 Dec to about 10 Jan, for that year). Keep the Wrapped screen code; the admin can still open it. Use the web /api/wrapped year parameter if it has one.
+
+J11. Google / system integration without a Play developer account (skip App Actions and Play Store). Make sure the MediaSessionService + MediaStyle notification are complete so "Ok Google, pause / play / next / previous / resume" controls current playback, lock screen and notification shade show art, title, artist, prev/play/next and seek; headset and Bluetooth media buttons work; audio focus (pause on call or other app, duck on notifications) and becoming-noisy (pause when headphones unplug). Add Android Auto media browsing (MediaLibraryService browse tree: Recent, Liked, Playlists, search) with the automotive_app_desc meta-data. Add a quick settings tile or home screen app shortcuts (Liked, Search, Start Jam) if simple.
+
+J12. Profile cards. On the Profile/Settings page the 3 small cards (Playlists, Liked, Requested) do nothing on tap. Liked -> Liked Songs list, Playlists -> all playlists list, Requested -> Requests screen. Also check the Requests screen opens from everywhere it is linked.
+
+J13. Song Request art. In the Song Request section no album art loads for any song. Use the same thumbnail source and loader as the rest of the app (YouTube thumbnail for not-yet-added requests, /api/thumb with the token for added songs). Do not change anything else in Requests or Listen History; they are right.
+
+J14. Admin crash. Admin panel > user > Edit > enable Pro > disable Pro crashes the app immediately. Fix it and make every admin user edit (Pro, role, limits, disable, any toggle) crash-proof: handle API errors and nulls, optimistic update with rollback, no crash on fast toggling. Add a unit test for that path. Otherwise do not change the admin panel.
+
+J15. Startup skeleton. The loading skeleton at app start looks bad. Redesign it to match the real Home layout (greeting block, quick-pick grid, rows of square covers) with a soft shimmer in the current theme's surface colours, smooth crossfade into real content, no layout jump.
+
+J16. Scroll smoothness and refresh rate. Scrolling feels jittery on the POCO F5 (120 Hz panel). Tune list performance: stable keys and contentType on every LazyColumn/LazyRow/LazyGrid, @Immutable/stable models, no heavy work or palette extraction during scroll, Coil with sized requests, crossfade and memory cache, remember derived state, avoid recomposing the whole screen on player position ticks (read position only where it is shown), baseline profile if simple. Make the window use the panel's highest refresh rate (pick the highest Display.Mode with the same resolution via preferredDisplayModeId, or Surface/Window frame rate) so Android doesn't cap the app at 60 Hz. Also make sure the debug build isn't the only one we measure: add a minified release build type signed with the debug key so the owner can install a release-speed APK (app-release.apk), and say in the final table which APK to install.

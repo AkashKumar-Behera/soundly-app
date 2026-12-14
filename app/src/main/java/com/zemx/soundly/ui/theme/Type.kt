@@ -19,7 +19,14 @@ private fun variable(res: Int, vararg weights: Int) = FontFamily(
 val Inter = variable(R.font.inter, 400, 500, 600, 700)
 val JetBrainsMono = variable(R.font.jetbrains_mono, 400, 500)
 
-/** Material Symbols Outlined (variable). The HTML draws icons with the same font. */
+private val symbolFamilies = java.util.concurrent.ConcurrentHashMap<Int, FontFamily>()
+
+/** Material Symbols Rounded (variable), weight 400, optical size matched to the icon size (20 to 48), filled or outlined. One family per combination, cached. */
+fun symbolsFamily(filled: Boolean, opsz: Int): FontFamily = symbolFamilies.getOrPut(opsz * 2 + if (filled) 1 else 0) {
+    FontFamily(Font(R.font.material_symbols, variationSettings = FontVariation.Settings(FontVariation.Setting("FILL", if (filled) 1f else 0f), FontVariation.weight(400), FontVariation.Setting("GRAD", 0f), FontVariation.Setting("opsz", opsz.toFloat()))))
+}
+
+/** Material Symbols (variable). The HTML draws icons with the same font. */
 val SymbolsOutlined = FontFamily(
     Font(
         R.font.material_symbols,

@@ -54,7 +54,9 @@ fun HueBox(hue: Int, modifier: Modifier = Modifier, shape: Shape = SS.Md, icon: 
 @Composable
 fun Cover(song: Song?, modifier: Modifier = Modifier, shape: Shape = SS.Md) {
     val api = SoundlyApp.instance.api
-    if (song != null && song.hasThumb && !song.demo) {
+    if (song != null && com.zemx.soundly.player.YtEngine.isYt(song.id)) {
+        Box(modifier.clip(shape).background(SC.SurfaceHigh)) { AsyncImage(model = com.zemx.soundly.player.YtEngine.thumb(song.id), contentDescription = song.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+    } else if (song != null && song.hasThumb && !song.demo) {
         Box(modifier.clip(shape).background(SC.SurfaceHigh)) {
             AsyncImage(
                 model = api.thumbUrl(song.id), contentDescription = song.title,

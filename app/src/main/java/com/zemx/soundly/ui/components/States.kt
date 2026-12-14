@@ -1,5 +1,7 @@
 package com.zemx.soundly.ui.components
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.width
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -87,5 +89,48 @@ fun EmptyBlock(icon: String, title: String, body: String, action: String? = null
             Txt(body, ST.BodyMd, SC.OnSurfaceVariant, align = TextAlign.Center, maxLines = 3)
         }
         if (action != null) Pill(action, onAction, kind = if (primary) 0 else 1)
+    }
+}
+
+/** A soft highlight that travels across skeleton blocks, in the current theme's surface colours. The phase is read while drawing, so nothing recomposes. */
+fun Modifier.shimmerBlock(phase: androidx.compose.runtime.State<Float>, shape: androidx.compose.ui.graphics.Shape): Modifier =
+    this.clip(shape).drawBehind {
+        val w = size.width.coerceAtLeast(1f)
+        val x = (phase.value * 3f - 1f) * 600f
+        drawRect(SC.SurfaceHigh)
+        drawRect(
+            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                listOf(Color.Transparent, SC.SurfaceHighest.copy(alpha = 0.9f), Color.Transparent),
+                startX = x - 200f - 0f * w, endX = x + 200f,
+            ),
+        )
+    }
+
+/** The Home layout in outline: quick-pick tiles, then two rows of square covers. Same sizes as the real thing so nothing jumps when it loads. */
+@Composable
+fun HomeSkeleton(modifier: Modifier = Modifier) {
+    val phase = rememberInfiniteTransition(label = "shimmer").animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "p")
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+        Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(3) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(2) { Box(Modifier.weight(1f).height(56.dp).shimmerBlock(phase, SS.Lg)) }
+                }
+            }
+        }
+        repeat(2) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Box(Modifier.padding(horizontal = 24.dp).width(180.dp).height(24.dp).shimmerBlock(phase, CircleShape))
+                Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    repeat(3) {
+                        Column(Modifier.width(144.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(144.dp).shimmerBlock(phase, SS.Lg))
+                            Box(Modifier.fillMaxWidth(0.8f).height(14.dp).shimmerBlock(phase, CircleShape))
+                            Box(Modifier.fillMaxWidth(0.5f).height(12.dp).shimmerBlock(phase, CircleShape))
+                        }
+                    }
+                }
+            }
+        }
     }
 }

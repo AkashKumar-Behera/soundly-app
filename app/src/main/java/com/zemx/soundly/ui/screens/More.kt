@@ -98,7 +98,7 @@ fun ArtistsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         }
         if (list.isEmpty()) item { Box(Modifier.padding(24.dp)) { EmptyBlock("person", if (q.isBlank()) "No artists yet" else "No match", if (q.isBlank()) "Artists appear as songs are added to Soundly." else "Try another name.") } }
         val rows = list.chunked(3)
-        itemsIndexed(rows) { _, row ->
+        itemsIndexed(rows, key = { _, r -> r.first().name }, contentType = { _, _ -> "artists" }) { _, row ->
             Row(Modifier.padding(horizontal = 24.dp).padding(top = 20.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 row.forEach { a ->
                     Column(Modifier.weight(1f).tap({ go(Routes.artist(a.name)) }, 0.95f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -135,7 +135,7 @@ fun HistoryScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         item { PageHeader("Listening history", onBack) }
         if (items.isEmpty() && done) item { Box(Modifier.padding(24.dp)) { EmptyBlock("history", "Nothing played yet", "Songs you listen to show up here.") } }
         if (items.isEmpty() && !done) item { Box(Modifier.padding(24.dp)) { LoadingCard("Loading history", "Your recent plays") } }
-        itemsIndexed(items) { i, h ->
+        itemsIndexed(items, contentType = { _, _ -> "song" }) { i, h ->
             Column(Modifier.padding(horizontal = 24.dp)) {
                 if (i > 0) Divider()
                 SongRow(h.song, { vm.player.play(items.map { it.song }.distinctBy { it.id }, items.map { it.song }.distinctBy { it.id }.indexOfFirst { it.id == h.song.id }.coerceAtLeast(0), "History") }, subtitle = "${h.song.artist} · ${whenText(h.whenText)}") { MoreBtn("Song options") { vm.optionsSong = h.song } }
@@ -163,7 +163,9 @@ private val WrappedRanges = listOf("year" to "This year", "30d" to "30 days", "a
 
 @Composable
 fun WrappedScreen(vm: AppVm, onBack: () -> Unit) {
-    var range by remember { mutableStateOf("year") }
+    val admin = vm.user.isAdmin
+    val openYear = com.zemx.soundly.util.WrappedWindow.openYear()
+    var range by remember { mutableStateOf(com.zemx.soundly.util.WrappedWindow.range()) }
     var retry by remember { mutableStateOf(0) }
     val data by produceState<Result<WrappedData>?>(null, range, retry) {
         value = null
@@ -177,13 +179,15 @@ fun WrappedScreen(vm: AppVm, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 BackBtn(onBack)
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                if (!admin) Txt("Your ${openYear ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)} Wrapped", ST.TitleLg, modifier = Modifier.weight(1f), align = TextAlign.Center)
+                else Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                     WrappedRanges.forEach { (k, l) -> Pill(l, { range = k }, kind = if (range == k) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) }
                 }
                 Box(Modifier.size(48.dp))
             }
             AnimatedContent(data, Modifier.weight(1f), transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) }, label = "wrapped") { r ->
                 when {
+                    !admin && openYear == null -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { EmptyBlock("auto_awesome", "Wrapped opens on 25 December", "Your year in music arrives at the end of the year.") }
                     r == null -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { LoadingCard("Building your Wrapped", "Counting your plays") }
                     r.isFailure -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { EmptyBlock("error", "Wrapped is not available", r.exceptionOrNull()?.message?.takeIf { it.length < 60 } ?: "Check your connection and try again.", "Try again", { retry++ }) }
                     r.getOrNull()!!.empty -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) { EmptyBlock("auto_awesome", "Not enough listening yet", "Play a few songs, then come back for your story.") }

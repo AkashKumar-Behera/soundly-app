@@ -1,0 +1,8 @@
+{
+  "versionCode": 2,
+  "versionName": "0.2.0",
+  "minVersionCode": 1,
+  "apkUrl": "https://soundly.zemx.in/app/soundly-0.2.0.apk",
+  "sha256": "REPLACE_WITH_SHA256_OF_THE_APK",
+  "notes": "Jam matches the web, swipe between tabs, Android Auto, offline song cache, Spotify import."
+}

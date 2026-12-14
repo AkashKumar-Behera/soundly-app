@@ -1,5 +1,6 @@
 package com.zemx.soundly.ui.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -210,13 +211,49 @@ fun MiniPlayer(ui: PlayerUi, pos: () -> Long, onOpen: () -> Unit, onToggle: () -
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(SS.Morph).background(SC.Primary).tap(onToggle, 0.9f, desc = if (ui.playing) "Pause" else "Play"), contentAlignment = Alignment.Center) {
-                    MIcon(if (ui.playing) "pause" else "play_arrow", 20.dp, SC.OnPrimary, filled = true)
+                Box(Modifier.size(48.dp).tap(onToggle, 0.9f, desc = if (ui.playing) "Pause" else "Play"), contentAlignment = Alignment.Center) {
+                    WavyProgressRing(pos, ui.durationMs, ui.playing, ui.loading, Modifier.size(48.dp))
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(SC.Primary), contentAlignment = Alignment.Center) {
+                        MIcon(if (ui.playing) "pause" else "play_arrow", 20.dp, SC.OnPrimary, filled = true)
+                    }
                 }
                 IconBtn("skip_next", "Next track", onNext, box = 44.dp, tint = SC.OnSurfaceVariant)
             }
         }
         MiniProgress(pos, ui.durationMs, Modifier.align(Alignment.BottomStart))
+    }
+}
+
+/** Play button ring: the song's progress as a wavy circle while playing, flat when paused, and a spinning arc while the stream loads. */
+@Composable
+fun WavyProgressRing(pos: () -> Long, durationMs: Long, playing: Boolean, loading: Boolean, modifier: Modifier = Modifier) {
+    val amp by androidx.compose.animation.core.animateFloatAsState(if (playing && !loading) 1f else 0f, tween(400), label = "amp")
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "wave")
+    val phase by t.animateFloat(0f, (2 * Math.PI).toFloat(), androidx.compose.animation.core.infiniteRepeatable(tween(1800, easing = androidx.compose.animation.core.LinearEasing)), label = "ph")
+    val spin by t.animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "spin")
+    val track = SC.SurfaceHighest; val color = SC.Primary
+    androidx.compose.foundation.Canvas(modifier) {
+        val stroke = 3.dp.toPx(); val r = size.minDimension / 2 - stroke * 1.6f; val c = center
+        if (loading) {
+            drawCircle(track, r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            drawArc(color, spin, 100f, false, androidx.compose.ui.geometry.Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            return@Canvas
+        }
+        val frac = if (durationMs > 0) (pos().toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+        fun path(from: Float, to: Float): androidx.compose.ui.graphics.Path {
+            val p = androidx.compose.ui.graphics.Path(); val steps = 90; val waves = 8
+            var first = true
+            for (i in 0..steps) {
+                val f = from + (to - from) * i / steps
+                val a = f * 2 * Math.PI.toFloat() - Math.PI.toFloat() / 2
+                val rr = r + amp * 1.6.dp.toPx() * kotlin.math.sin(f * waves * 2 * Math.PI.toFloat() + phase)
+                val x = c.x + rr * kotlin.math.cos(a); val y = c.y + rr * kotlin.math.sin(a)
+                if (first) { p.moveTo(x, y); first = false } else p.lineTo(x, y)
+            }
+            return p
+        }
+        drawCircle(track, r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+        if (frac > 0.004f) drawPath(path(0f, frac), color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
     }
 }
 
@@ -247,12 +284,16 @@ fun BottomNav(current: String?, onSelect: (String) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
                     // The press ripple lives on the pill only, clipped to it and tinted with the theme accent: no square, no white flash.
-                    Box(
-                        Modifier.size(64.dp, 32.dp).clip(CircleShape).background(pill)
-                            .indication(src, androidx.compose.material3.ripple(bounded = true, color = SC.Primary)),
-                        contentAlignment = Alignment.Center,
-                    ) { MIcon(item.icon, 26.dp, fg, filled = active) }
-                    Txt(item.label, ST.LabelSm, fg)
+                    // Only the selected tab shows its label, inside the pill next to the icon; the pill grows and shrinks smoothly.
+                    Row(
+                        Modifier.height(36.dp).clip(CircleShape).background(pill)
+                            .indication(src, androidx.compose.material3.ripple(bounded = true, color = SC.Primary))
+                            .padding(horizontal = 16.dp).animateContentSize(tween(240)),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+                    ) {
+                        MIcon(item.icon, 26.dp, fg, filled = active)
+                        if (active) Txt(item.label, ST.LabelLg, fg, Modifier.padding(start = 8.dp), maxLines = 1)
+                    }
                 }
             }
         }

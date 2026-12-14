@@ -54,6 +54,8 @@ import com.zemx.soundly.ui.theme.SC
 import com.zemx.soundly.ui.theme.SS
 import com.zemx.soundly.ui.theme.ST
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.graphicsLayer
 
 private fun base(e: NavBackStackEntry?) = e?.destination?.route?.substringBefore('/')?.substringBefore('?')
 private val tabSet = Routes.Tabs.toSet()
@@ -111,13 +113,13 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
             r == Routes.SignIn -> showSignIn = true
             r in tabSet -> {
                 if (route == r) vm.scrollTop.tryEmit(r)
-                else if (route !in tabSet && lastTab == r) nav.popBackStack(r, false)
-                else nav.navigate(r) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
+                else { vm.playerOpen = false; nav.tabTap(r, route) { vm.scrollTop.tryEmit(r) } }
             }
             else -> { vm.playerOpen = false; nav.navigate(r) { launchSingleTop = true } }
         }
     }
     val back: () -> Unit = { nav.popBackStack() }
+    LaunchedEffect(vm.shortcut) { vm.shortcut?.let { r -> vm.shortcut = null; vm.playerOpen = false; if (r in tabSet) go(r) else nav.navigate(r) { launchSingleTop = true } } }
 
     Box(Modifier.fillMaxSize().background(SC.Graphite)) {
         Scaffold(
@@ -127,22 +129,34 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
                 BottomChrome(ui, vm.player, if (route in tabSet) route else lastTab.takeIf { route in tabSet }, true, { vm.playerOpen = true }, vm.player::toggle, vm.player::next, onNav = go)
             },
         ) { inner ->
+            val dragX = remember { androidx.compose.animation.core.Animatable(0f) }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
             Box(
                 Modifier.fillMaxSize().padding(bottom = inner.calculateBottomPadding()).pointerInput(route) {
-                    // Swipe sideways to the neighbouring tab. Carousels consume their own drags first, so they keep working.
+                    // Swipe sideways: the page follows the finger, then the tab switches with the slide. Carousels, rows and
+                    // seek bars consume their own horizontal drags first (this detector ignores consumed events), so they win.
                     if (route !in tabSet) return@pointerInput
                     var total = 0f
+                    val i = Routes.Tabs.indexOf(route)
                     detectHorizontalDragGestures(
                         onDragStart = { total = 0f },
                         onDragEnd = {
-                            val i = Routes.Tabs.indexOf(route)
-                            if (total < -110.dp.toPx() && i < Routes.Tabs.lastIndex) go(Routes.Tabs[i + 1])
-                            else if (total > 110.dp.toPx() && i > 0) go(Routes.Tabs[i - 1])
+                            val target = when {
+                                total < -110.dp.toPx() && i < Routes.Tabs.lastIndex -> Routes.Tabs[i + 1]
+                                total > 110.dp.toPx() && i > 0 -> Routes.Tabs[i - 1]
+                                else -> null
+                            }
+                            if (target != null) go(target)
+                            scope.launch { if (target != null) dragX.animateTo(0f, tween(300, easing = FastOutSlowInEasing)) else dragX.animateTo(0f, androidx.compose.animation.core.spring(0.8f, 400f)) }
                         },
-                        onDragCancel = { total = 0f },
-                        onHorizontalDrag = { _, d -> total += d },
+                        onDragCancel = { scope.launch { dragX.animateTo(0f) } },
+                        onHorizontalDrag = { _, d ->
+                            total += d
+                            val edge = (total > 0 && i == 0) || (total < 0 && i == Routes.Tabs.lastIndex)
+                            scope.launch { dragX.snapTo(total * if (edge) 0.15f else 0.55f) }
+                        },
                     )
-                },
+                }.graphicsLayer { translationX = dragX.value },
             ) {
                 NavHost(
                     nav, startDestination = Routes.Home, modifier = Modifier.fillMaxSize(),
@@ -205,6 +219,26 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Bottom-nav tap, from any screen. Each tab keeps its own stack (saved when you leave it, restored when you come back), the stack
+ * under every tab is [Home, tab, ...nested], and tapping the tab you are inside pops it to its root. Pure NavController calls so
+ * a test can run the exact same steps.
+ */
+fun androidx.navigation.NavController.tabTap(target: String, current: String?, onRoot: () -> Unit = {}) {
+    val stack = currentBackStack.value.mapNotNull { it.destination.route?.substringBefore('/')?.substringBefore('?') }
+    val owner = stack.lastOrNull { it in tabSet }
+    when {
+        current == target -> onRoot()
+        // Inside a screen that belongs to this tab (Settings opened from Profile on the Library tab, a playlist, ...): back to the tab root.
+        current !in tabSet && owner == target -> popBackStack(target, false)
+        else -> navigate(target) {
+            popUpTo(graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
         }
     }
 }

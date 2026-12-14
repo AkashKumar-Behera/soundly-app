@@ -90,7 +90,7 @@ fun LyricsContent(ui: PlayerUi, pos: () -> Long, tint: Tint, lyrics: Lyrics?, on
                             Txt("No lyrics for this song yet", ST.TitleMd, SC.OnSurfaceVariant)
                         }
                         else -> LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 120.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                            itemsIndexed(lines) { i, l ->
+                            itemsIndexed(lines, contentType = { _, _ -> "line" }) { i, l ->
                                 val active = i == current || (current < 0 && false)
                                 val color by animateColorAsState(if (active) SC.OnSurface else SC.OnSurfaceVariant, label = "line")
                                 Txt(l.text, if (active) ST.HeadlineLg else ST.HeadlineMd, color, Modifier.fillMaxWidth().tap(l.timeSec?.let { t -> { onLineTap((t * 1000).toLong()) } }, 0.99f), maxLines = 6)
@@ -154,7 +154,7 @@ fun QueueContent(ui: PlayerUi, onBack: () -> Unit, onClear: () -> Unit, onJump: 
             item { Txt("Next from: ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant, Modifier.padding(top = 24.dp, bottom = 8.dp)) }
             val next = ui.upNext
             if (next.isEmpty()) item { Txt("Nothing queued after this song.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(vertical = 16.dp)) }
-            itemsIndexed(next) { i, s ->
+            itemsIndexed(next, contentType = { _, _ -> "song" }) { i, s ->
                 val idx = ui.index + 1 + i
                 Column {
                     if (i > 0) Divider()

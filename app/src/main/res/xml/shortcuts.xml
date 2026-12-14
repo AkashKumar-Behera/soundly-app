@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="liked" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_liked" android:shortcutLongLabel="@string/sc_liked_long">
+        <intent android:action="com.zemx.soundly.LIKED" android:targetPackage="com.zemx.soundly" android:targetClass="com.zemx.soundly.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_search" android:shortcutLongLabel="@string/sc_search_long">
+        <intent android:action="com.zemx.soundly.SEARCH" android:targetPackage="com.zemx.soundly" android:targetClass="com.zemx.soundly.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="jam" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_jam" android:shortcutLongLabel="@string/sc_jam_long">
+        <intent android:action="com.zemx.soundly.JAM" android:targetPackage="com.zemx.soundly" android:targetClass="com.zemx.soundly.MainActivity" />
+    </shortcut>
+</shortcuts>

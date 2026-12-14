@@ -41,6 +41,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import com.zemx.soundly.AppVm
 import com.zemx.soundly.data.admin
+import com.zemx.soundly.util.AdminUser
+import androidx.lifecycle.viewModelScope
+import com.zemx.soundly.util.AdminUserEditor
+import androidx.compose.runtime.collectAsState
 import com.zemx.soundly.data.b
 import com.zemx.soundly.data.dbl
 import com.zemx.soundly.data.lyricsAdmin
@@ -260,43 +264,33 @@ private fun UsersTab(vm: AppVm) {
             }
         }
         edit?.let { u ->
-            var role by remember(u) { mutableStateOf(u.s("role")) }
-            var direct by remember(u) { mutableStateOf(u.b("canRequestDirect")) }
-            var limit by remember(u) { mutableStateOf(u.n("dailyRequestLimit").toString()) }
-            var pro by remember(u) { mutableStateOf(u.s("proUntil").isNotBlank()) }
-            var disabled by remember(u) { mutableStateOf(u.b("disabled")) }
-            AlertDialog(
-                onDismissRequest = { edit = null }, containerColor = SC.SurfaceHigh, shape = SS.Xl, title = { Txt(u.s("name"), ST.HeadlineMd) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Txt("Role", ST.LabelMd, SC.OnSurfaceVariant)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(ROLES) { r -> Pill(r, { role = r }, kind = if (role == r) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
-                        Field(limit, { limit = it.filter(Char::isDigit) }, "Daily request limit")
-                        SettingRow("bolt", "Request directly", "Skip approval", trailing = { SoundlySwitch(direct, { direct = it }, "Request directly") })
-                        SettingRow("workspace_premium", "Pro", "One year from today", trailing = { SoundlySwitch(pro, { pro = it }, "Pro") })
-                        SettingRow("block", "Disabled", "Block this account", trailing = { SoundlySwitch(disabled, { disabled = it }, "Disabled") })
-                    }
-                },
-                confirmButton = {
-                    Txt("Save", ST.LabelLg, SC.Primary, Modifier.tap({
-                        edit = null
-                        scope.launch {
-                            runCatching {
-                                vm.api.admin("PATCH", "/users/${u.s("id")}", buildJsonObject {
-                                    put("role", role); put("canRequestDirect", direct); put("dailyRequestLimit", limit.toIntOrNull() ?: 0); put("disabled", disabled)
-                                    val had = u.s("proUntil").isNotBlank()
-                                    if (pro && !had) put("proUntil", java.time.Instant.now().plus(java.time.Duration.ofDays(365)).toString().take(19).replace('T', ' '))
-                                    if (!pro && had) put("proUntil", kotlinx.serialization.json.JsonNull)
-                                })
-                            }
-                            reload()
-                        }
-                    }, 0.95f).padding(12.dp))
-                },
-                dismissButton = { Txt("Cancel", ST.LabelLg, modifier = Modifier.tap({ edit = null }, 0.95f).padding(12.dp)) },
-            )
+            UserEditDialog(vm, u) { edit = null; reload() }
         }
     }
+}
+
+/** Every switch applies at once (optimistic) and rolls back if the server refuses; see [AdminUserEditor]. */
+@Composable
+private fun UserEditDialog(vm: AppVm, raw: JsonObject, onClose: () -> Unit) {
+    val editor = remember(raw) {
+        AdminUserEditor(vm.viewModelScope, AdminUser.from(raw), send = { patch -> vm.api.admin("PATCH", "/users/${raw.s("id")}", patch) }, onError = { vm.say(it) })
+    }
+    val u by editor.state.collectAsState()
+    var limit by remember(raw) { mutableStateOf(u.dailyLimit.toString()) }
+    AlertDialog(
+        onDismissRequest = onClose, containerColor = SC.SurfaceHigh, shape = SS.Xl, title = { Txt(u.name.ifBlank { "User" }, ST.HeadlineMd) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Txt("Role", ST.LabelMd, SC.OnSurfaceVariant)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(ROLES) { r -> Pill(r, { editor.change { it.copy(role = r) } }, kind = if (u.role == r) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
+                Field(limit, { v -> limit = v.filter(Char::isDigit).take(5); limit.toIntOrNull()?.let { n -> editor.change { it.copy(dailyLimit = n) } } }, "Daily request limit")
+                SettingRow("bolt", "Request directly", "Skip approval", trailing = { SoundlySwitch(u.canRequestDirect, { v -> editor.change { it.copy(canRequestDirect = v) } }, "Request directly") })
+                SettingRow("workspace_premium", "Pro", "One year from today", trailing = { SoundlySwitch(u.isPro, { v -> editor.change { it.copy(proUntil = if (v) "pending" else null) } }, "Pro") })
+                SettingRow("block", "Disabled", "Block this account", trailing = { SoundlySwitch(u.disabled, { v -> editor.change { it.copy(disabled = v) } }, "Disabled") })
+            }
+        },
+        confirmButton = { Txt("Done", ST.LabelLg, SC.Primary, Modifier.tap(onClose, 0.95f).padding(12.dp)) },
+    )
 }
 
 // ---------- Invites ----------

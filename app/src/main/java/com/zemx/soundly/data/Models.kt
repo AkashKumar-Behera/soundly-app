@@ -1,5 +1,6 @@
 package com.zemx.soundly.data
 
+@androidx.compose.runtime.Immutable
 data class Song(
     val id: String,
     val title: String,
@@ -16,6 +17,7 @@ data class Song(
     val aac: Boolean = false,
 )
 
+@androidx.compose.runtime.Immutable
 data class Playlist(
     val id: String,
     val title: String,
@@ -31,6 +33,7 @@ data class Playlist(
     val isPublic: Boolean = false,
 )
 
+@androidx.compose.runtime.Immutable
 data class YtResult(
     val youtubeId: String,
     val title: String,
@@ -41,6 +44,7 @@ data class YtResult(
     val requestStatus: String?,
 )
 
+@androidx.compose.runtime.Immutable
 data class RequestJob(
     val id: String,
     val title: String,
@@ -64,6 +68,7 @@ data class LyricLine(val timeSec: Float?, val text: String)
 
 data class Lyrics(val lines: List<LyricLine>, val synced: Boolean, val found: Boolean)
 
+@androidx.compose.runtime.Immutable
 data class UserInfo(
     val id: String, val name: String, val email: String, val role: String, val avatarUrl: String?, val guest: Boolean,
     val canRequestDirect: Boolean = false, val dailyLimit: Int = 0, val requestsToday: Int = 0, val isPro: Boolean = false, val proUntil: String? = null,
@@ -80,8 +85,10 @@ data class JamState(
     val connected: Boolean,
 )
 
+@androidx.compose.runtime.Immutable
 data class HistoryItem(val song: Song, val whenText: String)
 
+@androidx.compose.runtime.Immutable
 data class ArtistInfo(val name: String, val imageUrl: String?, val songCount: Int, val browseId: String? = null)
 
 fun formatTime(sec: Int): String {

@@ -38,6 +38,8 @@ data class PlayerUi(
     val shuffle: Boolean = false,
     val repeat: Boolean = false,
     val source: String = "",
+    /** Buffering or fetching the stream: the mini player shows a spinner. */
+    val loading: Boolean = false,
 ) {
     val song: Song? get() = queue.getOrNull(index)
     val upNext: List<Song> get() = if (index in queue.indices) queue.drop(index + 1) else emptyList()
@@ -47,11 +49,11 @@ data class PlayerUi(
  * One player for the whole app. Real songs go through Media3 ExoPlayer (shared with [PlaybackService] for the
  * notification and lock screen). Demo songs have no audio, so they are simulated with a clock so the UI is alive offline.
  */
-class PlayerController(private val context: Context, private val api: Api, private val session: Session, private val offline: com.zemx.soundly.data.OfflineStore) {
+class PlayerController(private val context: Context, private val api: Api, private val session: Session, private val offline: com.zemx.soundly.data.OfflineStore, private val songCache: com.zemx.soundly.data.SongCache) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val exo: ExoPlayer = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(OkHttpDataSource.Factory(api.client)))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(YtEngine.resolving(songCache.dataSourceFactory(api.client as okhttp3.OkHttpClient))))
         .setAudioAttributes(AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).setUsage(C.USAGE_MEDIA).build(), true)
         .setHandleAudioBecomingNoisy(true)
         .build()
@@ -76,6 +78,22 @@ class PlayerController(private val context: Context, private val api: Api, priva
         override fun seekToPreviousMediaItem() = this@PlayerController.previous()
         override fun play() = setPlaying(true)
         override fun pause() = setPlaying(false)
+
+        // Items chosen in a browser (Android Auto, Assistant, other apps) go through the controller so queue, Jam and UI stay in step.
+        override fun setMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) = playFromItems(mediaItems, startIndex)
+        override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) = playFromItems(mediaItems, 0)
+        override fun setMediaItem(mediaItem: MediaItem) = playFromItems(listOf(mediaItem), 0)
+        override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) = playFromItems(listOf(mediaItem), 0)
+        override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) = playFromItems(listOf(mediaItem), 0)
+        override fun prepare() {}
+    }
+
+    private fun playFromItems(items: List<MediaItem>, start: Int) {
+        val songs = items.filter { it.mediaId.isNotBlank() }.map { i ->
+            val m = i.mediaMetadata
+            Song(i.mediaId, m.title?.toString() ?: "", m.artist?.toString() ?: "", m.albumTitle?.toString() ?: "", m.extras?.getInt("duration") ?: 0, hasThumb = m.artworkUri != null, hue = m.extras?.getInt("hue") ?: 200)
+        }
+        if (songs.isNotEmpty()) scope.launch { play(songs, start.coerceIn(songs.indices), "Assistant") }
     }
 
     /** Keep playing similar songs when the queue runs out (the web's "Autoplay"). */
@@ -96,6 +114,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
     private var ticker: Job? = null
     private var controller: MediaController? = null
     private var listenedMs = 0L
+    private var cachedFor: String? = null
     private var reportedSong: String? = null
 
     /** Set by the jam so local controls are mirrored to the room. */
@@ -119,6 +138,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (sim) return
+                _ui.update { it.copy(loading = state == Player.STATE_BUFFERING) }
                 if (state == Player.STATE_READY) _ui.update { it.copy(durationMs = if (exo.duration > 0) exo.duration else durationOf(it, it.index)) }
                 if (state == Player.STATE_ENDED) { _ui.update { it.copy(playing = false) }; onUserAction?.invoke("ended", 0) }
             }
@@ -129,10 +149,11 @@ class PlayerController(private val context: Context, private val api: Api, priva
 
     private fun mediaItem(s: Song) = MediaItem.Builder()
         .setMediaId(s.id)
-        .setUri((offline.localFile(s.id)?.let { android.net.Uri.fromFile(it) }) ?: api.streamUrl(s.id).toUri())
+        .setCustomCacheKey(s.id)
+        .setUri(if (YtEngine.isYt(s.id)) "yt://${YtEngine.videoId(s.id)}".toUri() else (offline.localFile(s.id)?.let { android.net.Uri.fromFile(it) }) ?: api.streamUrl(s.id).toUri())
         .setMediaMetadata(
             MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album.ifBlank { null })
-                .apply { if (s.hasThumb) setArtworkUri(api.thumbUrl(s.id).toUri()) }.build(),
+                .apply { if (YtEngine.isYt(s.id)) setArtworkUri(YtEngine.thumb(s.id).toUri()) else if (s.hasThumb) setArtworkUri(api.thumbUrl(s.id).toUri()) }.build(),
         ).build()
 
     private fun connectService() {
@@ -317,7 +338,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
         val id = reportedSong ?: return
         val secs = (listenedMs / 1000).toInt()
         reportedSong = null; listenedMs = 0
-        if (secs >= 15 && !id.startsWith("demo") && session.tokenValue != null) scope.launch { runCatching { api.reportPlay(id, secs, session.deviceId) } }
+        if (secs >= 15 && !id.startsWith("demo") && !id.startsWith("yt:") && session.tokenValue != null) scope.launch { runCatching { api.reportPlay(id, secs, session.deviceId) } }
     }
 
     private fun startTicker() {
@@ -340,6 +361,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
                     val d = exo.duration
                     if (d > 0 && d != s.durationMs) _ui.update { it.copy(durationMs = d) }
                     followKaraoke()
+                    if (d > 0 && _pos.value * 10 >= d * 9 && cachedFor != cur.id) { cachedFor = cur.id; val song = cur; scope.launch { runCatching { val url = if (YtEngine.isYt(song.id)) kotlinx.coroutines.withContext(Dispatchers.IO) { YtEngine.audioUrl(YtEngine.videoId(song.id)) } else api.streamUrl(song.id); songCache.keep(song, api.client as okhttp3.OkHttpClient, url) } } }
                 }
             }
         }

@@ -58,6 +58,7 @@ fun SearchScreen(vm: AppVm, go: (String) -> Unit) {
         onPlay = { list, i -> vm.player.play(list, i, "Search"); vm.rememberSearch(vm.query.trim()) },
         onMenu = { vm.optionsSong = it },
         onRequest = vm::requestSong,
+        onPlayYt = { vm.player.play(listOf(com.zemx.soundly.player.YtEngine.song(it)), 0, "YouTube") },
         onPlayLibrary = { id -> vm.playSongId(id) },
         onHistory = vm::onQuery, onForget = vm::forgetSearch, onClearHistory = vm::clearSearchHistory,
         onRequests = { go(Routes.Requests) },
@@ -68,7 +69,7 @@ fun SearchScreen(vm: AppVm, go: (String) -> Unit) {
 @Composable
 fun SearchContent(
     query: String, onQuery: (String) -> Unit, categories: List<Category>, songs: List<Song>, yt: List<YtResult>,
-    onCategory: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit, onMenu: (Song) -> Unit, onRequest: (YtResult) -> Unit, playingId: String? = null,
+    onCategory: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit, onMenu: (Song) -> Unit, onRequest: (YtResult) -> Unit, onPlayYt: (YtResult) -> Unit = {}, playingId: String? = null,
     ytLoading: Boolean = false, ytError: String? = null, history: List<String> = emptyList(), state: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     onPlayLibrary: (String) -> Unit = {}, onHistory: (String) -> Unit = {}, onForget: (String) -> Unit = {}, onClearHistory: () -> Unit = {}, onRequests: () -> Unit = {},
 ) {
@@ -155,7 +156,7 @@ fun SearchContent(
             if (ytError != null) item { Txt(ytError, ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(horizontal = 24.dp, vertical = 12.dp), maxLines = 3) }
             else if (!ytLoading && yt.isEmpty()) item { Txt("YouTube found nothing for “$query”.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(horizontal = 24.dp, vertical = 12.dp), maxLines = 2) }
             items(yt, key = { it.youtubeId }) { r ->
-                Row(Modifier.padding(horizontal = 24.dp).fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp).animateItem(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = 24.dp).fillMaxWidth().heightIn(min = 64.dp).tap({ if (r.songId != null) onPlayLibrary(r.songId) else onPlayYt(r) }, 0.99f, desc = "Play ${r.title}").padding(vertical = 8.dp).animateItem(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (r.thumbnail.isNotBlank()) coil.compose.AsyncImage(r.thumbnail, r.title, Modifier.size(48.dp).clip(SS.Md), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                         else HueBox((r.title.hashCode() and 0xffff) % 360, Modifier.size(48.dp), SS.Md)

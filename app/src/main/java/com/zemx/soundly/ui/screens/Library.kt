@@ -1,5 +1,9 @@
 package com.zemx.soundly.ui.screens
 
+import com.zemx.soundly.SoundlyApp
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.lazy.items
 import androidx.compose.animation.AnimatedVisibility
@@ -65,19 +69,20 @@ fun LibraryScreen(vm: AppVm, go: (String) -> Unit) {
     val lists = sorted(vm.playlists, vm.libSort)
     LibraryContent(
         playlists = lists, live = vm.live, likedCount = vm.likes.size, grid = vm.libGrid, sort = vm.libSort, state = state,
-        downloadsText = "${saved.size} offline songs · ${formatBytes(bytes)}",
+        downloadsText = "${saved.size} offline songs · ${formatBytes(bytes)}" + SoundlyApp.instance.songCache.songs.collectAsState().value.size.let { if (it > 0) " · $it cached" else "" },
         onDownloads = { go(Routes.Storage) }, onPlaylist = { go(Routes.playlist(it.id)) }, onLiked = { go(Routes.playlist("liked")) },
-        onSearch = { go(Routes.Search) }, onNew = { vm.createPlaylistOpen = true }, onImport = { importOpen = true },
-        onGrid = vm::updateLibGrid, onSort = vm::updateLibSort, onGo = go, initiallyOpen = false,
+        onSearch = { go(Routes.Search) }, onNew = { vm.createPlaylistOpen = true }, onImport = { importOpen = true }, onSpotify = { vm.spotifyOpen = true },
+        onGrid = vm::updateLibGrid, onSort = vm::updateLibSort, onGo = go, initiallyOpen = false, showWrapped = vm.user.isAdmin || com.zemx.soundly.util.WrappedWindow.openYear() != null,
     )
+    if (vm.spotifyOpen) SpotifyImportSheet(vm, onDismiss = { vm.spotifyOpen = false }, onOpen = { vm.spotifyOpen = false; go(Routes.playlist(it)) })
     if (importOpen) ImportSheet(vm, onDismiss = { importOpen = false }, onOpen = { importOpen = false; go(Routes.playlist(it)) })
 }
 
 @Composable
 fun LibraryContent(
     playlists: List<Playlist>, live: Boolean, likedCount: Int, grid: Boolean, sort: String, state: LazyGridState, downloadsText: String,
-    onDownloads: () -> Unit, onPlaylist: (Playlist) -> Unit, onLiked: () -> Unit, onSearch: () -> Unit, onNew: () -> Unit, onImport: () -> Unit,
-    onGrid: (Boolean) -> Unit, onSort: (String) -> Unit, onGo: (String) -> Unit, initiallyOpen: Boolean = false,
+    onDownloads: () -> Unit, onPlaylist: (Playlist) -> Unit, onLiked: () -> Unit, onSearch: () -> Unit, onNew: () -> Unit, onImport: () -> Unit, onSpotify: () -> Unit = {},
+    onGrid: (Boolean) -> Unit, onSort: (String) -> Unit, onGo: (String) -> Unit, initiallyOpen: Boolean = false, showWrapped: Boolean = false,
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(initiallyOpen) }
     val menu = listOf(
@@ -87,7 +92,9 @@ fun LibraryContent(
         MenuEntry(if (grid) "Show as list" else "Show as grid", if (grid) "view_list" else "grid_view", { onGrid(!grid) }),
         MenuEntry("Create playlist", "playlist_add", onNew),
         MenuEntry("Import YouTube playlist", "download", onImport),
+        MenuEntry("Import Spotify playlist", "download", onSpotify),
     )
+    val chips = buildList { add("Artists" to Routes.Artists); add("History" to Routes.History); add("Requests" to Routes.Requests); if (showWrapped) add("Wrapped" to Routes.Wrapped) }
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             GridCells.Fixed(if (grid) 2 else 1), Modifier.fillMaxSize(), state,
@@ -100,8 +107,8 @@ fun LibraryContent(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("Artists" to Routes.Artists, "History" to Routes.History, "Requests" to Routes.Requests, "Wrapped" to Routes.Wrapped).size) { i ->
-                            val (t, r) = listOf("Artists" to Routes.Artists, "History" to Routes.History, "Requests" to Routes.Requests, "Wrapped" to Routes.Wrapped)[i]
+                        items(chips.size) { i ->
+                            val (t, r) = chips[i]
                             Pill(t, { onGo(r) }, kind = 2, height = 40.dp, hPad = 18.dp, textStyle = ST.LabelLg)
                         }
                     }
@@ -189,5 +196,5 @@ fun formatBytes(b: Long): String = when {
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
 internal fun LibraryPreview() = SoundlyTheme {
-    LibraryContent(Demo.playlists, false, 0, false, "recent", rememberLazyGridState(), "0 offline songs · 0 B", {}, {}, {}, {}, {}, {}, {}, {}, {}, initiallyOpen = true)
+    LibraryContent(Demo.playlists, false, 0, false, "recent", rememberLazyGridState(), "0 offline songs · 0 B", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, initiallyOpen = true)
 }

@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.zemx.soundly.nav.AppShell
+import com.zemx.soundly.nav.Routes
 import com.zemx.soundly.ui.theme.SC
 import com.zemx.soundly.ui.theme.SoundlyTheme
 import com.zemx.soundly.ui.theme.ThemeMode
@@ -31,6 +32,11 @@ class MainActivity : ComponentActivity() {
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private fun handleLink(i: android.content.Intent?) {
+        when (i?.action) {
+            "com.zemx.soundly.LIKED" -> { vm.shortcut = Routes.playlist("liked"); i.action = null }
+            "com.zemx.soundly.SEARCH" -> { vm.shortcut = Routes.Search; i.action = null }
+            "com.zemx.soundly.JAM" -> { vm.shortcut = Routes.Jam; i.action = null }
+        }
         val u = i?.data ?: return
         val code = when {
             u.scheme == "soundly" && u.host == "jam" -> u.pathSegments.firstOrNull()
@@ -62,7 +68,9 @@ class MainActivity : ComponentActivity() {
             val accent = if (song != null && vm.themeMode == ThemeMode.Dynamic) tint.color else null
             SoundlyTheme(vm.themeMode, accent) {
                 Box(Modifier.fillMaxSize().background(SC.Graphite)) {
+                    androidx.compose.runtime.LaunchedEffect(Unit) { vm.checkForUpdate(true) }
                     AppShell(vm, startOnSignIn = firstRun, onWelcomeSeen = { prefs.edit().putBoolean("welcome_seen", true).apply() })
+                    vm.update?.let { u -> if (vm.updateRequired || !vm.updateDismissed) com.zemx.soundly.ui.screens.UpdateOverlay(u, vm.updateRequired) { vm.updateDismissed = true } }
                 }
             }
         }

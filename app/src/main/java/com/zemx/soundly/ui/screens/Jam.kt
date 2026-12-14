@@ -57,6 +57,7 @@ fun JamScreen(vm: AppVm, go: (String) -> Unit) {
     var inviteOpen by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
     var membersOpen by remember { mutableStateOf(false) }
+    if (vm.chatOpen) JamChatSheet(vm) { vm.chatOpen = false }
     val ctx = LocalContext.current
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     ScrollTopEffect(vm, Routes.Jam, state)
@@ -73,6 +74,7 @@ fun JamScreen(vm: AppVm, go: (String) -> Unit) {
         MenuEntry("Copy code", "tag", { copy("Code", jam.code) }),
         MenuEntry("Copy invite", "link", { copy("Invite", "Join my Soundly room, let's listen together \uD83C\uDFA7\n$link") }),
         MenuEntry("Share invite", "share", { inviteOpen = true }),
+    ) + (if (JamChat.ENABLED) listOf(MenuEntry("Room chat" + (if (vm.chatUnread > 0) " (${vm.chatUnread} new)" else ""), "chat", { vm.chatOpen = true; vm.chatUnread = 0 })) else emptyList()) + listOf(
         MenuEntry("Members (${jam.members.size.coerceAtLeast(1)})", "group", { membersOpen = true }),
         MenuEntry("Jam notifications", "notifications", { go(Routes.Notifications) }),
         MenuEntry("Leave Jam", "logout", vm::leaveJam),
@@ -117,7 +119,7 @@ fun JamContent(jam: JamState?, me: String, error: String?, menu: List<MenuEntry>
                     Box(Modifier.heightIn(min = 48.dp).tap(onAdd, 0.95f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { Txt("+ Add track", ST.LabelLg, SC.Primary) }
                 }
             }
-            items(jam.queue.size) { i ->
+            items(jam.queue.size, contentType = { "song" }) { i ->
                 val s = jam.queue[i]
                 Column(Modifier.padding(horizontal = 24.dp)) {
                     if (i > 0) Divider()
@@ -265,7 +267,7 @@ private fun AddTrackSheet(vm: AppVm, onDismiss: () -> Unit) {
             SectionTitle("Add a track")
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(songs.size) { i ->
+                items(songs.size, contentType = { "song" }) { i ->
                     if (i > 0) Divider()
                     SongRow(songs[i], { vm.jamEnqueue(songs[i]); vm.toast = "Added ${songs[i].title}"; onDismiss() }) { MIcon("add", 20.dp, SC.Primary) }
                 }
