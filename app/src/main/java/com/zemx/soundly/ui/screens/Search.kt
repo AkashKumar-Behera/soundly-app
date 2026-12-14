@@ -57,7 +57,7 @@ fun SearchScreen(vm: AppVm, go: (String) -> Unit) {
         onCategory = { go(Routes.category(it)) },
         onPlay = { list, i -> vm.player.play(list, i, "Search"); vm.rememberSearch(vm.query.trim()) },
         onMenu = { vm.optionsSong = it },
-        onRequest = vm::requestSong,
+        suggestions = vm.suggestions, onRequest = vm::requestSong,
         onPlayYt = { vm.player.play(listOf(com.zemx.soundly.player.YtEngine.song(it)), 0, "YouTube") },
         onPlayLibrary = { id -> vm.playSongId(id) },
         onHistory = vm::onQuery, onForget = vm::forgetSearch, onClearHistory = vm::clearSearchHistory,
@@ -71,7 +71,7 @@ fun SearchContent(
     query: String, onQuery: (String) -> Unit, categories: List<Category>, songs: List<Song>, yt: List<YtResult>,
     onCategory: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit, onMenu: (Song) -> Unit, onRequest: (YtResult) -> Unit, onPlayYt: (YtResult) -> Unit = {}, playingId: String? = null,
     ytLoading: Boolean = false, ytError: String? = null, history: List<String> = emptyList(), state: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
-    onPlayLibrary: (String) -> Unit = {}, onHistory: (String) -> Unit = {}, onForget: (String) -> Unit = {}, onClearHistory: () -> Unit = {}, onRequests: () -> Unit = {},
+    suggestions: List<String> = emptyList(), onPlayLibrary: (String) -> Unit = {}, onHistory: (String) -> Unit = {}, onForget: (String) -> Unit = {}, onClearHistory: () -> Unit = {}, onRequests: () -> Unit = {},
 ) {
     val typing = query.isNotBlank()
     LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -130,6 +130,11 @@ fun SearchContent(
                 }
             }
         } else {
+            if (suggestions.isNotEmpty()) item {
+                Column(Modifier.padding(horizontal = 24.dp)) {
+                    suggestions.forEach { sg -> Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).tap({ onQuery(sg) }, 0.99f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { MIcon("search", 18.dp, SC.OnSurfaceVariant); Txt(sg, ST.BodyLg, maxLines = 1) } }
+                }
+            }
             item {
                 Column(Modifier.padding(horizontal = 24.dp).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionTitle("In your library")
@@ -178,6 +183,9 @@ fun SearchContent(
 @Composable
 fun SearchField(value: String, onChange: (String) -> Unit) {
     val src = remember { MutableInteractionSource() }
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(onChange)
+    }
     val focused by src.collectIsFocusedAsState()
     Row(
         Modifier.fillMaxWidth().height(48.dp).clip(SS.Full).background(SC.Surface)
@@ -195,7 +203,11 @@ fun SearchField(value: String, onChange: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Box(Modifier.size(40.dp).tap({ onChange("") }, 0.9f, desc = "Clear search"), contentAlignment = Alignment.Center) { MIcon("close", 20.dp, SC.OnSurfaceVariant) }
+        if (value.isNotEmpty()) Box(Modifier.size(40.dp).tap({ onChange("") }, 0.9f, desc = "Clear search"), contentAlignment = Alignment.Center) { MIcon("close", 20.dp, SC.OnSurfaceVariant) }
+        Box(Modifier.size(40.dp).tap({
+            val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search Soundly")
+            runCatching { voice.launch(i) }
+        }, 0.9f, desc = "Voice search"), contentAlignment = Alignment.Center) { MIcon("mic", 20.dp, SC.OnSurfaceVariant) }
     }
 }
 

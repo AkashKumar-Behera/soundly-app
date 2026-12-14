@@ -68,6 +68,7 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
         SongOptionsContent(
             song, downloaded = song.demo || saved.any { it.id == song.id }, saving = busy[song.id], liked = liked,
             onAddPlaylist = { onDismiss(); vm.playlistPickerSong = song },
+            onPlayNext = { vm.player.playNext(song); vm.say("Playing next"); onDismiss() },
             onQueue = { if (vm.jam != null && vm.live) vm.jamEnqueue(song) else vm.player.enqueue(song); vm.say(if (vm.jam != null) "Added to the Jam" else "Added to queue"); onDismiss() },
             onRadio = { onDismiss(); vm.playRadio(song) },
             onLike = { vm.toggleLike(song); onDismiss() },
@@ -86,7 +87,7 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
 @Composable
 fun SongOptionsContent(
     song: Song, downloaded: Boolean, saving: Float? = null, liked: Boolean = song.liked,
-    onAddPlaylist: () -> Unit, onQueue: () -> Unit, onRadio: () -> Unit = {}, onLike: () -> Unit = {}, onArtist: () -> Unit, onAlbum: () -> Unit, onShare: () -> Unit, onDownload: () -> Unit, onInfo: () -> Unit,
+    onAddPlaylist: () -> Unit, onQueue: () -> Unit, onPlayNext: () -> Unit = {}, onRadio: () -> Unit = {}, onLike: () -> Unit = {}, onArtist: () -> Unit, onAlbum: () -> Unit, onShare: () -> Unit, onDownload: () -> Unit, onInfo: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
@@ -102,6 +103,7 @@ fun SongOptionsContent(
         Column(Modifier.verticalScroll(rememberScrollState())) {
             OptionItem(if (liked) "heart_minus" else "favorite", if (liked) "Remove from liked songs" else "Add to liked songs", onLike)
             OptionItem("playlist_add", "Add to playlist", onAddPlaylist)
+            OptionItem("queue_play_next", "Play next", onPlayNext)
             OptionItem("add_to_queue", "Add to queue", onQueue)
             OptionItem("radio", "Play similar songs", onRadio)
             OptionItem("person", "Go to artist", onArtist)

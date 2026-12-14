@@ -200,6 +200,7 @@ class Api(private val session: Session) {
     }
 
     // ---------- youtube + requests ----------
+    suspend fun suggest(q: String): List<String> = call("GET", "/api/youtube/suggest?q=${enc(q)}").obj()?.get("suggestions").arr().orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
     suspend fun ytSearch(q: String): List<YtResult> = call("GET", "/api/youtube/search?q=${enc(q)}").obj()?.get("results").arr().orEmpty().mapNotNull { e ->
         val o = e.obj() ?: return@mapNotNull null
         YtResult(o.str("youtubeId") ?: return@mapNotNull null, o.str("title") ?: "", o.str("channel") ?: "", o.int("durationSec") ?: 0, o.str("thumbnail") ?: "", o.str("songId"), o.str("requestStatus"))

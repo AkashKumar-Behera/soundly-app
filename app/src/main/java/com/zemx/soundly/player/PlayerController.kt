@@ -332,13 +332,40 @@ class PlayerController(private val context: Context, private val api: Api, priva
     fun enqueue(song: Song) {
         val s = _ui.value
         if (s.queue.isEmpty()) { play(listOf(song), 0, "Queue"); return }
+        userAdded += song.id
         _ui.update { it.copy(queue = it.queue + song) }
         if (!sim && !song.demo) exo.addMediaItem(mediaItem(song))
+    }
+
+    /** Songs the user put in the queue by hand ("Playing next" section). */
+    private val userAdded = mutableSetOf<String>()
+    val userQueued: Set<String> get() = userAdded
+
+    fun playNext(song: Song) {
+        val s = _ui.value
+        if (s.queue.isEmpty()) { play(listOf(song), 0, "Queue"); return }
+        val at = (s.index + 1).coerceAtMost(s.queue.size)
+        userAdded += song.id
+        _ui.update { it.copy(queue = it.queue.toMutableList().also { q -> q.add(at, song) }) }
+        if (!sim && !song.demo) exo.addMediaItem(at, mediaItem(song))
+    }
+
+    /** Drag to reorder: move the queue entry at [from] to [to] (the playing song keeps playing and its index follows). */
+    fun move(from: Int, to: Int) {
+        val s = _ui.value
+        if (from !in s.queue.indices || to !in s.queue.indices || from == to || from == s.index) return
+        if (!sim) exo.moveMediaItem(from, to)
+        _ui.update { st ->
+            val q = st.queue.toMutableList(); val item = q.removeAt(from); q.add(to, item)
+            val idx = when { st.index in (minOf(from, to)..maxOf(from, to)) -> if (from < st.index && to >= st.index) st.index - 1 else if (from > st.index && to <= st.index) st.index + 1 else st.index; else -> st.index }
+            st.copy(queue = q, index = idx)
+        }
     }
 
     fun clearUpNext() {
         val s = _ui.value
         if (s.index !in s.queue.indices) return
+        userAdded.clear()
         if (!sim && exo.mediaItemCount > s.index + 1) exo.removeMediaItems(s.index + 1, exo.mediaItemCount)
         _ui.update { it.copy(queue = it.queue.take(it.index + 1)) }
     }

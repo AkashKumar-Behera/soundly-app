@@ -218,8 +218,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun updateLibSort(v: String) { libSort = v; session.libSort = v }
 
     // ---------- search ----------
+    var suggestions by mutableStateOf<List<String>>(emptyList())
+    private var suggestJob: kotlinx.coroutines.Job? = null
+
     fun onQuery(q: String) {
         query = q
+        suggestJob?.cancel()
+        val t0 = q.trim()
+        if (t0.length < 2 || !live) suggestions = emptyList()
+        else suggestJob = viewModelScope.launch { delay(180); suggestions = (safe { api.suggest(t0) }.orEmpty()).filter { !it.equals(t0, true) }.take(5) }
         searchJob?.cancel()
         if (q.isBlank()) { ytResults = emptyList(); ytLoading = false; ytError = null; if (live) searchSongs = emptyList(); return }
         searchJob = viewModelScope.launch {
