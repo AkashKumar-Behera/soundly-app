@@ -14,4 +14,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Soundly"
-include(":app")
+include(":app", ":shared")
