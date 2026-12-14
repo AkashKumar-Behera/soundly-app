@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -30 140 100">
+  <defs>
+    <linearGradient id="wg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7c4dcc"/>
+      <stop offset="1" stop-color="#2a1250"/>
+    </linearGradient>
+    <radialGradient id="eg" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ffd08a"/>
+      <stop offset="0.45" stop-color="#ff7a18"/>
+      <stop offset="1" stop-color="#ff7a18" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g>
+    <animateTransform attributeName="transform" type="translate" values="0 -2;0 3;0 -2" keyTimes="0;0.38;1" dur="0.46s" repeatCount="indefinite" calcMode="spline" keySplines="0.25 0.1 0.25 1;0.4 0 0.6 1"/>
+  <g >
+    <path fill="url(#wg)" stroke="#c4a5ff" stroke-width="1.6" stroke-linejoin="round" d="M 68.0 30.0 C 50.8 11.1 28.1 -7.8 1.8 -26.0 C 12.3 -15.7 17.6 -8.5 21.8 -1.6 C 23.5 -3.2 29.8 1.5 38.2 11.2 C 38.4 8.2 46.2 14.4 55.6 25.7 C 56.7 23.3 63.6 28.8 74.7 39.9Z">
+      <animate attributeName="d" dur="0.46s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.38;1" keySplines="0.25 0.1 0.25 1;0.4 0 0.6 1" values="M 68.0 30.0 C 50.8 11.1 28.1 -7.8 1.8 -26.0 C 12.3 -15.7 17.6 -8.5 21.8 -1.6 C 23.5 -3.2 29.8 1.5 38.2 11.2 C 38.4 8.2 46.2 14.4 55.6 25.7 C 56.7 23.3 63.6 28.8 74.7 39.9Z;M 68.0 30.0 C 64.7 18.9 47.3 19.7 19.0 30.4 C 23.7 33.9 21.7 41.0 17.4 49.7 C 25.2 41.9 31.3 40.2 31.6 47.0 C 38.9 38.7 45.6 37.5 45.2 46.2 C 53.3 37.5 59.1 36.7 63.5 41.1Z;M 68.0 30.0 C 50.8 11.1 28.1 -7.8 1.8 -26.0 C 12.3 -15.7 17.6 -8.5 21.8 -1.6 C 23.5 -3.2 29.8 1.5 38.2 11.2 C 38.4 8.2 46.2 14.4 55.6 25.7 C 56.7 23.3 63.6 28.8 74.7 39.9Z"/>
+    </path>
+    <path fill="none" stroke="#c4a5ff" stroke-width="1.1" stroke-linecap="round" opacity=".75" d="M 68.6 30.8 C 51.9 15.5 31.4 -1.4 12.3 -15.7 M 70.2 33.3 C 56.4 22.2 44.2 13.5 38.2 11.2 M 71.9 35.8 C 63.1 29.4 59.2 27.7 55.6 25.7">
+      <animate attributeName="d" dur="0.46s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.38;1" keySplines="0.25 0.1 0.25 1;0.4 0 0.6 1" values="M 68.6 30.8 C 51.9 15.5 31.4 -1.4 12.3 -15.7 M 70.2 33.3 C 56.4 22.2 44.2 13.5 38.2 11.2 M 71.9 35.8 C 63.1 29.4 59.2 27.7 55.6 25.7;M 67.6 30.9 C 58.0 27.8 42.1 28.8 23.7 33.9 M 66.5 33.7 C 55.0 35.2 42.4 39.6 31.6 47.0 M 65.4 36.5 C 56.5 39.3 50.2 43.4 45.2 46.2;M 68.6 30.8 C 51.9 15.5 31.4 -1.4 12.3 -15.7 M 70.2 33.3 C 56.4 22.2 44.2 13.5 38.2 11.2 M 71.9 35.8 C 63.1 29.4 59.2 27.7 55.6 25.7"/>
+    </path>
+  </g>
+  <g transform="translate(140 0) scale(-1 1)">
+    <path fill="url(#wg)" stroke="#c4a5ff" stroke-width="1.6" stroke-linejoin="round" d="M 68.0 30.0 C 50.8 11.1 28.1 -7.8 1.8 -26.0 C 12.3 -15.7 17.6 -8.5 21.8 -1.6 C 23.5 -3.2 29.8 1.5 38.2 11.2 C 38.4 8.2 46.2 14.4 55.6 25.7 C 56.7 23.3 63.6 28.8 74.7 39.9Z">
+      <animate attributeName="d" dur="0.46s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.38;1" keySplines="0.25 0.1 0.25 1;0.4 0 0.6 1" values="M 68.0 30.0 C 50.8 11.1 28.1 -7.8 1.8 -26.0 C 12.3 -15.7 17.6 -8.5 21.8 -1.6 C 23.5 -3.2 29.8 1.5 38.2 11.2 C 38.4 8.2 46.2 14.4 55.6 25.7 C 56.7 23.3 63.6 28.8 74.7 39.9Z;M 68.0 30.0 C 64.7 18.9 47.3 19.7 19.0 30.4 C 23.7 33.9 21.7 41.0 17.4 49.7 C 25.2 41.9 31.3 40.2 31.6 47.0 C 38.9 38.7 45.6 37.5 45.2 46.2 C 53.3 37.5 59.1 36.7 63.5 41.1Z;M 68.0 30.0 C 50.8 11.1 28.1 -7.8 1.8 -26.0 C 12.3 -15.7 17.6 -8.5 21.8 -1.6 C 23.5 -3.2 29.8 1.5 38.2 11.2 C 38.4 8.2 46.2 14.4 55.6 25.7 C 56.7 23.3 63.6 28.8 74.7 39.9Z"/>
+    </path>
+    <path fill="none" stroke="#c4a5ff" stroke-width="1.1" stroke-linecap="round" opacity=".75" d="M 68.6 30.8 C 51.9 15.5 31.4 -1.4 12.3 -15.7 M 70.2 33.3 C 56.4 22.2 44.2 13.5 38.2 11.2 M 71.9 35.8 C 63.1 29.4 59.2 27.7 55.6 25.7">
+      <animate attributeName="d" dur="0.46s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.38;1" keySplines="0.25 0.1 0.25 1;0.4 0 0.6 1" values="M 68.6 30.8 C 51.9 15.5 31.4 -1.4 12.3 -15.7 M 70.2 33.3 C 56.4 22.2 44.2 13.5 38.2 11.2 M 71.9 35.8 C 63.1 29.4 59.2 27.7 55.6 25.7;M 67.6 30.9 C 58.0 27.8 42.1 28.8 23.7 33.9 M 66.5 33.7 C 55.0 35.2 42.4 39.6 31.6 47.0 M 65.4 36.5 C 56.5 39.3 50.2 43.4 45.2 46.2;M 68.6 30.8 C 51.9 15.5 31.4 -1.4 12.3 -15.7 M 70.2 33.3 C 56.4 22.2 44.2 13.5 38.2 11.2 M 71.9 35.8 C 63.1 29.4 59.2 27.7 55.6 25.7"/>
+    </path>
+  </g>
+    <path d="M62 24 L64 9 L69 20 L71 20 L76 9 L78 24 C82 31 80 45 70 53 C60 45 58 31 62 24 Z" fill="#2b1650" stroke="#c4a5ff" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle cx="65.5" cy="29" r="5" fill="url(#eg)"/><circle cx="74.5" cy="29" r="5" fill="url(#eg)"/>
+    <circle cx="65.5" cy="29" r="1.9" fill="#fff4d6"/><circle cx="74.5" cy="29" r="1.9" fill="#fff4d6"/>
+    <path d="M66 39 L67.8 43 L70 39.5 L72.2 43 L74 39" stroke="#fff4e6" stroke-width="1.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</svg>

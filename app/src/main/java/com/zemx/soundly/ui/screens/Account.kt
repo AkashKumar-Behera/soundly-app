@@ -1,12 +1,16 @@
 package com.zemx.soundly.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,76 +18,89 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.zemx.soundly.AppVm
+import com.zemx.soundly.BuildConfig
 import com.zemx.soundly.data.Demo
+import com.zemx.soundly.data.Health
 import com.zemx.soundly.data.HistoryItem
 import com.zemx.soundly.data.RequestJob
 import com.zemx.soundly.data.Song
 import com.zemx.soundly.data.UserInfo
+import com.zemx.soundly.data.health
+import com.zemx.soundly.nav.Routes
 import com.zemx.soundly.ui.components.*
-import com.zemx.soundly.ui.theme.SC
-import com.zemx.soundly.ui.theme.SS
-import com.zemx.soundly.ui.theme.ST
-import com.zemx.soundly.ui.theme.SoundlyTheme
+import com.zemx.soundly.ui.theme.*
 
 @Composable
-private fun Frame(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+internal fun Frame(content: LazyListScope.() -> Unit) {
     LazyColumn(Modifier.fillMaxSize().background(SC.Graphite), contentPadding = PaddingValues(bottom = 32.dp), content = content)
-}
-
-/** `-mx-3` inside a 24dp padded column: the 48dp buttons start 12dp from the screen edge. */
-private fun Modifier.bleed(): Modifier = this.layout { m, c ->
-    val w = c.maxWidth + 24.dp.roundToPx()
-    val p = m.measure(c.copy(minWidth = w, maxWidth = w))
-    layout(c.maxWidth, p.height) { p.place(-12.dp.roundToPx(), 0) }
 }
 
 // ---------- Profile ----------
 @Composable
-fun ProfileScreen(vm: AppVm, onBack: () -> Unit, onSettings: () -> Unit, onMenu: (Song) -> Unit) {
-    ProfileContent(vm.user, vm.playlists.size, vm.likes.size, vm.history, onBack, onSettings, onPlay = { vm.player.play(listOf(it), 0, "Listening history") }, onMenu = onMenu, live = vm.live)
+fun ProfileScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
+    ProfileContent(
+        vm.user, vm.playlists.size, vm.likes.size, vm.history, onBack, onSettings = { go(Routes.Settings) },
+        onPlay = { vm.player.play(listOf(it), 0, "Listening history") }, onMenu = { vm.optionsSong = it }, live = vm.live,
+        onRequests = { go(Routes.Requests) }, onHistory = { go(Routes.History) }, onWrapped = { go(Routes.Wrapped) }, onAdmin = if (vm.user.isAdmin) ({ go(Routes.Admin) }) else null,
+    )
 }
 
 @Composable
-fun ProfileContent(user: UserInfo, playlists: Int, likes: Int, history: List<HistoryItem>, onBack: () -> Unit, onSettings: () -> Unit, onPlay: (Song) -> Unit, onMenu: (Song) -> Unit, live: Boolean) {
+fun ProfileContent(
+    user: UserInfo, playlists: Int, likes: Int, history: List<HistoryItem>, onBack: () -> Unit, onSettings: () -> Unit, onPlay: (Song) -> Unit, onMenu: (Song) -> Unit, live: Boolean,
+    onRequests: () -> Unit = {}, onHistory: () -> Unit = {}, onWrapped: () -> Unit = {}, onAdmin: (() -> Unit)? = null,
+) {
     Frame {
         item { TopRow(Modifier.statusBarsPadding().padding(top = 16.dp), start = { BackBtn(onBack) }, end = { IconBtn("settings", "Settings", onSettings) }) }
         item {
-            Column(Modifier.padding(horizontal = 24.dp).padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+            Column(Modifier.padding(horizontal = 24.dp).padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(user.name, user.avatarUrl, Modifier.size(80.dp), hue = 150)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Txt(user.name, ST.HeadlineLg)
-                        Txt(if (live) "@${user.email.substringBefore('@')} · ${user.role.replaceFirstChar { it.uppercase() }}" else "@akash · Soundly Hi-Fi", ST.LabelMd, SC.OnSurfaceVariant)
+                        Txt(if (live) (if (user.guest) "Guest" else "@${user.email.substringBefore('@')}") + " · ${user.role.replaceFirstChar { it.uppercase() }}${if (user.isPro) " · Pro" else ""}" else "@akash · Soundly Hi-Fi", ST.LabelMd, SC.OnSurfaceVariant)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(playlists.toString(), "Playlists", Modifier.weight(1f))
-                    Stat(if (live) likes.toString() else "48", if (live) "Liked" else "Followers", Modifier.weight(1f))
-                    Stat(if (live) history.size.toString() else "38h", if (live) "Recent plays" else "This month", Modifier.weight(1f), highlight = true)
+                    Stat(likes.toString(), "Liked", Modifier.weight(1f))
+                    Stat(if (live && user.dailyLimit > 0) "${user.requestsToday}/${user.dailyLimit}" else history.size.toString(), if (live && user.dailyLimit > 0) "Requests today" else "Recent plays", Modifier.weight(1f), highlight = true)
                 }
-                SectionTitle("Listening history")
+                Column {
+                    SettingRow("download_for_offline", "Song requests", "Track what you asked for", onRequests)
+                    Divider()
+                    SettingRow("auto_awesome", "Wrapped", "Your listening, story style", onWrapped)
+                    Divider()
+                    SettingRow("history", "Listening history", "Everything you played", onHistory)
+                    if (onAdmin != null) { Divider(); SettingRow("admin_panel_settings", "Admin panel", "Queue, users, songs and settings", onAdmin) }
+                }
+                SectionTitle("Recently played")
             }
         }
         if (history.isEmpty()) item { Txt("Nothing played yet.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) }
-        itemsIndexed(history) { i, h ->
+        itemsIndexed(history.take(15)) { i, h ->
             Column(Modifier.padding(horizontal = 24.dp)) {
                 if (i > 0) Divider()
-                SongRow(h.song, { onPlay(h.song) }, subtitle = "${h.song.artist} · ${h.whenText}") { MoreBtn("Song options") { onMenu(h.song) } }
+                SongRow(h.song, { onPlay(h.song) }, subtitle = "${h.song.artist}${if (h.whenText.isNotBlank()) " · " + h.whenText else ""}") { MoreBtn("Song options") { onMenu(h.song) } }
             }
         }
     }
@@ -99,59 +116,65 @@ private fun Stat(value: String, label: String, modifier: Modifier, highlight: Bo
 
 // ---------- Settings ----------
 @Composable
-fun SettingsScreen(vm: AppVm, onBack: () -> Unit, onSignIn: () -> Unit, onGallery: () -> Unit) {
+fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
+    val saved by vm.offline.songs.collectAsState()
+    val bytes by vm.offline.usedBytes.collectAsState()
     SettingsContent(
-        dynamic = vm.dynamicColor, onDynamic = vm::updateDynamic, onBack = onBack,
-        account = if (vm.live) "${vm.user.email.ifBlank { vm.user.name }} · ${vm.user.role}" else "Not signed in · demo data",
-        storage = if (vm.wifiOnly) "Wi-Fi only" else "Any network", signedIn = vm.live,
-        onTheme = { vm.toast = "Soundly is dark only" }, onAccount = { if (!vm.live) onSignIn() },
-        onSignOut = { if (vm.live) vm.signOut() else onSignIn() }, onStorage = { vm.updateWifiOnly(!vm.wifiOnly) },
-        onAudio = { vm.toast = "Streams play in the original quality of your library" },
-        onNotifications = { vm.toast = "Notifications are managed in Android settings" },
-        onAbout = onGallery, version = "Soundly 1.0 · Android ${android.os.Build.VERSION.RELEASE}",
+        mode = vm.themeMode, onMode = vm::updateTheme, onBack = onBack,
+        account = if (vm.live) "${vm.user.email.ifBlank { vm.user.name }} · ${vm.user.role}" else "Not signed in",
+        storage = if (saved.isEmpty()) "Nothing saved · ${if (vm.wifiOnly) "Wi-Fi only" else "any network"}" else "${formatBytes(bytes)} used · ${saved.size} songs",
+        signedIn = vm.live, autoplay = vm.autoplay, onAutoplay = vm::updateAutoplay, wifiOnly = vm.wifiOnly, onWifiOnly = vm::updateWifiOnly,
+        offline = vm.offlineMode, onOffline = vm::updateOffline,
+        onAccount = { if (!vm.live) go(Routes.SignIn) else go(Routes.Profile) },
+        onSignOut = { if (vm.live) vm.signOut() else go(Routes.SignIn) },
+        onStorage = { go(Routes.Storage) }, onNotifications = { go(Routes.Notifications) }, onAbout = { go(Routes.About) },
+        onRequests = { go(Routes.Requests) }, onWrapped = { go(Routes.Wrapped) }, onHistory = { go(Routes.History) },
+        onAdmin = if (vm.user.isAdmin) ({ go(Routes.Admin) }) else null,
+        version = "Soundly ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE}",
     )
 }
 
 @Composable
 fun SettingsContent(
-    dynamic: Boolean, onDynamic: (Boolean) -> Unit, onBack: () -> Unit, account: String, storage: String, signedIn: Boolean,
-    onTheme: () -> Unit, onAccount: () -> Unit, onSignOut: () -> Unit, onStorage: () -> Unit, onAudio: () -> Unit, onNotifications: () -> Unit,
-    onAbout: () -> Unit, version: String,
+    mode: ThemeMode, onMode: (ThemeMode) -> Unit, onBack: () -> Unit, account: String, storage: String, signedIn: Boolean,
+    autoplay: Boolean = true, onAutoplay: (Boolean) -> Unit = {}, wifiOnly: Boolean = false, onWifiOnly: (Boolean) -> Unit = {}, offline: Boolean = false, onOffline: (Boolean) -> Unit = {},
+    onAccount: () -> Unit, onSignOut: () -> Unit, onStorage: () -> Unit, onNotifications: () -> Unit, onAbout: () -> Unit,
+    onRequests: () -> Unit = {}, onWrapped: () -> Unit = {}, onHistory: () -> Unit = {}, onAdmin: (() -> Unit)? = null, version: String,
 ) {
     Frame {
-        item {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().bleed()) { BackBtn(onBack) }
-                Txt("Settings", ST.DisplayLgMobile)
-            }
-        }
+        item { PageHeader("Settings", onBack) }
         item {
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Txt("Theme", ST.LabelMd, SC.OnSurfaceVariant)
-                    Row(Modifier.fillMaxWidth().clip(SS.Full), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ThemeSeg("dark_mode", "Dark", true, Modifier.weight(1f), RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50), onTheme)
-                        ThemeSeg("light_mode", "Light", false, Modifier.weight(1f), RectangleShape, onTheme)
-                        ThemeSeg("contrast", "System", false, Modifier.weight(1f), RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50), onTheme)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Txt("Theme", ST.TitleLg)
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 24.dp)) {
+                        items(ThemeMode.entries.size) { i -> val m = ThemeMode.entries[i]; ThemeCard(m, m == mode) { onMode(m) } }
                     }
-                }
-                Row(Modifier.fillMaxWidth().clip(SS.Expressive).background(SC.Surface).padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Txt("Dynamic colour", ST.TitleMd)
-                        Txt("Tint player and controls from album art", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
-                    }
-                    SoundlySwitch(dynamic, onDynamic, "Dynamic colour")
+                    Txt(mode.blurb, ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
                 }
                 Column {
-                    PrefRow("graphic_eq", "Audio quality", "Original files from the library", onAudio)
+                    SettingRow("autoplay", "Autoplay", "Keep playing similar songs when the queue ends", trailing = { SoundlySwitch(autoplay, onAutoplay, "Autoplay") })
                     Divider()
-                    PrefRow("download_for_offline", "Downloads and storage", "1.4 GB used · $storage", onStorage)
+                    SettingRow("wifi", "Download on Wi-Fi only", "Offline saves wait for Wi-Fi", trailing = { SoundlySwitch(wifiOnly, onWifiOnly, "Wi-Fi only downloads") })
                     Divider()
-                    PrefRow("notifications", "Notifications", "New releases & Jam invites", onNotifications)
+                    SettingRow("cloud_off", "Offline mode", "Only show songs saved on this device", trailing = { SoundlySwitch(offline, onOffline, "Offline mode") })
                     Divider()
-                    PrefRow("person", "Account", account, onAccount)
+                    SettingRow("download_for_offline", "Downloads and storage", storage, onStorage)
                     Divider()
-                    PrefRow("info", "About", version, onAbout)
+                    SettingRow("notifications", "Notifications", "Requests, Jam invites, new songs", onNotifications)
+                }
+                Column {
+                    SettingRow("download", "Song requests", "Status of what you asked for", onRequests)
+                    Divider()
+                    SettingRow("auto_awesome", "Wrapped", "Your year, 30 days or all time", onWrapped)
+                    Divider()
+                    SettingRow("history", "Listening history", "Everything you played", onHistory)
+                    if (onAdmin != null) { Divider(); SettingRow("admin_panel_settings", "Admin panel", "Manage Soundly", onAdmin) }
+                }
+                Column {
+                    SettingRow("person", "Account", account, onAccount)
+                    Divider()
+                    SettingRow("info", "About", version, onAbout)
                     Divider()
                     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).tap(onSignOut, 0.98f).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         MIcon(if (signedIn) "logout" else "login", 24.dp, if (signedIn) SC.Error else SC.Primary)
@@ -163,82 +186,98 @@ fun SettingsContent(
     }
 }
 
+private fun palFor(m: ThemeMode): Pal = when (m) {
+    ThemeMode.Dark -> DarkPal; ThemeMode.Amoled -> AmoledPal; ThemeMode.Halloween -> HalloweenPal; ThemeMode.Batman -> BatmanPal; ThemeMode.Christmas -> ChristmasPal
+    ThemeMode.Dynamic -> dynamicPal(androidx.compose.ui.graphics.Color(0xFFE05A8A))
+}
+
+/** A miniature of the theme: its own background, panel, accent and a hint of its decor. */
 @Composable
-private fun ThemeSeg(icon: String, label: String, selected: Boolean, modifier: Modifier, shape: Shape, onClick: () -> Unit) {
-    Row(
-        modifier.heightIn(min = 48.dp).clip(shape).background(if (selected) SC.Primary else SC.SurfaceHigh).tap(onClick, 0.98f),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+private fun ThemeCard(m: ThemeMode, selected: Boolean, onClick: () -> Unit) {
+    val p = palFor(m)
+    val border by animateColorAsState(if (selected) SC.Primary else SC.OutlineVariant, label = "themeBorder")
+    Column(
+        Modifier.width(132.dp).clip(SS.Lg).background(SC.Surface).border(if (selected) 2.dp else 1.dp, border, SS.Lg).tap(onClick, 0.95f, desc = "${m.label} theme").padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val c = if (selected) SC.OnPrimary else SC.OnSurfaceVariant
-        MIcon(icon, 18.dp, c, filled = selected)
-        Txt(label, ST.LabelLg, c)
-    }
-}
-
-@Composable
-private fun PrefRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).tap(onClick, 0.99f).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            MIcon(icon, 24.dp, SC.OnSurfaceVariant)
-            Column {
-                Txt(title, ST.TitleMd)
-                Txt(subtitle, ST.LabelMd, SC.OnSurfaceVariant)
+        Box(Modifier.fillMaxWidth().height(84.dp).clip(SS.Md).background(p.graphite)) {
+            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.fillMaxWidth(0.6f).height(8.dp).clip(CircleShape).background(p.onSurface.copy(alpha = 0.85f)))
+                Box(Modifier.fillMaxWidth(0.4f).height(6.dp).clip(CircleShape).background(p.onVariant.copy(alpha = 0.7f)))
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.size(26.dp).clip(SS.Md).background(p.high))
+                    Box(Modifier.size(26.dp).clip(SS.Md).background(p.surface))
+                }
             }
+            Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(20.dp).clip(CircleShape).background(p.primary), contentAlignment = Alignment.Center) { MIcon("play_arrow", 12.dp, p.onPrimary, filled = true) }
+            val glyph = when (m) { ThemeMode.Halloween -> "🎃"; ThemeMode.Batman -> "🦇"; ThemeMode.Christmas -> "❄"; ThemeMode.Dynamic -> "✦"; else -> null }
+            if (glyph != null) Txt(glyph, ST.TitleMd, p.primary, Modifier.align(Alignment.TopEnd).padding(6.dp))
         }
-        MIcon("chevron_right", 20.dp, SC.OnSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Txt(m.label, ST.LabelLg, if (selected) SC.Primary else SC.OnSurface)
+            if (selected) MIcon("check_circle", 16.dp, SC.Primary, filled = true)
+        }
     }
 }
 
-// ---------- Downloads ----------
+// ---------- Downloads and storage ----------
 @Composable
-fun DownloadsScreen(vm: AppVm, onBack: () -> Unit, onBrowse: () -> Unit) {
-    DownloadsContent(!vm.live, vm.offlineMode, vm::updateOffline, onBack, onBrowse, onPlay = { vm.player.play(Demo.songs, 0, "Downloads") })
+fun DownloadsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
+    val saved by vm.offline.songs.collectAsState()
+    val bytes by vm.offline.usedBytes.collectAsState()
+    val busy by vm.offline.busy.collectAsState()
+    val ctx = LocalContext.current
+    val free = remember(bytes) { ctx.filesDir.usableSpace }
+    var confirm by remember { mutableStateOf(false) }
+    DownloadsContent(
+        saved, bytes, free, busy, vm.offlineMode, vm::updateOffline, vm.wifiOnly, vm::updateWifiOnly, onBack,
+        onBrowse = { go(Routes.Library) }, onPlay = { i -> vm.player.play(saved, i, "Saved offline") },
+        onRemove = { vm.offline.remove(it.id) }, onMenu = { vm.optionsSong = it }, onClear = { confirm = true }, sizeOf = vm.offline::sizeOf,
+    )
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false }, containerColor = SC.SurfaceHigh, shape = SS.Xl,
+        title = { Txt("Delete all downloads?", ST.HeadlineMd, maxLines = 2) }, text = { Txt("Frees ${formatBytes(bytes)} on this phone. You can save songs again any time.", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3) },
+        confirmButton = { Txt("Delete all", ST.LabelLg, SC.Error, Modifier.tap({ confirm = false; vm.offline.clear(); vm.say("Downloads deleted") }, 0.95f).padding(12.dp)) },
+        dismissButton = { Txt("Cancel", ST.LabelLg, SC.OnSurface, Modifier.tap({ confirm = false }, 0.95f).padding(12.dp)) },
+    )
 }
 
 @Composable
-fun DownloadsContent(hasDemo: Boolean, offline: Boolean, onOffline: (Boolean) -> Unit, onBack: () -> Unit, onBrowse: () -> Unit, onPlay: () -> Unit) {
+fun DownloadsContent(
+    saved: List<Song>, bytes: Long, free: Long, busy: Map<String, Float>, offline: Boolean, onOffline: (Boolean) -> Unit, wifiOnly: Boolean, onWifiOnly: (Boolean) -> Unit, onBack: () -> Unit,
+    onBrowse: () -> Unit, onPlay: (Int) -> Unit, onRemove: (Song) -> Unit, onMenu: (Song) -> Unit, onClear: () -> Unit, sizeOf: (String) -> Long,
+) {
     Frame {
+        item { PageHeader("Downloads", onBack) }
         item {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().bleed(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    BackBtn(onBack); IconBtn("more_vert", "More options", {})
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                    Column {
-                        Txt("Downloads", ST.DisplayLgMobile)
-                        Txt(if (hasDemo) "42 songs · 1.4 GB offline" else "0 songs · 0 MB offline", ST.LabelMd, SC.OnSurfaceVariant, Modifier.padding(top = 4.dp))
+            Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.fillMaxWidth().clip(SS.Expressive).background(SC.Surface).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                        Column { Txt(formatBytes(bytes), ST.DisplayLgMobile); Txt("${saved.size} songs on this phone", ST.LabelMd, SC.OnSurfaceVariant) }
+                        Txt("${formatBytes(free)} free", ST.LabelMd, SC.OnSurfaceVariant)
                     }
-                    SplitPlay(onPlay)
+                    val total = (bytes + free).coerceAtLeast(1)
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(SC.SurfaceHigh)) { Box(Modifier.fillMaxWidth((bytes.toFloat() / total).coerceIn(0.01f, 1f)).height(8.dp).clip(CircleShape).background(SC.Primary)) }
+                }
+                Column {
+                    SettingRow("cloud_off", "Offline mode", "Only show songs saved on this device", trailing = { SoundlySwitch(offline, onOffline, "Offline mode") })
+                    Divider()
+                    SettingRow("wifi", "Download on Wi-Fi only", "Waits for Wi-Fi before saving", trailing = { SoundlySwitch(wifiOnly, onWifiOnly, "Wi-Fi only") })
+                }
+                if (saved.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("Saved songs")
+                    Pill("Delete all", onClear, kind = 1, height = 40.dp, hPad = 16.dp, icon = "delete", textStyle = ST.LabelMd)
                 }
             }
         }
-        item {
-            Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column(Modifier.fillMaxWidth().clip(SS.Expressive).background(SC.Surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Txt("Offline mode", ST.TitleMd)
-                            Txt("Play only downloaded music", ST.LabelMd, SC.OnSurfaceVariant)
-                        }
-                        SoundlySwitch(offline, onOffline, "Offline mode")
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Txt("Cache storage", ST.LabelMd, SC.OnSurfaceVariant)
-                            Txt(if (hasDemo) "1.4 GB / 8.0 GB" else "0 MB / 8.0 GB", ST.MonoSm)
-                        }
-                        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(SC.SurfaceHighest)) {
-                            Box(Modifier.fillMaxWidth(if (hasDemo) 0.18f else 0.001f).fillMaxHeight().clip(CircleShape).background(SC.Primary))
-                        }
-                    }
+        busy.forEach { (id, p) -> item(key = "busy$id") { Txt("Saving… ${(p * 100).toInt()}%", ST.LabelMd, SC.Primary, Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) } }
+        if (saved.isEmpty()) item { Box(Modifier.padding(24.dp)) { EmptyBlock("download_for_offline", "Nothing saved yet", "Open a song's menu and choose Save for offline, or save a whole playlist from its menu.", "Browse library", onBrowse, primary = false) } }
+        itemsIndexed(saved, key = { _, s -> s.id }) { i, s ->
+            Column(Modifier.padding(horizontal = 24.dp).animateItem()) {
+                if (i > 0) Divider()
+                SongRow(s, { onPlay(i) }, subtitle = "${s.artist} · ${formatBytes(sizeOf(s.id))}") {
+                    Row { IconBtn("delete", "Delete download", { onRemove(s) }, box = 40.dp, tint = SC.OnSurfaceVariant, iconSize = 20.dp); MoreBtn("Song options") { onMenu(s) } }
                 }
-                if (hasDemo) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionTitle("Saved for offline")
-                    Demo.downloads.forEachIndexed { i, (title, sub, hue) ->
-                        if (i > 0) Divider()
-                        MediaRow(title, sub, cover = { HueBox(hue, Modifier.size(48.dp), SS.Md) }) { MIcon("download_done", 20.dp, SC.Primary) }
-                    }
-                } else EmptyBlock("download_for_offline", "No downloads yet", "Save albums and playlists to listen on flights or offline.", "Browse playlists", onBrowse)
             }
         }
     }
@@ -246,89 +285,165 @@ fun DownloadsContent(hasDemo: Boolean, offline: Boolean, onOffline: (Boolean) ->
 
 // ---------- Song requests ----------
 @Composable
-fun RequestsScreen(vm: AppVm, onBack: () -> Unit, onNew: () -> Unit) {
-    LaunchedEffect(Unit) {
-        while (true) { vm.refreshRequests(); kotlinx.coroutines.delay(5000) }
-    }
-    RequestsContent(vm.requests, onBack, onNew, onPlay = { r ->
-        val song = r.songId?.let { vm.songById(it) }
-        if (song != null) vm.player.play(listOf(song), 0, "Requests") else vm.toast = "Find it in Search"
-    })
+fun RequestsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
+    androidx.compose.runtime.DisposableEffect(Unit) { vm.requestsScreenOpen = true; vm.refreshRequests(); onDispose { vm.requestsScreenOpen = false } }
+    val admin = vm.user.isAdmin
+    RequestsContent(vm.requests, vm.user, onBack, onNew = { go(Routes.Search) }, onPlay = { r ->
+        val id = r.songId
+        if (id != null) vm.playSongId(id) else vm.say("Find it in Search")
+    }, onApprove = if (admin) ({ vm.adminDecide(it, true) }) else null, onReject = if (admin) ({ vm.adminDecide(it, false) }) else null)
 }
 
 @Composable
-fun RequestsContent(requests: List<RequestJob>, onBack: () -> Unit, onNew: () -> Unit, onPlay: (RequestJob) -> Unit) {
+fun RequestsContent(
+    requests: List<RequestJob>, user: UserInfo?, onBack: () -> Unit, onNew: () -> Unit, onPlay: (RequestJob) -> Unit,
+    onApprove: ((RequestJob) -> Unit)? = null, onReject: ((RequestJob) -> Unit)? = null,
+) {
+    val activeCount = requests.count { it.status in setOf("queued", "downloading", "uploading", "pending_approval") }
     Frame {
         item {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().bleed(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    BackBtn(onBack); IconBtn("add", "New song request", onNew, tint = SC.Primary)
+            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BackBtn(onBack); IconBtn("add", "New song request", onNew, tint = SC.Primary) }
+                Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Txt("Song requests", ST.DisplayLgMobile)
+                    Txt(
+                        buildString {
+                            append(if (activeCount > 0) "$activeCount in progress" else "YouTube imports added to your Soundly library")
+                            if (user != null && user.dailyLimit > 0) append(" · ${user.requestsToday}/${user.dailyLimit} used today")
+                        }, ST.BodyMd, SC.OnSurfaceVariant, maxLines = 2,
+                    )
                 }
-                Txt("Song requests", ST.DisplayLgMobile)
-                Txt("YouTube imports added to your Soundly library", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 2)
             }
         }
-        if (requests.isEmpty()) item { Box(Modifier.padding(horizontal = 24.dp)) { EmptyBlock("download_for_offline", "No requests yet", "Search YouTube and request a song to add it to your library.", "Search songs", onNew) } }
-        itemsIndexed(requests) { i, r ->
-            Box(Modifier.padding(horizontal = 24.dp).padding(top = if (i == 0) 8.dp else 16.dp)) { RequestCard(r, onPlay) }
+        if (requests.isEmpty()) item { Box(Modifier.padding(24.dp)) { EmptyBlock("download_for_offline", "No requests yet", "Search YouTube and request a song to add it to your library.", "Search songs", onNew) } }
+        itemsIndexed(requests, key = { _, r -> r.id }) { i, r ->
+            Box(Modifier.padding(horizontal = 24.dp).padding(top = if (i == 0) 16.dp else 12.dp).animateItem()) { RequestCard(r, onPlay, onApprove, onReject) }
         }
     }
 }
 
 @Composable
-private fun RequestCard(r: RequestJob, onPlay: (RequestJob) -> Unit) {
+private fun RequestCard(r: RequestJob, onPlay: (RequestJob) -> Unit, onApprove: ((RequestJob) -> Unit)?, onReject: ((RequestJob) -> Unit)?) {
     val active = r.status == "downloading" || r.status == "uploading"
     Column(Modifier.fillMaxWidth().clip(SS.Expressive).background(SC.Surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 HueBox((r.title.hashCode() and 0xffff) % 360, Modifier.size(56.dp), SS.Md)
-                Column {
+                Column(Modifier.weight(1f)) {
                     Txt(r.title, ST.TitleMd)
-                    Txt("${r.channel} · YouTube", ST.LabelMd, SC.OnSurfaceVariant)
+                    Txt("${r.channel} · YouTube${if (r.userName.isNotBlank()) " · ${r.userName}" else ""}", ST.LabelMd, SC.OnSurfaceVariant)
                 }
             }
             when {
-                r.status == "done" -> Box(Modifier.size(48.dp).clip(SS.Morph).background(SC.Primary).tap({ onPlay(r) }, 0.9f, desc = "Play ${r.title}"), contentAlignment = Alignment.Center) { MIcon("play_arrow", 24.dp, SC.OnPrimary, filled = true) }
+                r.status == "done" && r.songId != null -> Box(Modifier.size(48.dp).clip(SS.Morph).background(SC.Primary).tap({ onPlay(r) }, 0.9f, desc = "Play ${r.title}"), contentAlignment = Alignment.Center) { MIcon("play_arrow", 24.dp, SC.OnPrimary, filled = true) }
                 active -> Txt("${r.progress ?: 0}%", ST.MonoSm, SC.Primary)
-                else -> IconBtn("close", "Cancel request", {}, tint = SC.OnSurfaceVariant, iconSize = 20.dp)
             }
         }
         if (active) SquiggleProgress((r.progress ?: 0) / 100f, SC.Primary)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             when (r.status) {
                 "done" -> StatusChip("Ready in library", "check_circle", SC.Primary.copy(alpha = 0.2f), SC.Primary)
-                "downloading", "uploading" -> StatusChip("Importing audio", "downloading", SC.SurfaceHigh, SC.OnSurface, SC.Primary)
+                "downloading" -> StatusChip(if (r.stage.isNotBlank()) r.stage.replaceFirstChar { it.uppercase() } else "Downloading audio", "downloading", SC.SurfaceHigh, SC.OnSurface, SC.Primary)
+                "uploading" -> StatusChip("Adding to library", "cloud_upload", SC.SurfaceHigh, SC.OnSurface, SC.Primary)
                 "queued" -> StatusChip("Queued", "schedule", SC.SurfaceHigh, SC.OnSurfaceVariant)
                 "pending_approval" -> StatusChip("Waiting for approval", "hourglass_top", SC.SurfaceHigh, SC.OnSurfaceVariant)
                 else -> StatusChip(if (r.status == "rejected") "Rejected" else "Failed", "error", SC.ErrorContainer, SC.OnErrorContainer)
             }
             Txt(
                 when {
-                    active -> r.etaSec?.let { "Est. ${it}s left" } ?: "Working…"
+                    active -> listOfNotNull(r.etaSec?.let { "${it}s left" }, r.speedBps?.takeIf { it > 0 }?.let { formatBytes(it.toLong()) + "/s" }).joinToString(" · ").ifBlank { "Working…" }
                     r.status == "queued" -> "Position #${(r.ahead ?: 0) + 1}"
-                    else -> r.createdAt.takeIf { it.length < 12 } ?: ""
+                    else -> ""
                 },
                 ST.LabelMd, SC.OnSurfaceVariant,
             )
         }
+        if (r.status == "rejected" && r.rejectReason.isNotBlank()) Txt(r.rejectReason, ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3)
+        if (r.status == "pending_approval" && onApprove != null && onReject != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("Approve", { onApprove(r) }, kind = 0, height = 40.dp, hPad = 20.dp, textStyle = ST.LabelMd)
+            Pill("Reject", { onReject(r) }, kind = 1, height = 40.dp, hPad = 20.dp, textStyle = ST.LabelMd)
+        }
     }
 }
 
-// ---------- Empty & loading gallery ----------
+// ---------- Notifications ----------
 @Composable
-fun StatesScreen(onBack: () -> Unit) {
+fun NotificationsScreen(vm: AppVm, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val s = vm.session
+    var tick by remember { mutableStateOf(0) }
+    fun flag(k: String) = tick.let { s.flag(k) }
+    fun toggle(k: String): (Boolean) -> Unit = { s.setFlag(k, it); tick++ }
+    val systemOn = androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled()
     Frame {
+        item { PageHeader("Notifications", onBack) }
         item {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().bleed()) { BackBtn(onBack) }
-                Txt("Empty & loading", ST.DisplayLgMobile, maxLines = 2)
+            Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (!systemOn) Row(Modifier.fillMaxWidth().clip(SS.Lg).background(SC.ErrorContainer).tap({ openSystemNotifications(ctx) }, 0.98f).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MIcon("notifications_off", 24.dp, SC.OnErrorContainer)
+                    Column(Modifier.weight(1f)) { Txt("Notifications are off for Soundly", ST.TitleMd, SC.OnErrorContainer, maxLines = 2); Txt("Tap to turn them on in Android settings", ST.LabelMd, SC.OnErrorContainer) }
+                }
+                Txt("Song requests", ST.TitleLg)
+                Column {
+                    SettingRow("check_circle", "Request approved", "When an admin approves your request", trailing = { SoundlySwitch(flag("req_approved"), toggle("req_approved"), "Request approved") })
+                    Divider()
+                    SettingRow("library_music", "Song ready", "When a requested song is in your library", trailing = { SoundlySwitch(flag("req_ready"), toggle("req_ready"), "Song ready") })
+                    Divider()
+                    SettingRow("error", "Request failed or rejected", "So you can try again", trailing = { SoundlySwitch(flag("req_failed"), toggle("req_failed"), "Request failed") })
+                }
+                Txt("Listening", ST.TitleLg)
+                Column {
+                    SettingRow("group", "Jam activity", "When someone joins your Jam", trailing = { SoundlySwitch(flag("jam_join"), toggle("jam_join"), "Jam activity") })
+                    Divider()
+                    SettingRow("download_done", "Downloads finished", "When offline saves complete", trailing = { SoundlySwitch(flag("downloads_done"), toggle("downloads_done"), "Downloads finished") })
+                }
+                Pill("Open Android notification settings", { openSystemNotifications(ctx) }, Modifier.fillMaxWidth(), kind = 1, icon = "settings")
             }
         }
+    }
+}
+
+private fun openSystemNotifications(ctx: android.content.Context) {
+    ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+// ---------- About ----------
+@Composable
+fun AboutScreen(vm: AppVm, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var nonce by remember { mutableStateOf(0) }
+    val health by produceState<Result<Health>?>(null, nonce) { value = null; value = runCatching { vm.api.health() } }
+    fun open(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    Frame {
+        item { PageHeader("About", onBack) }
         item {
-            Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
-                LoadingCard("Syncing your library", "Fetching playlists and offline tracks")
-                EmptyBlock("download_for_offline", "No downloads yet", "Save albums and playlists to listen on flights or offline.", "Browse playlists", {})
-                EmptyBlock("queue_music", "This playlist is empty", "Search for tracks or import from YouTube to get started.", "Add songs", {}, primary = false)
+            Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(88.dp).clip(SS.Expressive).background(SC.Primary), contentAlignment = Alignment.Center) { MIcon("graphic_eq", 44.dp, SC.OnPrimary) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { Txt("Soundly", ST.DisplayLgMobile); Txt("Your music, your server", ST.BodyMd, SC.OnSurfaceVariant) }
+                Column(Modifier.fillMaxWidth()) {
+                    SettingRow("info", "Version", "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
+                    Divider()
+                    SettingRow("phone_android", "Device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}")
+                    Divider()
+                    SettingRow("dns", "Server", vm.api.base.removePrefix("https://"))
+                    Divider()
+                    val h = health
+                    SettingRow(
+                        if (h == null) "sync" else if (h.getOrNull()?.ok == true) "check_circle" else "error", "Server status",
+                        when {
+                            h == null -> "Checking…"
+                            h.isFailure -> "Cannot reach the server"
+                            else -> h.getOrNull()!!.let { "${if (it.ok) "Online" else "Problem"} · ${it.ms} ms${if (it.build.isNotBlank()) " · build ${it.build.take(8)}" else ""}" }
+                        }, { nonce++ },
+                        trailing = { MIcon("refresh", 20.dp, SC.OnSurfaceVariant) },
+                    )
+                    Divider()
+                    SettingRow("language", "Open Soundly on the web", vm.api.base.removePrefix("https://"), { open(vm.api.base) })
+                    Divider()
+                    SettingRow("settings_applications", "App settings in Android", "Permissions, battery, storage", {
+                        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    })
+                }
             }
         }
     }
@@ -340,16 +455,12 @@ internal fun ProfilePreview() = SoundlyTheme { ProfileContent(Demo.user, 14, 0, 
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-internal fun SettingsPreview() = SoundlyTheme { SettingsContent(true, {}, {}, "akash@soundly.fm · Hi-Fi Plan", "Wi-Fi only", true, {}, {}, {}, {}, {}, {}, {}, "Soundly 1.0 · Android 16") }
+internal fun SettingsPreview() = SoundlyTheme { SettingsContent(ThemeMode.Dark, {}, {}, "akash@soundly.fm", "1.4 GB used", true, onAccount = {}, onSignOut = {}, onStorage = {}, onNotifications = {}, onAbout = {}, version = "Soundly 1.0") }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-internal fun DownloadsPreview() = SoundlyTheme { DownloadsContent(true, false, {}, {}, {}, {}) }
+internal fun DownloadsPreview() = SoundlyTheme { DownloadsContent(listOf(Demo.velvet, Demo.afterglow), 48_000_000, 30_000_000_000, emptyMap(), false, {}, true, {}, {}, {}, {}, {}, {}, {}, { 24_000_000 }) }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-internal fun RequestsPreview() = SoundlyTheme { RequestsContent(Demo.requests, {}, {}, {}) }
-
-@Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
-@Composable
-internal fun StatesPreview() = SoundlyTheme { StatesScreen {} }
+internal fun RequestsPreview() = SoundlyTheme { RequestsContent(Demo.requests, null, {}, {}, {}) }

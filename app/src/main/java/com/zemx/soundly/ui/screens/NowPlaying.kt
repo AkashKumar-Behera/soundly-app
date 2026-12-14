@@ -17,6 +17,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,13 +63,27 @@ private fun tintName(tint: Tint): String = when {
     }
 }
 
+/** What the player needs to show karaoke: its status for this song, the live mix and the actions. */
+data class KaraokeUi(val status: String, val on: Boolean, val loading: Boolean, val mix: Float, val canRequest: Boolean, val onToggle: () -> Unit, val onMix: (Float) -> Unit, val onRequest: () -> Unit)
+
 @Composable
 fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueue: () -> Unit, onMenu: () -> Unit) {
     val ui = vm.player.ui.collectAsStateCompat()
-    val tint = rememberTint(ui.song, vm.dynamicColor)
+    val tint = rememberTint(ui.song, true)
     val ctx = LocalContext.current
+    val posState = vm.player.pos.collectAsState()
+    val kar by vm.player.karaoke.collectAsState()
+    var kStatus by remember(ui.song?.id) { mutableStateOf("none") }
+    LaunchedEffect(ui.song?.id) { kStatus = ui.song?.let { vm.karaokeStatus(it) } ?: "none" }
+    val song = ui.song
+    val karaoke = KaraokeUi(
+        kStatus, kar.on && kar.songId == song?.id, kar.loading, kar.mix, vm.user.role != "listener" && !(song?.demo ?: true),
+        onToggle = { song?.let { if (kar.on) vm.player.stopKaraoke() else vm.player.startKaraoke(it.id) } },
+        onMix = vm.player::setKaraokeMix,
+        onRequest = { song?.let { s -> vm.requestKaraoke(s) { kStatus = it } } },
+    )
     NowPlayingContent(
-        ui = ui, tint = tint, dynamic = vm.dynamicColor,
+        ui = ui, pos = { posState.value }, tint = tint, dynamic = vm.themeMode == com.zemx.soundly.ui.theme.ThemeMode.Dynamic, karaoke = karaoke,
         onBack = onBack, onMenu = onMenu, onLyrics = onLyrics, onQueue = onQueue,
         onLike = { ui.song?.let(vm::toggleLike) },
         onSeek = { f -> vm.player.seekTo((f * ui.durationMs).toLong()) },
@@ -74,13 +95,16 @@ fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueu
                 ctx.startActivity(android.content.Intent.createChooser(i, "Share"))
             }
         },
-        onCast = { vm.toast = "Casting is not available yet" },
+        onCast = {
+            val i = android.content.Intent(android.provider.Settings.ACTION_CAST_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { ctx.startActivity(i) }.onFailure { runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        },
     )
 }
 
 @Composable
 fun NowPlayingContent(
-    ui: PlayerUi, tint: Tint, dynamic: Boolean,
+    ui: PlayerUi, pos: () -> Long, tint: Tint, dynamic: Boolean, karaoke: KaraokeUi?,
     onBack: () -> Unit, onMenu: () -> Unit, onLyrics: () -> Unit, onQueue: () -> Unit, onLike: () -> Unit, onSeek: (Float) -> Unit,
     onPrev: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onShuffle: () -> Unit, onRepeat: () -> Unit, onShare: () -> Unit, onCast: () -> Unit,
 ) {
@@ -92,7 +116,7 @@ fun NowPlayingContent(
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp)) {
                 TopRow(
                     Modifier.offset12(), horizontalPadding = 0.dp,
-                    start = { BackBtn(onBack) },
+                    start = { IconBtn("keyboard_arrow_down", "Minimise player", onBack) },
                     center = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Txt("Playing from ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant)
@@ -102,7 +126,8 @@ fun NowPlayingContent(
                     end = { IconBtn("more_vert", "More options", onMenu) },
                 )
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    val cover = minOf(maxWidth, (maxHeight - 340.dp)).coerceAtLeast(120.dp)
+                    val extra = if (karaoke?.on == true) 400.dp else 340.dp
+                    val cover = minOf(maxWidth, (maxHeight - extra)).coerceAtLeast(120.dp)
                     Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Cover(song, Modifier.size(cover), SS.Expressive)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -115,31 +140,46 @@ fun NowPlayingContent(
                                 MIcon("favorite", 24.dp, if (liked) tint.color else SC.OnSurfaceVariant, filled = liked)
                             }
                         }
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val frac = if (ui.durationMs > 0) ui.positionMs.toFloat() / ui.durationMs else 0f
-                            WavySeekBar(frac, ui.playing, tint.color, onSeek)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Txt(formatTime((ui.positionMs / 1000).toInt()), ST.MonoSm, SC.OnSurfaceVariant)
-                                Txt(formatTime((ui.durationMs / 1000).toInt()), ST.MonoSm, SC.OnSurfaceVariant)
-                            }
-                        }
+                        SeekBlock(pos, ui.durationMs, ui.playing, tint.color, onSeek)
                         TransportGroup(ui, tint, onPrev, onToggle, onNext)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             ToggleHalf("shuffle", "Shuffle", ui.shuffle, tint, SS.GroupStartSm, onShuffle)
                             ToggleHalf("repeat", "Repeat", ui.repeat, tint, SS.GroupEndSm, onRepeat)
                         }
+                        androidx.compose.animation.AnimatedVisibility(karaoke?.on == true) { if (karaoke != null) KaraokeMix(karaoke, tint) }
                     }
                 }
                 Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
                     Row(Modifier.clip(SS.Full).background(SC.Surface).padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         ToolbarBtn("lyrics", "Lyrics", onLyrics)
                         ToolbarBtn("queue_music", "Queue", onQueue)
+                        if (karaoke != null && (karaoke.status == "done" || karaoke.canRequest)) {
+                            val on = karaoke.on
+                            Box(Modifier.size(48.dp, 44.dp).clip(SS.Full).background(if (on) tint.color else Color.Transparent).tap(if (karaoke.status == "done") karaoke.onToggle else karaoke.onRequest, 0.9f, desc = "Karaoke"), contentAlignment = Alignment.Center) {
+                                MIcon("mic", 20.dp, if (on) tint.on else if (karaoke.status == "done") SC.OnSurface else SC.OnSurfaceVariant, filled = on)
+                            }
+                        }
                         ToolbarBtn("share", "Share", onShare)
                         ToolbarBtn("cast", "Cast", onCast)
                     }
                 }
             }
         }
+    }
+}
+
+/** Vocals on the left, music on the right: one slider decides the mix. */
+@Composable
+private fun KaraokeMix(k: KaraokeUi, tint: Tint) {
+    Column(Modifier.fillMaxWidth().clip(SS.Lg).background(SC.Surface).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Txt(if (k.loading) "Loading karaoke…" else "Vocals", ST.LabelMd, SC.OnSurfaceVariant)
+            Txt("Music", ST.LabelMd, SC.OnSurfaceVariant)
+        }
+        androidx.compose.material3.Slider(
+            value = k.mix, onValueChange = k.onMix, valueRange = -1f..1f,
+            colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = tint.color, activeTrackColor = tint.color, inactiveTrackColor = SC.SurfaceHighest),
+        )
     }
 }
 
@@ -174,8 +214,8 @@ private fun ToolbarBtn(icon: String, desc: String, onClick: () -> Unit) {
 @Composable
 internal fun NowPlayingPreview() = SoundlyTheme {
     NowPlayingContent(
-        PlayerUi(listOf(Demo.velvet), 0, true, 114_000, 228_000, false, true, "Velvet Hours"),
-        Tint(SC.TintCrimson, SC.OnTintCrimson), true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+        PlayerUi(listOf(Demo.velvet), 0, true, 114_000, 228_000, false, true, "Velvet Hours"), { 114_000 },
+        Tint(SC.TintCrimson, SC.OnTintCrimson), true, null, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
     )
 }
 
@@ -183,7 +223,7 @@ internal fun NowPlayingPreview() = SoundlyTheme {
 @Composable
 internal fun NowPlayingAmberPreview() = SoundlyTheme {
     NowPlayingContent(
-        PlayerUi(listOf(Demo.nocturne), 0, true, 204_000, 312_000, false, true, "Analog Warmth"),
-        Tint(SC.TintAmber, SC.OnTintAmber), true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+        PlayerUi(listOf(Demo.nocturne), 0, true, 204_000, 312_000, false, true, "Analog Warmth"), { 204_000 },
+        Tint(SC.TintAmber, SC.OnTintAmber), true, null, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
     )
 }

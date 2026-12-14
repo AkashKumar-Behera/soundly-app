@@ -1,11 +1,15 @@
 package com.zemx.soundly.ui.theme
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 /** The colour pulled from the current cover. Everything that is "tinted" in the design reads this. */
@@ -13,28 +17,53 @@ data class Tint(val color: Color, val on: Color)
 
 val LocalTint = compositionLocalOf { Tint(SC.Primary, SC.OnPrimary) }
 
-private val Scheme = darkColorScheme(
-    primary = SC.Primary, onPrimary = SC.OnPrimary,
-    primaryContainer = SC.Primary, onPrimaryContainer = SC.OnPrimary,
-    secondary = SC.OnSurfaceVariant, onSecondary = SC.Graphite,
-    secondaryContainer = SC.SurfaceHigh, onSecondaryContainer = SC.OnSurface,
-    tertiary = SC.Primary, onTertiary = SC.OnPrimary,
-    tertiaryContainer = SC.SurfaceHigh, onTertiaryContainer = SC.OnSurface,
-    background = SC.Background, onBackground = SC.OnSurface,
-    surface = SC.Graphite, onSurface = SC.OnSurface, onSurfaceVariant = SC.OnSurfaceVariant,
-    surfaceContainerLowest = SC.SurfaceLowest, surfaceContainerLow = SC.SurfaceLow,
-    surfaceContainer = SC.Surface, surfaceContainerHigh = SC.SurfaceHigh, surfaceContainerHighest = SC.SurfaceHighest,
-    outline = SC.Outline, outlineVariant = SC.OutlineVariant,
+/** The five looks the web app has. */
+enum class ThemeMode(val key: String, val label: String, val blurb: String) {
+    Dark("dark", "Dark", "Graphite and Soundly green"),
+    Dynamic("dynamic", "Dynamic", "Colours from the song that is playing, across the whole app"),
+    Amoled("amoled", "Amoled", "Pure black, saves battery on OLED"),
+    Halloween("halloween", "Halloween", "Purple night, pumpkin light, bats and cobwebs"),
+    Batman("batman", "Batman", "Gotham night, Bat-Signal yellow, rain and lightning"),
+    Christmas("christmas", "Christmas", "Pine night, gold and red lights, falling snow");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Dark
+    }
+}
+
+private fun scheme(p: Pal) = darkColorScheme(
+    primary = p.primary, onPrimary = p.onPrimary,
+    primaryContainer = p.primary, onPrimaryContainer = p.onPrimary,
+    secondary = p.onVariant, onSecondary = p.graphite,
+    secondaryContainer = p.high, onSecondaryContainer = p.onSurface,
+    tertiary = p.primary, onTertiary = p.onPrimary,
+    tertiaryContainer = p.high, onTertiaryContainer = p.onSurface,
+    background = p.graphite, onBackground = p.onSurface,
+    surface = p.graphite, onSurface = p.onSurface, onSurfaceVariant = p.onVariant,
+    surfaceContainerLowest = p.lowest, surfaceContainerLow = p.low,
+    surfaceContainer = p.surface, surfaceContainerHigh = p.high, surfaceContainerHighest = p.highest,
+    outline = p.outline, outlineVariant = p.outlineVariant,
     error = SC.Error, onError = SC.OnError, errorContainer = SC.ErrorContainer, onErrorContainer = SC.OnErrorContainer,
     scrim = SC.Scrim,
 )
 
-/** Dark only. There is no light theme. */
+/** Dark only (the web's Light and System are gone too), with the web's themes. [accent] is the playing song's colour for Dynamic. */
 @Composable
-fun SoundlyTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Scheme) {
-        CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides SC.OnSurface) {
-            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(SC.Graphite)) { content() }
+fun SoundlyTheme(mode: ThemeMode = ThemeMode.Dark, accent: Color? = null, content: @Composable () -> Unit) {
+    val pal = remember(mode, accent) { when (mode) {
+        ThemeMode.Dark -> DarkPal
+        ThemeMode.Amoled -> AmoledPal
+        ThemeMode.Halloween -> HalloweenPal
+        ThemeMode.Batman -> BatmanPal
+        ThemeMode.Christmas -> ChristmasPal
+        ThemeMode.Dynamic -> if (accent != null) dynamicPal(accent) else DarkPal
+    } }
+    // Written during composition on purpose: every child composes after this and must already see the new palette.
+    if (SC.pal !== pal) SC.pal = pal
+    val cs = remember(pal) { scheme(pal) }
+    MaterialTheme(colorScheme = cs) {
+        CompositionLocalProvider(LocalContentColor provides pal.onSurface) {
+            Box(Modifier.background(pal.graphite)) { content() }
         }
     }
 }

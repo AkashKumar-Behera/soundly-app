@@ -1,5 +1,6 @@
 package com.zemx.soundly
 
+import com.zemx.soundly.nav.Routes
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -7,8 +8,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zemx.soundly.data.*
+import com.zemx.soundly.ui.theme.ThemeMode
+import com.zemx.soundly.util.Notifier
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonArray
@@ -24,36 +28,60 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     val api = soundly.api
     val session = soundly.session
     val player = soundly.player
+    val offline = soundly.offline
     val token: StateFlow<String?> = session.token
     val live: Boolean get() = session.tokenValue != null
 
-    var user by mutableStateOf(Demo.user)
-    var dynamicColor by mutableStateOf(session.dynamicColor)
+    var user by mutableStateOf(if (session.tokenValue != null) UserInfo("", "", "", "member", null, false) else Demo.user)
+    var themeMode by mutableStateOf(ThemeMode.of(session.theme))
     var wifiOnly by mutableStateOf(session.wifiOnly)
     var offlineMode by mutableStateOf(session.offlineMode)
+    var autoplay by mutableStateOf(session.autoplay)
+    var libGrid by mutableStateOf(session.libGrid)
+    var libSort by mutableStateOf(session.libSort)
+
+    /** Scroll-to-top requests for the tab whose bar item was tapped again. */
+    val scrollTop = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     var loading by mutableStateOf(false)
-    var recent by mutableStateOf(Demo.recent)
-    var quickPicks by mutableStateOf(Demo.quickPicks)
+    var recent by mutableStateOf(if (live) emptyList() else Demo.recent)
+    var quickPicks by mutableStateOf(if (live) emptyList() else Demo.quickPicks)
     var madeForYou by mutableStateOf<List<Song>>(emptyList())
-    var homePlaylists by mutableStateOf(Demo.homePlaylists)
-    var playlists by mutableStateOf(Demo.playlists)
+    var recentlyAdded by mutableStateOf<List<Song>>(emptyList())
+    var homePlaylists by mutableStateOf(if (live) emptyList() else Demo.homePlaylists)
+    var playlists by mutableStateOf(if (live) emptyList() else Demo.playlists)
     var likes by mutableStateOf<List<Song>>(emptyList())
-    var genres by mutableStateOf(Demo.genres)
-    var requests by mutableStateOf(Demo.requests)
-    var history by mutableStateOf(Demo.history)
+    var categories by mutableStateOf(if (live) emptyList() else Demo.genres.mapIndexed { i, g -> Category(g, 0, 150 + i * 50) })
+    var requests by mutableStateOf(if (live) emptyList() else Demo.requests)
+    var history by mutableStateOf(if (live) emptyList() else Demo.history)
     var artists by mutableStateOf<List<ArtistInfo>>(emptyList())
+    var similarA by mutableStateOf<Pair<Song, List<Song>>?>(null)
+    var similarB by mutableStateOf<Pair<Song, List<Song>>?>(null)
 
-    var query by mutableStateOf("kiasmos")
-    var searchSongs by mutableStateOf(listOf(Demo.afterglow, Demo.looped))
-    var ytResults by mutableStateOf(Demo.ytResults)
+    var query by mutableStateOf(if (live) "" else "kiasmos")
+    var searchSongs by mutableStateOf(if (live) emptyList() else listOf(Demo.afterglow, Demo.looped))
+    var ytResults by mutableStateOf(if (live) emptyList() else Demo.ytResults)
+    var ytLoading by mutableStateOf(false)
+    var ytError by mutableStateOf<String?>(null)
+    var searchHistory by mutableStateOf(session.searchHistory)
     private var searchJob: Job? = null
 
     // sheets
     var optionsSong by mutableStateOf<Song?>(null)
+    var infoSong by mutableStateOf<Song?>(null)
     var playlistPickerSong by mutableStateOf<Song?>(null)
     var createPlaylistOpen by mutableStateOf(false)
-    var toast by mutableStateOf<String?>(null)
+    var snack by mutableStateOf<Snack?>(null)
+    /** Short message shown as a snackbar. */
+    var toast: String?
+        get() = snack?.text
+        set(v) { snack = v?.let { Snack(it) } }
+
+    fun say(text: String, action: String? = null, route: String? = null) { snack = Snack(text, action, route) }
+
+    /** Opens the full player (set by the shell). */
+    var playerOpen by mutableStateOf(false)
+    var playerPanel by mutableStateOf<String?>(null)
 
     // sign in
     var pairing by mutableStateOf<Api.Pairing?>(null)
@@ -61,17 +89,20 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private var pairJob: Job? = null
 
     init {
+        player.autoplay = session.autoplay
         viewModelScope.launch {
             token.collect { t ->
                 if (t != null) loadAll() else resetToDemo()
             }
         }
+        viewModelScope.launch { watchRequests() }
     }
 
     private fun resetToDemo() {
         user = Demo.user; recent = Demo.recent; quickPicks = Demo.quickPicks; homePlaylists = Demo.homePlaylists
-        playlists = Demo.playlists; likes = emptyList(); genres = Demo.genres; requests = Demo.requests; history = Demo.history
-        madeForYou = emptyList(); query = "kiasmos"; searchSongs = listOf(Demo.afterglow, Demo.looped); ytResults = Demo.ytResults
+        playlists = Demo.playlists; likes = emptyList(); categories = Demo.genres.mapIndexed { i, g -> Category(g, 0, 150 + i * 50) }
+        requests = Demo.requests; history = Demo.history; artists = emptyList(); similarA = null; similarB = null
+        madeForYou = emptyList(); recentlyAdded = emptyList(); query = "kiasmos"; searchSongs = listOf(Demo.afterglow, Demo.looped); ytResults = Demo.ytResults
     }
 
     private suspend fun <T> safe(block: suspend () -> T): T? = try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
@@ -80,24 +111,64 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (!live) return@launch
         loading = true
         safe { api.me() }?.let { user = it }
-        val newest = safe { api.newest(30) }
+        val newest = safe { api.newest(40) }
         val rec = safe { api.recent() }
         val pls = safe { api.playlists() }
         safe { api.likes() }?.let { likes = it }
-        rec?.let { recent = it.take(10) }
-        newest?.let { madeForYou = it.take(12) }
+        rec?.let { recent = it.take(14) }
+        recentlyAdded = newest.orEmpty().take(14)
+        madeForYou = newest.orEmpty().drop(14).take(12)
         quickPicks = (rec.orEmpty() + newest.orEmpty()).distinctBy { it.id }.take(4)
         pls?.let { playlists = it; homePlaylists = it.take(8) }
-        safe { api.categories() }?.takeIf { it.isNotEmpty() }?.let { genres = it.take(8) }
+        safe { api.categoriesFull() }?.let { categories = it }
         safe { api.history(20) }?.let { history = it }
         safe { api.artists() }?.let { artists = it }
-        query = ""; searchSongs = newest.orEmpty().take(10); ytResults = emptyList()
+        query = ""; searchSongs = emptyList(); ytResults = emptyList()
         refreshRequests()
         loading = false
+        loadSimilar(rec.orEmpty())
+    }
+
+    /** "Because you played ...": the radio of the last song, and of one by a different artist. */
+    fun loadSimilar(rec: List<Song> = recent) = viewModelScope.launch {
+        val a = rec.firstOrNull() ?: return@launch
+        val b = rec.firstOrNull { it.artist != a.artist }
+        safe { api.radio(a.id) }?.filter { it.id != a.id }?.take(14)?.takeIf { it.isNotEmpty() }?.let { similarA = a to it }
+        if (b != null) safe { api.radio(b.id) }?.filter { it.id != b.id }?.take(14)?.takeIf { it.isNotEmpty() }?.let { similarB = b to it }
     }
 
     fun refreshRequests() = viewModelScope.launch { if (live) safe { api.requests() }?.let { requests = it } }
     fun refreshPlaylists() = viewModelScope.launch { if (live) safe { api.playlists() }?.let { playlists = it; homePlaylists = it.take(8) } }
+    fun refreshLikes() = viewModelScope.launch { if (live) safe { api.likes() }?.let { likes = it } }
+
+    /** Live progress without push: poll while something is in flight, and tell the user when it changes. */
+    private suspend fun watchRequests() {
+        val last = HashMap<String, String>()
+        while (true) {
+            delay(6000)
+            if (!live) continue
+            val active = requests.any { it.status in ACTIVE }
+            if (!active && !requestsScreenOpen) continue
+            val fresh = safe { api.requests() } ?: continue
+            for (r in fresh) {
+                val before = last[r.id]
+                if (before != null && before != r.status) notifyRequest(r)
+                last[r.id] = r.status
+            }
+            requests = fresh
+        }
+    }
+
+    var requestsScreenOpen by mutableStateOf(false)
+
+    private fun notifyRequest(r: RequestJob) {
+        val ctx = getApplication<Application>()
+        when (r.status) {
+            "queued" -> if (session.flag("req_approved")) Notifier.post(ctx, Notifier.CH_REQUESTS, r.id.hashCode(), "Request approved", "${r.title} is in the download queue")
+            "done" -> { loadAll(); if (session.flag("req_ready")) Notifier.post(ctx, Notifier.CH_REQUESTS, r.id.hashCode(), "Ready to play", "${r.title} is in your library") }
+            "failed", "rejected" -> if (session.flag("req_failed")) Notifier.post(ctx, Notifier.CH_REQUESTS, r.id.hashCode(), if (r.status == "failed") "Request failed" else "Request declined", r.title + (if (r.rejectReason.isNotBlank()) ": ${r.rejectReason}" else ""))
+        }
+    }
 
     // ---------- sign in ----------
     fun startPairing() {
@@ -133,44 +204,72 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun signOut() = viewModelScope.launch {
         api.logout()
         leaveJam()
+        player.stopKaraoke()
         session.clear()
     }
 
-    fun updateDynamic(v: Boolean) { dynamicColor = v; session.dynamicColor = v }
+    fun updateTheme(m: ThemeMode) { themeMode = m; session.theme = m.key }
     fun updateWifiOnly(v: Boolean) { wifiOnly = v; session.wifiOnly = v }
     fun updateOffline(v: Boolean) { offlineMode = v; session.offlineMode = v }
+    fun updateAutoplay(v: Boolean) { autoplay = v; session.autoplay = v; player.autoplay = v }
+    fun updateLibGrid(v: Boolean) { libGrid = v; session.libGrid = v }
+    fun updateLibSort(v: String) { libSort = v; session.libSort = v }
 
     // ---------- search ----------
     fun onQuery(q: String) {
         query = q
         searchJob?.cancel()
+        if (q.isBlank()) { ytResults = emptyList(); ytLoading = false; ytError = null; if (live) searchSongs = emptyList(); return }
         searchJob = viewModelScope.launch {
-            delay(350)
+            delay(280)
             if (!live) {
                 val l = q.trim().lowercase()
-                searchSongs = if (l.isEmpty()) Demo.songs else Demo.songs.filter { l in it.title.lowercase() || l in it.artist.lowercase() }
+                searchSongs = Demo.songs.filter { l in it.title.lowercase() || l in it.artist.lowercase() }
                 ytResults = if (l.length >= 2) Demo.ytResults else emptyList()
                 return@launch
             }
-            if (q.isBlank()) { searchSongs = safe { api.newest(10) }.orEmpty(); ytResults = emptyList(); return@launch }
             safe { api.search(q.trim()) }?.let { searchSongs = it }
-            ytResults = if (q.trim().length >= 2 && user.role != "listener") safe { api.ytSearch(q.trim()) }.orEmpty() else emptyList()
+            val t = q.trim()
+            if (t.length >= 2 && user.role != "listener") {
+                ytLoading = true; ytError = null
+                delay(250)
+                try {
+                    val vid = youtubeVideoId(t)
+                    ytResults = if (vid != null) api.ytVideo(vid) else api.ytSearch(t)
+                    if (ytResults.isNotEmpty() || searchSongs.isNotEmpty()) rememberSearch(t)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: ApiException) {
+                    ytError = SEARCH_ERRORS[e.message] ?: "YouTube search failed"; ytResults = emptyList()
+                } catch (e: Exception) { ytError = "Could not reach the server"; ytResults = emptyList() }
+                ytLoading = false
+            } else ytResults = emptyList()
         }
     }
 
+    private fun youtubeVideoId(t: String): String? = Regex("(?:youtu\\.be/|youtube\\.com/(?:watch\\?v=|shorts/|embed/))([\\w-]{11})").find(t)?.groupValues?.get(1)
+
+    fun rememberSearch(q: String) { searchHistory = (listOf(q) + searchHistory.filter { !it.equals(q, true) }).take(12); session.searchHistory = searchHistory }
+    fun forgetSearch(q: String) { searchHistory = searchHistory.filter { it != q }; session.searchHistory = searchHistory }
+    fun clearSearchHistory() { searchHistory = emptyList(); session.searchHistory = emptyList() }
+
     fun requestSong(r: YtResult) = viewModelScope.launch {
-        if (!live) { toast = "Sign in to request songs"; return@launch }
-        try { api.request(r); toast = "Requested ${r.title}"; refreshRequests() } catch (e: ApiException) {
-            toast = when (e.message) { "daily_limit_reached" -> "Daily request limit reached"; "forbidden" -> "Your account cannot request songs"; "already_exists", "song_exists" -> "Already in the library"; else -> "Could not request that song" }
-        } catch (e: Exception) { toast = "Could not request that song" }
+        if (!live) { say("Sign in to request songs"); return@launch }
+        try {
+            api.request(r)
+            ytResults = ytResults.map { if (it.youtubeId == r.youtubeId) it.copy(requestStatus = "queued") else it }
+            say("Requested: ${r.title}", "View", "requests")
+            refreshRequests()
+        } catch (e: ApiException) {
+            say(REQUEST_ERRORS[e.message] ?: "Could not request that song")
+        } catch (e: Exception) { say("Could not reach the server") }
     }
 
     // ---------- likes + playlists ----------
     fun toggleLike(song: Song) {
         val now = !song.liked
         player.setLiked(song.id, now)
-        likes = if (now) listOf(song.copy(liked = true)) + likes.filter { it.id != song.id } else likes.filter { it.id != song.id }
+        likes = if (now) listOf(song.copy(liked = now)) + likes.filter { it.id != song.id } else likes.filter { it.id != song.id }
         recent = recent.map { if (it.id == song.id) it.copy(liked = now) else it }
+        searchSongs = searchSongs.map { if (it.id == song.id) it.copy(liked = now) else it }
         if (live && !song.demo) viewModelScope.launch { safe { api.like(song.id, now) } }
     }
 
@@ -178,26 +277,42 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val title = name.trim().ifEmpty { return@launch }
         if (!live) {
             playlists = playlists + Playlist("demo-new-${playlists.size}", title, 0, hue = (title.hashCode() and 0x7fffffff) % 360, demo = true)
-            toast = "Created $title"
+            say("Created $title")
             return@launch
         }
         try {
             val id = api.createPlaylist(title)
             if (thenAdd != null && id.isNotEmpty()) api.addToPlaylist(id, thenAdd.id)
-            toast = "Created $title"
+            say("Created $title")
             refreshPlaylists()
-        } catch (e: Exception) { toast = "Could not create the playlist" }
+        } catch (e: Exception) { say("Could not create the playlist") }
     }
 
     fun addToPlaylist(pl: Playlist, song: Song) = viewModelScope.launch {
-        if (!live || pl.demo || song.demo) { toast = "Added to ${pl.title}"; return@launch }
-        try { api.addToPlaylist(pl.id, song.id); toast = "Added to ${pl.title}"; refreshPlaylists() } catch (e: Exception) { toast = "Could not add to ${pl.title}" }
+        if (!live || pl.demo || song.demo) { say("Added to ${pl.title}"); return@launch }
+        try { api.addToPlaylist(pl.id, song.id); say("Added to ${pl.title}"); refreshPlaylists() } catch (e: Exception) { say("Could not add to ${pl.title}") }
+    }
+
+    fun renamePlaylist(pl: Playlist, title: String) = viewModelScope.launch {
+        if (title.isBlank()) return@launch
+        if (live && !pl.demo) safe { api.renamePlaylist(pl.id, title.trim()) }
+        playlists = playlists.map { if (it.id == pl.id) it.copy(title = title.trim()) else it }
+        say("Renamed")
+    }
+
+    fun deletePlaylist(pl: Playlist, done: () -> Unit) = viewModelScope.launch {
+        if (live && !pl.demo) { if (safe { api.deletePlaylist(pl.id) } == null) { say("Could not delete that playlist"); return@launch } }
+        playlists = playlists.filter { it.id != pl.id }; homePlaylists = homePlaylists.filter { it.id != pl.id }
+        say("Deleted ${pl.title}"); done()
     }
 
     suspend fun loadPlaylist(pl: Playlist): List<Song> {
+        if (pl.id == "liked") { refreshLikes(); return likes }
         if (pl.demo || !live) return Demo.songs.take(3)
         return safe { api.playlist(pl.id).second }.orEmpty()
     }
+
+    suspend fun playlistById(id: String): Playlist? = playlists.firstOrNull { it.id == id } ?: if (live) safe { api.playlist(id).first } else null
 
     suspend fun loadLyrics(song: Song): Lyrics {
         if (song.demo || !live) return Demo.lyrics
@@ -214,8 +329,95 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         return safe { api.search(album.ifBlank { artist }) }.orEmpty().filter { album.isBlank() || it.album.equals(album, true) }
     }
 
+    suspend fun categorySongs(label: String): List<Song> = if (!live) Demo.songs else safe { api.categorySongs(label) }.orEmpty()
+
     fun songById(id: String): Song? = player.ui.value.queue.firstOrNull { it.id == id }
-        ?: (Demo.songs + recent + madeForYou + searchSongs + likes).firstOrNull { it.id == id }
+        ?: (Demo.songs + recent + madeForYou + searchSongs + likes + recentlyAdded).firstOrNull { it.id == id }
+
+    /** Plays one song by id (e.g. a finished request). */
+    fun playSongId(id: String) = viewModelScope.launch {
+        val s = songById(id) ?: safe { api.songDetail(id) } ?: run { say("That song is not available"); return@launch }
+        player.play(listOf(s), 0, "Request")
+    }
+
+    // ---------- admin quick actions ----------
+    fun adminDecide(r: RequestJob, approve: Boolean) = viewModelScope.launch {
+        safe { api.admin(if (true) "POST" else "POST", "/requests/${r.id}/${if (approve) "approve" else "reject"}", if (approve) null else kotlinx.serialization.json.buildJsonObject { put("reason", "Rejected by admin") }) }
+        refreshRequests()
+    }
+
+    // ---------- playlist editing, artists ----------
+    fun setPlaylistPublic(pl: Playlist, v: Boolean) = viewModelScope.launch {
+        if (live && !pl.demo) safe { api.setPlaylistPublic(pl.id, v) }
+        playlists = playlists.map { if (it.id == pl.id) it.copy(isPublic = v) else it }
+        say(if (v) "Playlist is public" else "Playlist is private")
+    }
+
+    fun saveOrder(pl: Playlist, ids: List<String>) = viewModelScope.launch { if (live && !pl.demo) safe { api.reorderPlaylist(pl.id, ids) } }
+
+    fun removeFromPlaylist(pl: Playlist, song: Song) = viewModelScope.launch {
+        if (live && !pl.demo) safe { api.removeFromPlaylist(pl.id, song.id) }
+        say("Removed from ${pl.title}"); refreshPlaylists()
+    }
+
+    suspend fun artistYoutube(browseId: String): List<YtResult> = safe { api.artistYoutubeSongs(browseId) }.orEmpty()
+
+    fun requestArtist(browseId: String, name: String, image: String?) = viewModelScope.launch {
+        if (browseId.isBlank()) { say("This artist can't be requested yet"); return@launch }
+        try {
+            val st = api.requestArtist(browseId, name, image)
+            say(if (st == "pending") "Request sent for admin approval" else "Queued $name's songs", "View", Routes.Requests); refreshRequests()
+        } catch (e: Exception) { say(REQUEST_ERRORS[e.message] ?: "Could not request that artist") }
+    }
+
+    // ---------- song details, radio, import ----------
+    suspend fun songDetail(id: String): Song? = safe { api.songDetail(id) }
+
+    /** Admin only: plays, likes, size and who added it, from the admin song list. */
+    suspend fun songStats(song: Song): SongStats? = safe {
+        val o = api.admin("GET", "/songs?q=${enc(song.title)}&limit=50").l("songs").firstOrNull { it.s("id") == song.id } ?: return@safe null
+        SongStats(o.n("plays"), o.n("likes"), o.dbl("sizeBytes").toLong(), o.s("createdAt"), o.s("addedBy"))
+    }
+
+    fun playRadio(song: Song) = viewModelScope.launch {
+        if (song.demo || !live) { player.play(Demo.songs.shuffled(), 0, "Radio"); return@launch }
+        val more = safe { api.radio(song.id) }.orEmpty().filter { it.id != song.id }
+        if (more.isEmpty()) { say("No similar songs found yet"); return@launch }
+        player.play(listOf(song) + more, 0, "Radio: ${song.title}")
+    }
+
+    suspend fun previewPlaylist(listId: String): PlaylistPreview? = safe { api.ytPlaylist(listId) }
+    suspend fun importPlaylist(listId: String, ids: List<String>, title: String): String? = try {
+        api.importPlaylist(listId, ids, title).also { refreshPlaylists(); refreshRequests() }
+    } catch (e: ApiException) { say(when (e.message) { "import_limit" -> "You have used today's playlist imports"; "forbidden" -> "Your account cannot import playlists"; else -> "Import failed" }); null } catch (e: Exception) { null }
+
+    // ---------- karaoke ----------
+    suspend fun karaokeStatus(song: Song): String = if (!live || song.demo || user.role == "listener" && false) "none" else safe { api.karaokeStatus(song.id) } ?: "none"
+
+    fun requestKaraoke(song: Song, done: (String) -> Unit) = viewModelScope.launch {
+        when (val st = safe { api.karaokeRequest(song.id) }) {
+            null -> say("Could not request karaoke")
+            else -> { done(st); say(if (st == "approved" || st == "working") "Karaoke is being made" else if (st == "done") "Karaoke is ready" else "Karaoke requested, waiting for approval") }
+        }
+    }
+
+    // ---------- offline ----------
+    fun saveOffline(song: Song) = viewModelScope.launch {
+        if (offline.isSaved(song.id)) { offline.remove(song.id); say("Removed from this device"); return@launch }
+        say("Saving ${song.title}…")
+        val err = offline.save(song)
+        say(err ?: "Saved for offline: ${song.title}")
+    }
+
+    fun saveAllOffline(songs: List<Song>) {
+        val todo = songs.filter { !it.demo && !offline.isSaved(it.id) }
+        if (todo.isEmpty()) { say("Nothing new to save"); return }
+        say("Saving ${todo.size} songs…")
+        offline.saveAll(todo) { ok ->
+            say("Saved $ok of ${todo.size} songs offline")
+            if (session.flag("downloads_done")) Notifier.post(getApplication(), Notifier.CH_DOWNLOADS, 7, "Downloads finished", "$ok songs are ready offline")
+        }
+    }
 
     // ---------- jam ----------
     var jam by mutableStateOf<JamState?>(null)
@@ -269,7 +471,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             }
             "members" -> {
                 val m = api.jsonArr(o["members"]).orEmpty().mapNotNull { api.jsonObj(it) }.map { JamMember(api.jsonStr(it, "id") ?: "", api.jsonStr(it, "name") ?: "") }
+                val before = jam?.members.orEmpty()
                 jam = jam?.copy(members = m)
+                val joined = m.filter { n -> before.none { it.id == n.id } && n.name != user.name }
+                if (before.isNotEmpty() && joined.isNotEmpty()) {
+                    say("${joined.first().name} joined the Jam")
+                    if (session.flag("jam_join")) Notifier.post(getApplication(), Notifier.CH_JAM, 21, "Jam", "${joined.first().name} joined your Jam")
+                }
             }
             "state" -> {
                 val st = api.jsonObj(o["state"]) ?: return
@@ -343,3 +551,17 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() { socket?.cancel(); super.onCleared() }
 }
+
+private val ACTIVE = setOf("pending_approval", "queued", "downloading", "uploading")
+
+private val REQUEST_ERRORS = mapOf(
+    "already_available" to "That song is already in the library", "already_exists" to "That song is already in the library", "song_exists" to "That song is already in the library",
+    "already_requested" to "Someone already requested this song", "daily_limit_reached" to "You have used all of today's requests",
+    "forbidden" to "Your account cannot request songs", "invalid_request" to "Could not send that request",
+)
+
+private val SEARCH_ERRORS = mapOf(
+    "youtube_not_configured" to "YouTube search is not set up on this server yet", "search_limit" to "You have used today's YouTube searches",
+    "search_quota" to "YouTube search is busy today, try again tomorrow", "youtube_error" to "YouTube search failed, try again",
+    "forbidden" to "Listeners can't request songs",
+)

@@ -15,18 +15,26 @@ class SoundlyApp : Application(), ImageLoaderFactory {
         private set
     lateinit var player: PlayerController
         private set
+    lateinit var offline: com.zemx.soundly.data.OfflineStore
+        private set
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.zemx.soundly.util.Notifier.createChannels(this)
         session = Session(this)
         api = Api(session)
-        player = PlayerController(this, api, session)
+        offline = com.zemx.soundly.data.OfflineStore(this, api, session)
+        player = PlayerController(this, api, session, offline)
     }
 
     /** Covers come from /api/thumb which needs the session token; the Api client adds it for our host only. */
     override fun newImageLoader(): ImageLoader =
-        ImageLoader.Builder(this).okHttpClient(api.client as OkHttpClient).crossfade(true).build()
+        ImageLoader.Builder(this).okHttpClient(api.client as OkHttpClient).crossfade(120).respectCacheHeaders(false)
+            .components { add(coil.decode.SvgDecoder.Factory()) }
+            .memoryCache { coil.memory.MemoryCache.Builder(this).maxSizePercent(0.25).build() }
+            .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("covers")).maxSizeBytes(120L * 1024 * 1024).build() }
+            .build()
 
     companion object {
         lateinit var instance: SoundlyApp

@@ -18,6 +18,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -168,9 +175,29 @@ fun TransportGroup(ui: PlayerUi, tint: Tint, onPrev: () -> Unit, onToggle: () ->
     }
 }
 
+/** Seek bar plus the two timestamps. Reads the clock itself so only this leaf redraws four times a second. */
+@Composable
+fun SeekBlock(pos: () -> Long, durationMs: Long, playing: Boolean, tint: Color, onSeek: (Float) -> Unit, modifier: Modifier = Modifier) {
+    val p = pos()
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        WavySeekBar(if (durationMs > 0) p.toFloat() / durationMs else 0f, playing, tint, onSeek)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Txt(com.zemx.soundly.data.formatTime((p / 1000).toInt()), ST.MonoSm, SC.OnSurfaceVariant)
+            Txt(com.zemx.soundly.data.formatTime((durationMs / 1000).toInt()), ST.MonoSm, SC.OnSurfaceVariant)
+        }
+    }
+}
+
+/** The thin progress line along the mini player. Its own leaf, so the clock never recomposes the mini player itself. */
+@Composable
+private fun MiniProgress(pos: () -> Long, durationMs: Long, modifier: Modifier) {
+    val frac = if (durationMs > 0) (pos().toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    Box(modifier.fillMaxWidth().height(3.dp).background(SC.SurfaceHighest)) { Box(Modifier.fillMaxWidth(frac).height(3.dp).background(SC.Primary)) }
+}
+
 /** Slim mini player with the progress line along its bottom edge. */
 @Composable
-fun MiniPlayer(ui: PlayerUi, onOpen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
+fun MiniPlayer(ui: PlayerUi, pos: () -> Long, onOpen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
     val song = ui.song ?: return
     Box(modifier.fillMaxWidth().background(SC.Surface).tap(onOpen, 0.995f)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -188,10 +215,7 @@ fun MiniPlayer(ui: PlayerUi, onOpen: () -> Unit, onToggle: () -> Unit, onNext: (
                 IconBtn("skip_next", "Next track", onNext, box = 44.dp, tint = SC.OnSurfaceVariant)
             }
         }
-        val frac = if (ui.durationMs > 0) (ui.positionMs.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(SC.SurfaceHighest)) {
-            Box(Modifier.fillMaxWidth(frac).height(4.dp).background(SC.Primary))
-        }
+        MiniProgress(pos, ui.durationMs, Modifier.align(Alignment.BottomStart))
     }
 }
 
@@ -204,22 +228,24 @@ val NavItems = listOf(
     NavItem("jam", "Jam", "group"),
 )
 
+/** Each item is one tap target: the whole quarter of the bar (icon, label and the space around them) with a ripple. */
 @Composable
 fun BottomNav(current: String?, onSelect: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().background(SC.SurfaceLow)) {
         Divider()
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth().height(68.dp)) {
             NavItems.forEach { item ->
                 val active = current == item.route
+                val pill by androidx.compose.animation.animateColorAsState(if (active) SC.Primary.copy(alpha = 0.2f) else Color.Transparent, tween(220), label = "pill")
+                val fg by androidx.compose.animation.animateColorAsState(if (active) SC.Primary else SC.OnSurfaceVariant, tween(220), label = "fg")
                 Column(
-                    Modifier.weight(1f).height(52.dp).tap({ onSelect(item.route) }, 0.95f, desc = item.label),
+                    Modifier.weight(1f).fillMaxHeight()
+                        .clickable(interactionSource = null, indication = androidx.compose.material3.ripple(bounded = true), role = androidx.compose.ui.semantics.Role.Tab) { onSelect(item.route) }
+                        .semantics { contentDescription = item.label },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    Box(
-                        Modifier.size(64.dp, 32.dp).clip(CircleShape).background(if (active) SC.Primary.copy(alpha = 0.2f) else Color.Transparent),
-                        contentAlignment = Alignment.Center,
-                    ) { MIcon(item.icon, 20.dp, if (active) SC.Primary else SC.OnSurfaceVariant, filled = active) }
-                    Txt(item.label, ST.LabelSm, if (active) SC.Primary else SC.OnSurfaceVariant)
+                    Box(Modifier.size(64.dp, 32.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) { MIcon(item.icon, 26.dp, fg, filled = active) }
+                    Txt(item.label, ST.LabelSm, fg)
                 }
             }
         }
@@ -228,9 +254,12 @@ fun BottomNav(current: String?, onSelect: (String) -> Unit) {
 
 /** Mini player on top of the nav bar, both on the same low surface, with the nav-bar inset below. */
 @Composable
-fun BottomChrome(ui: PlayerUi, route: String?, showNav: Boolean, onOpen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onNav: (String) -> Unit) {
+fun BottomChrome(ui: PlayerUi, player: com.zemx.soundly.player.PlayerController?, route: String?, showNav: Boolean, onOpen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onNav: (String) -> Unit) {
+    val posState = player?.pos?.collectAsState()
     Column(Modifier.fillMaxWidth().background(SC.SurfaceLow).navigationBarsPadding()) {
-        if (ui.song != null) MiniPlayer(ui, onOpen, onToggle, onNext)
+        androidx.compose.animation.AnimatedVisibility(ui.song != null, enter = androidx.compose.animation.expandVertically(tween(260)) + fadeIn(tween(200)), exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(150))) {
+            MiniPlayer(ui, { posState?.value ?: ui.positionMs }, onOpen, onToggle, onNext)
+        }
         if (showNav) BottomNav(route, onNav)
     }
 }

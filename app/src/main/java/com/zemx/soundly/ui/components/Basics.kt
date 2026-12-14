@@ -1,12 +1,20 @@
 package com.zemx.soundly.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -73,17 +80,37 @@ fun MIcon(name: String, size: Dp = 24.dp, tint: Color = LocalContentColor.curren
     }
 }
 
-/** Click with the Stitch "active:scale-*" feedback instead of a ripple. */
-fun Modifier.tap(onClick: (() -> Unit)?, scale: Float = 0.95f, enabled: Boolean = true, desc: String? = null): Modifier = composed {
-    val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) scale else 1f, spring(0.55f, Spring.StiffnessMedium), label = "tap")
-    this
-        .graphicsLayer { scaleX = s; scaleY = s }
-        .then(if (desc != null) Modifier.semantics { contentDescription = desc } else Modifier)
-        .then(if (onClick != null) Modifier.clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
+/** Press feedback as a spring scale drawn by a node: no recomposition and no `composed` allocation per item. */
+private data class ScaleIndication(val scale: Float) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = ScaleNode(interactionSource, scale)
 }
 
+private class ScaleNode(private val source: InteractionSource, private val to: Float) : Modifier.Node(), DrawModifierNode {
+    private val anim = Animatable(1f)
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            source.interactions.collect { i ->
+                when (i) {
+                    is PressInteraction.Press -> launch { anim.animateTo(to, spring(0.6f, Spring.StiffnessMedium)) }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> launch { anim.animateTo(1f, spring(0.5f, Spring.StiffnessMediumLow)) }
+                }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val s = anim.value
+        if (s == 1f) drawContent() else scale(s, s, center) { this@draw.drawContent() }
+    }
+}
+
+/** Click with the Stitch "active:scale-*" feedback instead of a ripple. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.tap(onClick: (() -> Unit)?, scale: Float = 0.95f, enabled: Boolean = true, desc: String? = null, onLongClick: (() -> Unit)? = null): Modifier =
+    this
+        .then(if (desc != null) Modifier.semantics { contentDescription = desc } else Modifier)
+        .then(if (onClick != null) Modifier.combinedClickable(interactionSource = null, indication = ScaleIndication(scale), enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick) else Modifier)
 
 @Composable
 fun IconBtn(

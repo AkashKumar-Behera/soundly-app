@@ -89,8 +89,9 @@ fun MoreBtn(desc: String, onClick: () -> Unit) = IconBtn("more_vert", desc, onCl
 
 /** Square 144dp shelf card: cover, title-md, label-md. */
 @Composable
-fun ShelfCard(title: String, subtitle: String, onClick: () -> Unit, cover: @Composable () -> Unit) {
-    Column(Modifier.width(144.dp).tap(onClick, 0.95f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun ShelfCard(title: String, subtitle: String, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, cover: @Composable () -> Unit) {
+    Column(Modifier.width(144.dp).tap(onClick, 0.95f, onLongClick = onLongClick), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(144.dp)) { cover() }
         Column {
             Txt(title, ST.TitleMd)

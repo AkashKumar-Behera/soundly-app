@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,14 +64,21 @@ fun Cover(song: Song?, modifier: Modifier = Modifier, shape: Shape = SS.Md) {
     } else HueBox(song?.hue ?: 220, modifier, shape)
 }
 
+/** The playlist cover the web builds: the first four song covers as a 2x2 mosaic (one cover when there are fewer than four). */
 @Composable
 fun PlaylistCover(pl: Playlist, modifier: Modifier = Modifier, shape: Shape = SS.Md) {
     val api = SoundlyApp.instance.api
-    if (pl.coverSongId != null && !pl.demo) {
+    val ids = pl.covers.take(4).ifEmpty { listOfNotNull(pl.coverSongId) }
+    if (ids.isNotEmpty() && !pl.demo) {
         Box(modifier.clip(shape).background(SC.SurfaceHigh)) {
-            AsyncImage(model = api.thumbUrl(pl.coverSongId), contentDescription = pl.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (ids.size < 4) AsyncImage(model = api.thumbUrl(ids[0]), contentDescription = pl.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                for (r in 0..1) androidx.compose.foundation.layout.Row(Modifier.weight(1f).fillMaxWidth()) {
+                    for (c in 0..1) AsyncImage(model = api.thumbUrl(ids[r * 2 + c]), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxSize())
+                }
+            }
         }
-    } else HueBox(pl.hue, modifier, shape)
+    } else HueBox(pl.hue, modifier, shape, icon = if (pl.id == "liked") "favorite" else null)
 }
 
 @Composable
@@ -84,23 +92,29 @@ fun Avatar(name: String, url: String?, modifier: Modifier = Modifier, hue: Int =
     }
 }
 
+private val tintCache = android.util.LruCache<String, Int>(80)
+
 /** Colour for the player, from the cover (Palette) or from the song's hue for generated covers. Animated. */
 @Composable
 fun rememberTint(song: Song?, enabled: Boolean): Tint {
     val context = LocalContext.current
-    var target by remember(song?.id, enabled) { mutableStateOf<Color?>(null) }
+    var target by remember(song?.id, enabled) { mutableStateOf<Color?>(song?.let { tintCache[it.id] }?.let { Color(it) }) }
     LaunchedEffect(song?.id, enabled) {
-        target = when {
-            !enabled || song == null -> null
-            song.hasThumb && !song.demo -> runCatching {
-                val res = context.imageLoader.execute(
-                    ImageRequest.Builder(context).data(SoundlyApp.instance.api.thumbUrl(song.id)).allowHardware(false).size(96).build(),
-                )
-                val bmp = ((res as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                bmp?.let { pickSwatch(it) }
-            }.getOrNull()
-            else -> Color.hsv(song.hue.toFloat() % 360f, 0.68f, 0.84f)
-        }
+        if (!enabled || song == null) { target = null; return@LaunchedEffect }
+        if (target != null) return@LaunchedEffect
+        target = if (song.hasThumb && !song.demo) {
+            // Decode and Palette both run off the main thread; the result is cached per song.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching {
+                    val res = context.imageLoader.execute(
+                        ImageRequest.Builder(context).data(SoundlyApp.instance.api.thumbUrl(song.id)).allowHardware(false).size(96).build(),
+                    )
+                    val bmp = ((res as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                    bmp?.let { pickSwatch(it) }
+                }.getOrNull()
+            }
+        } else Color.hsv(song.hue.toFloat() % 360f, 0.68f, 0.84f)
+        target?.let { tintCache.put(song.id, it.toArgb()) }
     }
     val color by animateColorAsState(target ?: SC.Primary, tween(600), label = "tint")
     val on by animateColorAsState(if (target == null) SC.OnPrimary else SC.OnTintCrimson, tween(600), label = "ontint")

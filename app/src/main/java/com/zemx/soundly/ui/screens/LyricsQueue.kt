@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.layout
@@ -45,19 +46,25 @@ import com.zemx.soundly.ui.theme.Tint
 @Composable
 fun LyricsScreen(vm: AppVm, onBack: () -> Unit, onMenu: () -> Unit) {
     val ui = vm.player.ui.collectAsStateCompat()
-    val tint = rememberTint(ui.song, vm.dynamicColor)
+    val tint = rememberTint(ui.song, true)
+    val posState = vm.player.pos.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val lyrics by produceState<Lyrics?>(null, ui.song?.id) { value = null; ui.song?.let { value = vm.loadLyrics(it) } }
-    LyricsContent(ui, tint, lyrics, onBack, onMenu, { vm.player.toggle() }, { f -> vm.player.seekTo((f * ui.durationMs).toLong()) }, onShare = {
-        vm.toast = "Select a line to share"
+    LyricsContent(ui, { posState.value }, tint, lyrics, onBack, onMenu, { vm.player.toggle() }, { f -> vm.player.seekTo((f * ui.durationMs).toLong()) }, onShare = {
+        val s = ui.song
+        val text = lyrics?.lines?.joinToString("\n") { it.text }.orEmpty()
+        val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${s?.title} · ${s?.artist}\n\n$text")
+        ctx.startActivity(android.content.Intent.createChooser(i, "Share lyrics"))
     }, onLineTap = { vm.player.seekTo(it) })
 }
 
 @Composable
-fun LyricsContent(ui: PlayerUi, tint: Tint, lyrics: Lyrics?, onBack: () -> Unit, onMenu: () -> Unit, onToggle: () -> Unit, onSeek: (Float) -> Unit, onShare: () -> Unit, onLineTap: (Long) -> Unit = {}) {
+fun LyricsContent(ui: PlayerUi, pos: () -> Long, tint: Tint, lyrics: Lyrics?, onBack: () -> Unit, onMenu: () -> Unit, onToggle: () -> Unit, onSeek: (Float) -> Unit, onShare: () -> Unit, onLineTap: (Long) -> Unit = {}) {
     val song = ui.song
     val lines = lyrics?.lines.orEmpty()
-    val posSec = ui.positionMs / 1000f
-    val current = if (lyrics?.synced == true) lines.indexOfLast { (it.timeSec ?: Float.MAX_VALUE) <= posSec }.coerceAtLeast(0) else -1
+    val synced = lyrics?.synced == true
+    // The line index only changes a few times a minute, so derive it and let the clock read stay inside this one State.
+    val current by androidx.compose.runtime.remember(lines, synced) { androidx.compose.runtime.derivedStateOf { if (synced) lines.indexOfLast { (it.timeSec ?: Float.MAX_VALUE) <= pos() / 1000f }.coerceAtLeast(0) else -1 } }
     val list = rememberLazyListState()
     LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem(current, scrollOffset = -220) }
     CompositionLocalProvider(LocalTint provides tint) {
@@ -92,8 +99,7 @@ fun LyricsContent(ui: PlayerUi, tint: Tint, lyrics: Lyrics?, onBack: () -> Unit,
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    val frac = if (ui.durationMs > 0) ui.positionMs.toFloat() / ui.durationMs else 0f
-                    WavySeekBar(frac, ui.playing, tint.color, onSeek)
+                    SeekBlock(pos, ui.durationMs, ui.playing, tint.color, onSeek)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         IconBtn("share", "Share lyric", onShare, bg = SC.Surface, iconSize = 20.dp)
                         MorphPlay(ui.playing, onToggle, tint, width = 64.dp, height = 56.dp)
@@ -168,5 +174,5 @@ internal fun QueuePreview() = SoundlyTheme { QueueContent(previewUi, {}, {}, {},
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
 internal fun LyricsPreview() = SoundlyTheme {
-    LyricsContent(PlayerUi(listOf(Demo.velvet), 0, true, 14_000, 228_000), Tint(SC.TintCrimson, SC.OnTintCrimson), Demo.lyrics, {}, {}, {}, {}, {})
+    LyricsContent(PlayerUi(listOf(Demo.velvet), 0, true, 14_000, 228_000), { 14_000 }, Tint(SC.TintCrimson, SC.OnTintCrimson), Demo.lyrics, {}, {}, {}, {}, {})
 }

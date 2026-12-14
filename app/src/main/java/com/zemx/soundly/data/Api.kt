@@ -25,15 +25,16 @@ import java.util.concurrent.TimeUnit
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
-private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+internal val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-private fun JsonElement?.obj(): JsonObject? = this as? JsonObject
-private fun JsonElement?.arr(): JsonArray? = this as? JsonArray
-private fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
-private fun JsonObject.int(k: String): Int? = (this[k] as? JsonPrimitive)?.let { it.intOrNull ?: it.doubleOrNull?.toInt() }
-private fun JsonObject.bool(k: String): Boolean = (this[k] as? JsonPrimitive)?.booleanOrNull ?: false
+internal fun JsonElement?.obj(): JsonObject? = this as? JsonObject
+internal fun JsonElement?.arr(): JsonArray? = this as? JsonArray
+internal fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+internal fun JsonObject.int(k: String): Int? = (this[k] as? JsonPrimitive)?.let { it.intOrNull ?: it.doubleOrNull?.toInt() }
+/** Accepts true/false and the 0/1 that raw SQL columns come back as (history rows send `hasThumb: 1`). */
+internal fun JsonObject.bool(k: String): Boolean = (this[k] as? JsonPrimitive)?.let { it.booleanOrNull ?: (it.doubleOrNull?.let { d -> d != 0.0 }) } ?: false
 
-private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
 /** Talks to the existing Soundly API. Auth is the same Bearer session token the Wear OS app uses. */
 class Api(private val session: Session) {
@@ -56,7 +57,7 @@ class Api(private val session: Session) {
     fun thumbUrl(songId: String) = "$base/api/thumb/$songId"
     fun streamUrl(songId: String) = "$base/api/stream/$songId"
 
-    private suspend fun call(method: String, path: String, body: JsonObject? = null): JsonElement = withContext(Dispatchers.IO) {
+    internal suspend fun call(method: String, path: String, body: JsonObject? = null): JsonElement = withContext(Dispatchers.IO) {
         val rb = when {
             body != null -> body.toString().toRequestBody("application/json".toMediaType())
             method == "GET" || method == "HEAD" -> null
@@ -76,7 +77,7 @@ class Api(private val session: Session) {
     }
 
     // ---------- mapping ----------
-    private fun hueOf(s: String): Int = (s.fold(7) { a, c -> a * 31 + c.code } and 0x7fffffff) % 360
+    fun hueOf(s: String): Int = (s.fold(7) { a, c -> a * 31 + c.code } and 0x7fffffff) % 360
 
     fun song(o: JsonObject): Song {
         val id = o.str("id") ?: o.str("songId") ?: ""
@@ -85,7 +86,7 @@ class Api(private val session: Session) {
             id = id, title = title, artist = o.str("artist") ?: "Unknown Artist", album = o.str("album") ?: "",
             durationSec = o.int("duration") ?: o.int("durationSec") ?: 0,
             hasThumb = o.bool("hasThumb"), youtubeId = o.str("youtubeId"), liked = o.bool("liked"),
-            hue = hueOf(id + title),
+            hue = hueOf(id + title), aac = o.bool("aac"),
         )
     }
 
@@ -120,7 +121,11 @@ class Api(private val session: Session) {
 
     suspend fun me(): UserInfo {
         val o = call("GET", "/api/me").obj()!!
-        return UserInfo(o.str("id") ?: "", o.str("name") ?: "", o.str("email") ?: "", o.str("role") ?: "member", o.str("avatarUrl"), o.bool("guest"))
+        return UserInfo(
+            o.str("id") ?: "", o.str("name") ?: "", o.str("email") ?: "", o.str("role") ?: "member", o.str("avatarUrl"), o.bool("guest"),
+            canRequestDirect = o.bool("canRequestDirect"), dailyLimit = o.int("dailyRequestLimit") ?: 0, requestsToday = o.int("requestsToday") ?: 0,
+            isPro = o.bool("isPro"), proUntil = o.str("proUntil"),
+        )
     }
 
     // ---------- library ----------
@@ -137,14 +142,18 @@ class Api(private val session: Session) {
         Playlist(
             id = o.str("id") ?: "", title = title, songCount = o.int("songCount") ?: 0,
             coverSongId = o.get("covers").arr()?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull },
+            covers = o.get("covers").arr().orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
             hue = o.int("hue") ?: hueOf(title), isOwner = o.bool("isOwner"), owner = o.str("ownerName") ?: "",
+            description = o.str("description") ?: "", isPublic = o.bool("isPublic"),
         )
     }
 
     suspend fun playlist(id: String): Pair<Playlist, List<Song>> {
         val o = call("GET", "/api/playlists/$id").obj()!!
         val title = o.str("title") ?: ""
-        val pl = Playlist(id, title, o.int("songCount") ?: 0, o.get("covers").arr()?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }, o.int("hue") ?: hueOf(title), o.bool("isOwner"), o.str("ownerName") ?: "")
+        val covers = o.get("covers").arr().orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        val pl = Playlist(id, title, o.int("songCount") ?: 0, covers.firstOrNull(), o.int("hue") ?: hueOf(title), o.bool("isOwner"), o.str("ownerName") ?: "",
+            covers = covers, description = o.str("description") ?: "", isPublic = o.bool("isPublic"))
         return pl to songs(o)
     }
 
@@ -166,17 +175,13 @@ class Api(private val session: Session) {
 
     suspend fun artists(): List<ArtistInfo> = call("GET", "/api/artists").obj()?.get("artists").arr().orEmpty().mapNotNull { e ->
         val o = e.obj() ?: return@mapNotNull null
-        ArtistInfo(o.str("name") ?: return@mapNotNull null, o.str("imageUrl"), o.int("songCount") ?: 0)
+        ArtistInfo(o.str("name") ?: return@mapNotNull null, o.str("imageUrl"), o.int("songCount") ?: 0, o.str("browseId"))
     }
 
     suspend fun categories(): List<String> = call("GET", "/api/categories").obj()?.get("categories").arr().orEmpty().mapNotNull { it.obj()?.str("label") }
     suspend fun categorySongs(label: String): List<Song> = songs(call("GET", "/api/categories/${enc(label).replace("+", "%20")}/songs"))
     suspend fun radio(songId: String): List<Song> =
-        call("GET", "/api/radio/$songId").obj()?.get("items").arr().orEmpty().mapNotNull { e ->
-            val o = e.obj() ?: return@mapNotNull null
-            val sid = o.str("songId") ?: return@mapNotNull null
-            Song(sid, o.str("title") ?: "", o.str("channel") ?: "", durationSec = o.int("durationSec") ?: 0, hasThumb = true, hue = hueOf(sid))
-        }
+        songs(call("GET", "/api/radio/$songId"))
 
     // ---------- lyrics ----------
     suspend fun lyrics(songId: String): Lyrics {
@@ -206,6 +211,8 @@ class Api(private val session: Session) {
             o.str("id") ?: "", o.str("title") ?: "", o.str("channel") ?: "", o.str("status") ?: "",
             o["progress"]?.let { (it as? JsonPrimitive)?.doubleOrNull?.let { d -> if (d <= 1.0) (d * 100).toInt() else d.toInt() } },
             o.int("etaSec"), o.int("ahead"), o.str("songId"), o.str("youtubeId"), o.str("createdAt") ?: "",
+            userName = o.str("userName") ?: "", rejectReason = o.str("rejectReason") ?: "", stage = o.str("stage") ?: "",
+            speedBps = (o["speedBps"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: 0L,
         )
     }
 

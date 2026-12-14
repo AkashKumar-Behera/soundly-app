@@ -13,6 +13,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import java.io.File
 
 /** Renders the @Preview composables headlessly so they can be compared with the Stitch screen.png files. Output dir from -Dshots=... */
@@ -55,6 +57,15 @@ class ShotTest {
     @Test fun settings() = shot("settings_dark") { SettingsPreview() }
     @Test fun downloads() = shot("downloads_dark") { DownloadsPreview() }
     @Test fun requests() = shot("song_request_status_dark") { RequestsPreview() }
-    @Test fun states() = shot("empty_loading_states_dark") { StatesPreview() }
+    private fun themed(mode: com.zemx.soundly.ui.theme.ThemeMode, body: @androidx.compose.runtime.Composable () -> Unit) = @androidx.compose.runtime.Composable {
+        com.zemx.soundly.ui.theme.SoundlyTheme(mode) {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(com.zemx.soundly.ui.theme.SC.Graphite)) { body(); com.zemx.soundly.ui.components.ThemeDecor(mode) }
+        }
+    }
+    @Test fun themeChristmas() = shot("theme_christmas_home", themed(com.zemx.soundly.ui.theme.ThemeMode.Christmas) { HomePreview() })
+    @Test fun themeHalloween() = shot("theme_halloween_home", themed(com.zemx.soundly.ui.theme.ThemeMode.Halloween) { HomePreview() })
+    @Test fun themeBatman() = shot("theme_batman_home", themed(com.zemx.soundly.ui.theme.ThemeMode.Batman) { HomePreview() })
+    @Test fun themeAmoled() = shot("theme_amoled_settings", themed(com.zemx.soundly.ui.theme.ThemeMode.Amoled) { SettingsPreview() })
+    @Test fun wrappedHist() = shot("downloads_empty") { DownloadsPreview() }
     @Test fun signin() = shot("signin") { SignInPreview() }
 }

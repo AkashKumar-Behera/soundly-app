@@ -7,6 +7,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -46,7 +47,7 @@ data class PlayerUi(
  * One player for the whole app. Real songs go through Media3 ExoPlayer (shared with [PlaybackService] for the
  * notification and lock screen). Demo songs have no audio, so they are simulated with a clock so the UI is alive offline.
  */
-class PlayerController(private val context: Context, private val api: Api, private val session: Session) {
+class PlayerController(private val context: Context, private val api: Api, private val session: Session, private val offline: com.zemx.soundly.data.OfflineStore) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val exo: ExoPlayer = ExoPlayer.Builder(context)
@@ -55,8 +56,41 @@ class PlayerController(private val context: Context, private val api: Api, priva
         .setHandleAudioBecomingNoisy(true)
         .build()
 
+    /**
+     * What the notification and lock screen talk to. It always offers previous and next (the plain ExoPlayer hides them when the
+     * queue has one song, which is why the notification had no Next button) and routes every command through this controller,
+     * so the demo clock, the Jam mirror and auto-play all see it.
+     */
+    val sessionPlayer: Player = object : ForwardingPlayer(exo) {
+        override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
+            .addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build()
+        override fun isCommandAvailable(command: Int): Boolean = when (command) {
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> true
+            else -> super.isCommandAvailable(command)
+        }
+        override fun hasNextMediaItem() = true
+        override fun hasPreviousMediaItem() = true
+        override fun seekToNext() = this@PlayerController.next()
+        override fun seekToNextMediaItem() = this@PlayerController.next()
+        override fun seekToPrevious() = this@PlayerController.previous()
+        override fun seekToPreviousMediaItem() = this@PlayerController.previous()
+        override fun play() = setPlaying(true)
+        override fun pause() = setPlaying(false)
+    }
+
+    /** Keep playing similar songs when the queue runs out (the web's "Autoplay"). */
+    var autoplay = true
+    private var extendedFor: String? = null
+
     private val _ui = MutableStateFlow(PlayerUi())
     val ui: StateFlow<PlayerUi> = _ui
+
+    /**
+     * The playback clock. It ticks four times a second on its own flow so only the seek bars redraw: [ui] changes only when the song,
+     * the queue or play/pause changes, which keeps every list and screen from recomposing while a song plays.
+     */
+    private val _pos = MutableStateFlow(0L)
+    val pos: StateFlow<Long> = _pos
 
     private var sim = false
     private var ticker: Job? = null
@@ -76,7 +110,10 @@ class PlayerController(private val context: Context, private val api: Api, priva
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (sim) return
                 flushPlay()
+                _pos.value = 0
+                stopKaraoke()
                 _ui.update { it.copy(index = exo.currentMediaItemIndex.coerceAtLeast(0), positionMs = 0, durationMs = durationOf(it, exo.currentMediaItemIndex)) }
+                extendQueue()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -91,7 +128,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
 
     private fun mediaItem(s: Song) = MediaItem.Builder()
         .setMediaId(s.id)
-        .setUri(api.streamUrl(s.id).toUri())
+        .setUri((offline.localFile(s.id)?.let { android.net.Uri.fromFile(it) }) ?: api.streamUrl(s.id).toUri())
         .setMediaMetadata(
             MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album.ifBlank { null })
                 .apply { if (s.hasThumb) setArtworkUri(api.thumbUrl(s.id).toUri()) }.build(),
@@ -109,6 +146,8 @@ class PlayerController(private val context: Context, private val api: Api, priva
         flushPlay()
         val i = index.coerceIn(songs.indices)
         sim = songs[i].demo
+        _pos.value = 0
+        stopKaraoke()
         _ui.update { it.copy(queue = songs, index = i, playing = true, positionMs = 0, durationMs = songs[i].durationSec * 1000L, source = source) }
         if (sim) {
             exo.stop(); exo.clearMediaItems()
@@ -120,15 +159,36 @@ class PlayerController(private val context: Context, private val api: Api, priva
             connectService()
         }
         startTicker()
+        extendQueue()
     }
 
-    fun toggle() {
+    fun toggle() = setPlaying(!_ui.value.playing)
+
+    fun setPlaying(target: Boolean) {
         val s = _ui.value
-        if (s.song == null) return
-        val target = !s.playing
+        if (s.song == null || s.playing == target) return
+        _ui.update { it.copy(positionMs = _pos.value) }
         if (sim) _ui.update { it.copy(playing = target) } else if (target) exo.play() else exo.pause()
-        onUserAction?.invoke(if (target) "resume" else "pause", s.positionMs)
+        onUserAction?.invoke(if (target) "resume" else "pause", _pos.value)
         startTicker()
+    }
+
+    /** Appends songs similar to the one playing once the queue is on its last song. */
+    private fun extendQueue() {
+        val s = _ui.value
+        val cur = s.song ?: return
+        if (!autoplay || cur.demo || sim || s.index < s.queue.size - 1 || extendedFor == cur.id || session.tokenValue == null) return
+        if (s.source == "Jam") return
+        extendedFor = cur.id
+        scope.launch {
+            val more = runCatching { api.radio(cur.id) }.getOrNull().orEmpty()
+            val have = _ui.value.queue.map { it.id }.toSet()
+            val fresh = more.filter { it.id !in have }.take(15)
+            if (fresh.isNotEmpty() && _ui.value.song?.id == cur.id) {
+                _ui.update { it.copy(queue = it.queue + fresh) }
+                exo.addMediaItems(fresh.map(::mediaItem))
+            }
+        }
     }
 
     fun next() {
@@ -140,29 +200,31 @@ class PlayerController(private val context: Context, private val api: Api, priva
                 s.repeat -> 0
                 else -> -1
             }
+            _pos.value = 0
             if (n < 0) _ui.update { it.copy(playing = false, positionMs = 0) }
             else _ui.update { it.copy(index = n, positionMs = 0, durationMs = durationOf(it, n)) }
-        } else exo.seekToNextMediaItem()
+        } else if (exo.hasNextMediaItem()) exo.seekToNextMediaItem() else if (s.repeat && s.queue.isNotEmpty()) exo.seekTo(0, 0) else exo.seekTo(0)
         onUserAction?.invoke("next", 0)
     }
 
     fun previous() {
         val s = _ui.value
-        if (s.positionMs > 3000 || s.index <= 0) seekTo(0)
-        else if (sim) _ui.update { it.copy(index = it.index - 1, positionMs = 0, durationMs = durationOf(it, it.index - 1)) }
+        if (_pos.value > 3000 || s.index <= 0) seekTo(0)
+        else if (sim) { _pos.value = 0; _ui.update { it.copy(index = it.index - 1, positionMs = 0, durationMs = durationOf(it, it.index - 1)) } }
         else exo.seekToPreviousMediaItem()
     }
 
     fun seekTo(ms: Long) {
         val m = ms.coerceAtLeast(0)
         if (!sim) exo.seekTo(m)
-        _ui.update { it.copy(positionMs = m) }
+        _pos.value = m
         onUserAction?.invoke("seek", m)
     }
 
     fun jumpTo(index: Int) {
         val s = _ui.value
         if (index !in s.queue.indices) return
+        _pos.value = 0
         if (sim) _ui.update { it.copy(index = index, positionMs = 0, durationMs = durationOf(it, index), playing = true) }
         else { exo.seekTo(index, 0); exo.play() }
         onUserAction?.invoke("jump:$index", 0)
@@ -192,6 +254,58 @@ class PlayerController(private val context: Context, private val api: Api, priva
         _ui.update { it.copy(queue = it.queue.toMutableList().also { q -> q.removeAt(index) }, index = if (index < it.index) it.index - 1 else it.index) }
     }
 
+    // ---------- karaoke ----------
+    data class Karaoke(val on: Boolean = false, val songId: String? = null, val mix: Float = 0f, val loading: Boolean = false)
+
+    private val _karaoke = MutableStateFlow(Karaoke())
+    val karaoke: StateFlow<Karaoke> = _karaoke
+    private var vocals: ExoPlayer? = null
+    private var music: ExoPlayer? = null
+
+    private fun stemPlayer(songId: String, which: String): ExoPlayer = ExoPlayer.Builder(context)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(OkHttpDataSource.Factory(api.client)))
+        .build().also { it.setMediaItem(MediaItem.fromUri("${api.base}/api/stem/$songId/$which".toUri())); it.prepare() }
+
+    /** Two extra tracks (vocals, instrumental) follow the song; the song itself goes quiet once both are buffered. */
+    fun startKaraoke(songId: String) {
+        stopKaraoke()
+        vocals = stemPlayer(songId, "vocals"); music = stemPlayer(songId, "instrumental")
+        _karaoke.value = Karaoke(true, songId, 0f, loading = true)
+        applyMix()
+    }
+
+    fun stopKaraoke() {
+        vocals?.release(); music?.release(); vocals = null; music = null
+        exo.volume = 1f
+        if (_karaoke.value.on) _karaoke.value = Karaoke()
+    }
+
+    /** -1 = only vocals, 0 = both, +1 = only the music. */
+    fun setKaraokeMix(m: Float) {
+        _karaoke.update { it.copy(mix = if (kotlin.math.abs(m) < 0.06f) 0f else m.coerceIn(-1f, 1f)) }
+        applyMix()
+    }
+
+    private fun applyMix() {
+        val m = _karaoke.value.mix
+        vocals?.volume = if (m <= 0) 1f else 1f - m
+        music?.volume = if (m >= 0) 1f else 1f + m
+    }
+
+    private fun followKaraoke() {
+        val v = vocals ?: return
+        val mu = music ?: return
+        val ready = v.playbackState == Player.STATE_READY && mu.playbackState == Player.STATE_READY
+        if (!ready) { if (exo.volume == 0f) exo.volume = 1f; return }
+        if (_karaoke.value.loading) _karaoke.update { it.copy(loading = false) }
+        exo.volume = 0f
+        val t = exo.currentPosition
+        for (p in listOf(v, mu)) {
+            if (exo.isPlaying != p.isPlaying) p.playWhenReady = exo.isPlaying
+            if (kotlin.math.abs(p.currentPosition - t) > 350) p.seekTo(t)
+        }
+    }
+
     fun setLiked(songId: String, liked: Boolean) {
         _ui.update { st -> st.copy(queue = st.queue.map { if (it.id == songId) it.copy(liked = liked) else it }) }
     }
@@ -216,10 +330,13 @@ class PlayerController(private val context: Context, private val api: Api, priva
                 if (reportedSong != cur.id) { flushPlay(); reportedSong = cur.id }
                 listenedMs += 250
                 if (sim) {
-                    val np = s.positionMs + 250
-                    if (s.durationMs > 0 && np >= s.durationMs) next() else _ui.update { it.copy(positionMs = np) }
+                    val np = _pos.value + 250
+                    if (s.durationMs > 0 && np >= s.durationMs) next() else _pos.value = np
                 } else {
-                    _ui.update { it.copy(positionMs = exo.currentPosition.coerceAtLeast(0), durationMs = if (exo.duration > 0) exo.duration else it.durationMs) }
+                    _pos.value = exo.currentPosition.coerceAtLeast(0)
+                    val d = exo.duration
+                    if (d > 0 && d != s.durationMs) _ui.update { it.copy(durationMs = d) }
+                    followKaraoke()
                 }
             }
         }

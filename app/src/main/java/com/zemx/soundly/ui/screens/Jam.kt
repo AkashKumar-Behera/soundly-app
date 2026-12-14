@@ -1,5 +1,6 @@
 package com.zemx.soundly.ui.screens
 
+import com.zemx.soundly.nav.Routes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -52,23 +53,49 @@ import com.zemx.soundly.ui.theme.ST
 import com.zemx.soundly.ui.theme.SoundlyTheme
 
 @Composable
-fun JamScreen(vm: AppVm) {
+fun JamScreen(vm: AppVm, go: (String) -> Unit) {
     var inviteOpen by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
+    var membersOpen by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    ScrollTopEffect(vm, Routes.Jam, state)
     val jam = vm.jam
+    val link = "${vm.api.base}/room/${jam?.code.orEmpty()}"
+    fun copy(label: String, text: String) {
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text)); vm.say("$label copied")
+    }
+    val menu = if (jam == null) listOf(
+        MenuEntry("Start a Jam", "play_circle", vm::createJam),
+        MenuEntry("Jam notifications", "notifications", { go(Routes.Notifications) }),
+    ) else listOf(
+        MenuEntry("Copy code", "tag", { copy("Code", "SND-${jam.code}") }),
+        MenuEntry("Copy link", "link", { copy("Link", link) }),
+        MenuEntry("Share invite", "share", { inviteOpen = true }),
+        MenuEntry("Members (${jam.members.size.coerceAtLeast(1)})", "group", { membersOpen = true }),
+        MenuEntry("Jam notifications", "notifications", { go(Routes.Notifications) }),
+        MenuEntry("Leave Jam", "logout", vm::leaveJam),
+    )
     JamContent(
-        jam = jam, me = vm.user.name, error = vm.jamError,
+        jam = jam, me = vm.user.name, error = vm.jamError, menu = menu, state = state,
         onStart = vm::createJam, onInvite = { inviteOpen = true }, onLeave = vm::leaveJam, onAdd = { addOpen = true },
         onPlay = vm::jamPlayQueue, onJoin = vm::joinJam,
     )
     if (inviteOpen) InviteSheet(vm, jam?.code ?: "", onDismiss = { inviteOpen = false })
     if (addOpen) AddTrackSheet(vm, onDismiss = { addOpen = false })
+    if (membersOpen && jam != null) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { membersOpen = false }, containerColor = SC.SurfaceHigh, shape = SS.Xl,
+        title = { Txt("In this Jam", ST.HeadlineMd) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { jam.members.ifEmpty { listOf(JamMember("me", vm.user.name)) }.forEachIndexed { i, m -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Avatar(m.name, null, Modifier.size(40.dp), hue = 150 + i * 90); Txt(if (m.name == vm.user.name) "${m.name} (you)" else m.name, ST.TitleMd) } } } },
+        confirmButton = { Txt("Close", ST.LabelLg, SC.Primary, Modifier.tap({ membersOpen = false }, 0.95f).padding(12.dp)) },
+    )
 }
 
 @Composable
-fun JamContent(jam: JamState?, me: String, error: String?, onStart: () -> Unit, onInvite: () -> Unit, onLeave: () -> Unit, onAdd: () -> Unit, onPlay: (Int) -> Unit, onJoin: (String) -> Unit = {}) {
-    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 32.dp)) {
-        item { LargeHeader("Jam", end = { IconBtn("more_vert", "Jam settings", {}, tint = SC.OnSurfaceVariant) }) }
+fun JamContent(jam: JamState?, me: String, error: String?, menu: List<MenuEntry>, state: androidx.compose.foundation.lazy.LazyListState, onStart: () -> Unit, onInvite: () -> Unit, onLeave: () -> Unit, onAdd: () -> Unit, onPlay: (Int) -> Unit, onJoin: (String) -> Unit = {}) {
+    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 32.dp)) {
+        item { LargeHeader("Jam", end = { MoreMenu("Jam options", menu) }) }
         item {
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
                 if (jam == null) {
@@ -263,7 +290,7 @@ private fun AddTrackSheet(vm: AppVm, onDismiss: () -> Unit) {
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
 internal fun JamPreview() = SoundlyTheme {
-    JamContent(JamState("SND482", listOf(JamMember("1", "Akash"), JamMember("2", "Maya")), listOf(Demo.nocturne, Demo.velvet, Demo.midnight), 0, true, true), "Akash", null, {}, {}, {}, {}, {})
+    JamContent(JamState("SND482", listOf(JamMember("1", "Akash"), JamMember("2", "Maya")), listOf(Demo.nocturne, Demo.velvet, Demo.midnight), 0, true, true), "Akash", null, emptyList(), androidx.compose.foundation.lazy.rememberLazyListState(), {}, {}, {}, {}, {})
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF161619, widthDp = 412, heightDp = 884)

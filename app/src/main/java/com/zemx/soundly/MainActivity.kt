@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.Color
 import com.zemx.soundly.nav.AppShell
 import com.zemx.soundly.ui.theme.SC
 import com.zemx.soundly.ui.theme.SoundlyTheme
+import com.zemx.soundly.ui.theme.ThemeMode
+import com.zemx.soundly.ui.components.rememberTint
+import androidx.compose.runtime.collectAsState
 import androidx.activity.SystemBarStyle
 
 class MainActivity : ComponentActivity() {
@@ -37,7 +40,10 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("soundly_ui", MODE_PRIVATE)
         val firstRun = !prefs.getBoolean("welcome_seen", false) && vm.session.tokenValue == null
         setContent {
-            SoundlyTheme {
+            val song = vm.player.ui.collectAsState().value.song
+            val tint = rememberTint(song, vm.themeMode == ThemeMode.Dynamic)
+            val accent = if (song != null && vm.themeMode == ThemeMode.Dynamic) tint.color else null
+            SoundlyTheme(vm.themeMode, accent) {
                 Box(Modifier.fillMaxSize().background(SC.Graphite)) {
                     AppShell(vm, startOnSignIn = firstRun, onWelcomeSeen = { prefs.edit().putBoolean("welcome_seen", true).apply() })
                 }

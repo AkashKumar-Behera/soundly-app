@@ -1,6 +1,9 @@
 package com.zemx.soundly.ui.screens
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.lazy.items
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -11,14 +14,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,33 +42,69 @@ import androidx.compose.ui.unit.dp
 import com.zemx.soundly.AppVm
 import com.zemx.soundly.data.Demo
 import com.zemx.soundly.data.Playlist
+import com.zemx.soundly.nav.Routes
 import com.zemx.soundly.ui.components.*
 import com.zemx.soundly.ui.theme.SC
 import com.zemx.soundly.ui.theme.SS
 import com.zemx.soundly.ui.theme.ST
 import com.zemx.soundly.ui.theme.SoundlyTheme
 
+private fun sorted(list: List<Playlist>, how: String) = when (how) {
+    "alpha" -> list.sortedBy { it.title.lowercase() }
+    "count" -> list.sortedByDescending { it.songCount }
+    else -> list
+}
+
 @Composable
-fun LibraryScreen(vm: AppVm, onDownloads: () -> Unit, onPlaylist: (String) -> Unit, onSearch: () -> Unit, onRequests: () -> Unit) {
+fun LibraryScreen(vm: AppVm, go: (String) -> Unit) {
+    val state = rememberLazyGridState()
+    ScrollTopEffect(vm, Routes.Library, state)
+    val saved by vm.offline.songs.collectAsState()
+    val bytes by vm.offline.usedBytes.collectAsState()
+    var importOpen by remember { mutableStateOf(false) }
+    val lists = sorted(vm.playlists, vm.libSort)
     LibraryContent(
-        playlists = vm.playlists, demo = !vm.live, likedCount = vm.likes.size,
-        onDownloads = onDownloads, onPlaylist = { onPlaylist(it.id) }, onSearch = onSearch,
-        onNew = { vm.createPlaylistOpen = true }, onImport = onRequests,
+        playlists = lists, live = vm.live, likedCount = vm.likes.size, grid = vm.libGrid, sort = vm.libSort, state = state,
+        downloadsText = if (vm.live) (if (saved.isEmpty()) "Nothing saved offline yet" else "${saved.size} offline songs · ${formatBytes(bytes)}") else "42 offline songs · 1.4 GB",
+        onDownloads = { go(Routes.Storage) }, onPlaylist = { go(Routes.playlist(it.id)) }, onLiked = { go(Routes.playlist("liked")) },
+        onSearch = { go(Routes.Search) }, onNew = { vm.createPlaylistOpen = true }, onImport = { importOpen = true },
+        onGrid = vm::updateLibGrid, onSort = vm::updateLibSort, onGo = go, initiallyOpen = false,
     )
+    if (importOpen) ImportSheet(vm, onDismiss = { importOpen = false }, onOpen = { importOpen = false; go(Routes.playlist(it)) })
 }
 
 @Composable
 fun LibraryContent(
-    playlists: List<Playlist>, demo: Boolean, likedCount: Int,
-    onDownloads: () -> Unit, onPlaylist: (Playlist) -> Unit, onSearch: () -> Unit, onNew: () -> Unit, onImport: () -> Unit,
-    initiallyOpen: Boolean = true,
+    playlists: List<Playlist>, live: Boolean, likedCount: Int, grid: Boolean, sort: String, state: LazyGridState, downloadsText: String,
+    onDownloads: () -> Unit, onPlaylist: (Playlist) -> Unit, onLiked: () -> Unit, onSearch: () -> Unit, onNew: () -> Unit, onImport: () -> Unit,
+    onGrid: (Boolean) -> Unit, onSort: (String) -> Unit, onGo: (String) -> Unit, initiallyOpen: Boolean = false,
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(initiallyOpen) }
+    val menu = listOf(
+        MenuEntry("Sort: recently added", "schedule", { onSort("recent") }, sort == "recent"),
+        MenuEntry("Sort: A to Z", "sort_by_alpha", { onSort("alpha") }, sort == "alpha"),
+        MenuEntry("Sort: most songs", "format_list_numbered", { onSort("count") }, sort == "count"),
+        MenuEntry(if (grid) "Show as list" else "Show as grid", if (grid) "view_list" else "grid_view", { onGrid(!grid) }),
+        MenuEntry("Create playlist", "playlist_add", onNew),
+        MenuEntry("Import YouTube playlist", "download", onImport),
+    )
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
-            item { LargeHeader("Library", end = { IconBtn("search", "Search library", onSearch) }) }
-            item {
-                Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        LazyVerticalGrid(
+            GridCells.Fixed(if (grid) 2 else 1), Modifier.fillMaxSize(), state,
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 120.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(if (grid) 20.dp else 0.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.layoutBleedX(24.dp)) { LargeHeader("Library", end = { Row { IconBtn("search", "Search library", onSearch); MoreMenu("Library options", menu, tint = SC.OnSurface) } }) }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("Artists" to Routes.Artists, "History" to Routes.History, "Requests" to Routes.Requests, "Wrapped" to Routes.Wrapped).size) { i ->
+                            val (t, r) = listOf("Artists" to Routes.Artists, "History" to Routes.History, "Requests" to Routes.Requests, "Wrapped" to Routes.Wrapped)[i]
+                            Pill(t, { onGo(r) }, kind = 2, height = 40.dp, hPad = 18.dp, textStyle = ST.LabelLg)
+                        }
+                    }
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(SS.Lg).background(SC.Surface).tap(onDownloads, 0.98f).padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
@@ -67,28 +113,40 @@ fun LibraryContent(
                             Box(Modifier.size(40.dp).clip(SS.Md).background(SC.SurfaceHigh), contentAlignment = Alignment.Center) { MIcon("download_done", 20.dp, SC.Primary) }
                             Column {
                                 Txt("Downloads", ST.TitleMd)
-                                Txt(if (demo) "42 offline songs · 1.4 GB" else "$likedCount liked songs · offline soon", ST.LabelMd, SC.OnSurfaceVariant)
+                                Txt(downloadsText, ST.LabelMd, SC.OnSurfaceVariant)
                             }
                         }
                         MIcon("chevron_right", 20.dp, SC.OnSurfaceVariant)
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionTitle("Playlists")
-                        if (playlists.isEmpty()) EmptyBlock("queue_music", "No playlists yet", "Create one to start collecting songs.", "New playlist", onNew)
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(SS.Lg).background(SC.Surface).tap(onLiked, 0.98f).padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            HueBox(340, Modifier.size(40.dp), SS.Md, icon = "favorite")
+                            Column { Txt("Liked Songs", ST.TitleMd); Txt(if (live) songCountText(likedCount) else "Playlist", ST.LabelMd, SC.OnSurfaceVariant) }
+                        }
+                        MIcon("chevron_right", 20.dp, SC.OnSurfaceVariant)
                     }
+                    SectionTitle("Playlists")
+                    if (playlists.isEmpty()) EmptyBlock("queue_music", "No playlists yet", "Create one to start collecting songs.", "New playlist", onNew)
                 }
             }
-            items(playlists.size) { i ->
-                val pl = playlists[i]
-                Column(Modifier.padding(horizontal = 24.dp)) {
-                    if (i > 0) Divider()
+            if (grid) items(playlists, key = { it.id }) { pl ->
+                Column(Modifier.animateItem().tap({ onPlaylist(pl) }, 0.96f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlaylistCover(pl, Modifier.fillMaxWidth().aspectRatio(1f), SS.Lg)
+                    Column { Txt(pl.title, ST.TitleMd); Txt("Playlist · ${songCountText(pl.songCount)}", ST.LabelMd, SC.OnSurfaceVariant) }
+                }
+            } else items(playlists, key = { it.id }) { pl ->
+                Column(Modifier.animateItem()) {
+                    Divider()
                     PlaylistRow(pl, "Playlist · ${songCountText(pl.songCount)}", { onPlaylist(pl) })
                 }
             }
         }
-        // FAB menu (expanded in the design)
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 36.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AnimatedVisibility(menuOpen, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+        // FAB menu
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AnimatedVisibility(menuOpen, enter = fadeIn(tween(160)) + scaleIn(tween(200), 0.8f), exit = fadeOut(tween(120)) + scaleOut(tween(140), 0.8f)) {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FabItem("playlist_add", "New playlist") { menuOpen = false; onNew() }
                     FabItem("download", "Import") { menuOpen = false; onImport() }
@@ -101,6 +159,15 @@ fun LibraryContent(
     }
 }
 
+/** Lets a header drawn for full width sit inside a padded grid. */
+private fun Modifier.layoutBleedX(pad: androidx.compose.ui.unit.Dp): Modifier = this.then(
+    Modifier.layout { m, c ->
+        val w = c.maxWidth + (pad * 2).roundToPx()
+        val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+        layout(c.maxWidth, p.height) { p.place(-pad.roundToPx(), 0) }
+    },
+)
+
 @Composable
 private fun FabItem(icon: String, label: String, onClick: () -> Unit) {
     Row(
@@ -112,9 +179,15 @@ private fun FabItem(icon: String, label: String, onClick: () -> Unit) {
     }
 }
 
+fun formatBytes(b: Long): String = when {
+    b >= 1L shl 30 -> String.format("%.1f GB", b / (1L shl 30).toDouble())
+    b >= 1L shl 20 -> String.format("%.0f MB", b / (1L shl 20).toDouble())
+    b >= 1L shl 10 -> String.format("%.0f KB", b / 1024.0)
+    else -> "$b B"
+}
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
 internal fun LibraryPreview() = SoundlyTheme {
-    LibraryContent(Demo.playlists, true, 0, {}, {}, {}, {}, {})
+    LibraryContent(Demo.playlists, false, 0, false, "recent", rememberLazyGridState(), "42 offline songs · 1.4 GB", {}, {}, {}, {}, {}, {}, {}, {}, {}, initiallyOpen = true)
 }
