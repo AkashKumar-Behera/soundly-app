@@ -7,6 +7,7 @@ import com.zemx.soundly.data.Api
 import com.zemx.soundly.data.Session
 import com.zemx.soundly.player.PlayerController
 import okhttp3.OkHttpClient
+import kotlinx.coroutines.launch
 
 class SoundlyApp : Application(), ImageLoaderFactory {
     lateinit var session: Session
@@ -28,6 +29,11 @@ class SoundlyApp : Application(), ImageLoaderFactory {
         offline = com.zemx.soundly.data.OfflineStore(this, api, session)
         songCache = com.zemx.soundly.data.SongCache(this, session)
         player = PlayerController(this, api, session, offline, songCache)
+        // Keep the widget in step with what plays (only when the song or play state changes).
+        kotlinx.coroutines.MainScope().launch {
+            var last = ""
+            player.ui.collect { u -> val k = "${u.song?.id}|${u.playing}"; if (k != last) { last = k; runCatching { com.zemx.soundly.widget.refreshWidget(this@SoundlyApp) } } }
+        }
     }
 
     /** Covers come from /api/thumb which needs the session token; the Api client adds it for our host only. */

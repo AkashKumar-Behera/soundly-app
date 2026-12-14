@@ -198,6 +198,7 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
             Box(Modifier.fillMaxSize().background(SC.Graphite)) { SignInScreen(vm, onDone = { onWelcomeSeen(); showSignIn = false }) }
         }
 
+        if (vm.alarmOpen) AlarmSheet(vm) { vm.alarmOpen = false }
         if (vm.playbackOpen) PlaybackSheet(vm) { vm.playbackOpen = false }
         if (vm.sleepOpen) SleepSheet(vm) { vm.sleepOpen = false }
         if (vm.devicesOpen) DevicesSheet(vm) { vm.devicesOpen = false }

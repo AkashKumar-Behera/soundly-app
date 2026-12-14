@@ -1,5 +1,6 @@
 package com.zemx.soundly.ui.screens
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -67,6 +68,18 @@ fun PlaybackSheet(vm: AppVm, onDismiss: () -> Unit) {
             Txt("Gapless playback is always on. Fade: ${if (fade.toInt() == 0) "off" else "${fade.toInt()} s"} (the end of a song fades out as the next fades in, one player; not an overlap)", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3)
             Sl(fade, 0f..12f, { fade = it; vm.session.fadeSec = it.toInt() }, steps = 11)
 
+            SectionTitle("Behind the player")
+            var visual by remember { mutableStateOf(vm.session.visualMode) }
+            val micAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> if (ok) { visual = "visualizer"; vm.session.visualMode = "visualizer" } else vm.say("The visualizer needs the microphone permission") }
+            val ctx2 = androidx.compose.ui.platform.LocalContext.current
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("off" to "Off", "animated" to "Animated cover", "visualizer" to "Visualizer")) { (k, l) ->
+                    Pill(l, {
+                        if (k == "visualizer" && androidx.core.content.ContextCompat.checkSelfPermission(ctx2, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) micAsk.launch(android.Manifest.permission.RECORD_AUDIO)
+                        else { visual = k; vm.session.visualMode = k }
+                    }, kind = if (visual == k) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd)
+                }
+            }
             SectionTitle("Streaming")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(listOf("auto", "normal", "high")) { q -> Pill(q.replaceFirstChar { it.uppercase() }, { quality = q; vm.session.quality = q }, kind = if (quality == q) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
             Txt("Quality applies where the source offers it. The Soundly server serves one file per song today, so this changes nothing there yet.", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 3)
@@ -105,3 +118,54 @@ fun SleepSheet(vm: AppVm, onDismiss: () -> Unit) {
 }
 
 private fun Modifier.androidx_bg(): Modifier = this.then(Modifier.background(SC.SurfaceHigh, SS.Full).padding(horizontal = 16.dp, vertical = 12.dp))
+
+/** Settings > Alarm: time, days, what to play, volume ramp and snooze. See README for battery-saver caveats. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AlarmSheet(vm: AppVm, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val s = vm.session
+    var on by remember { mutableStateOf(s.alarmOn) }
+    var minutes by remember { mutableIntStateOf(s.alarmMinutes) }
+    var days by remember { mutableIntStateOf(s.alarmDays) }
+    var source by remember { mutableStateOf(s.alarmSource) }
+    var ramp by remember { mutableFloatStateOf(s.alarmRampSec.toFloat()) }
+    var snooze by remember { mutableIntStateOf(s.alarmSnooze) }
+    var picking by remember { mutableStateOf(false) }
+    fun save() { s.alarmOn = on; s.alarmMinutes = minutes; s.alarmDays = days; s.alarmSource = source; s.alarmRampSec = ramp.toInt(); s.alarmSnooze = snooze; com.zemx.soundly.alarm.Alarm.schedule(ctx, s) }
+    val names = listOf("M", "T", "W", "T", "F", "S", "S")
+    ModalBottomSheet(
+        onDismissRequest = { save(); onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = SC.Surface, shape = SS.SheetTop, scrimColor = SC.Scrim.copy(alpha = 0.6f), dragHandle = null, contentWindowInsets = { WindowInsets(0) },
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
+            Txt("Alarm", ST.HeadlineMd)
+            SettingRow("alarm", "Wake-up alarm", com.zemx.soundly.alarm.Alarm.nextTrigger(minutes, days)?.let { "Next: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(it)) } ?: "Pick a day", trailing = { SoundlySwitch(on, { on = it; save() }, "Alarm") })
+            Txt("%02d:%02d".format(minutes / 60, minutes % 60), ST.DisplayLgMobile, SC.Primary, Modifier.tap({ picking = true }, 0.97f))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                names.forEachIndexed { i, n -> Pill(n, { days = days xor (1 shl i); save() }, Modifier.weight(1f), kind = if (days shr i and 1 == 1) 0 else 1, height = 40.dp, hPad = 0.dp, textStyle = ST.LabelMd) }
+            }
+            Txt("Plays", ST.LabelLg)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { Pill("Liked songs", { source = "liked"; save() }, kind = if (source == "liked") 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) }
+                item { Pill("Recently played", { source = "recent"; save() }, kind = if (source == "recent") 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) }
+                vm.player.ui.value.song?.takeIf { !it.demo }?.let { cur -> item { Pill("Song playing now", { source = cur.id; s.alarmSongTitle = cur.title; save() }, kind = if (source == cur.id) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
+            }
+            if (source != "liked" && source != "recent") Txt("Song: ${s.alarmSongTitle.ifBlank { "chosen song" }}", ST.LabelMd, SC.OnSurfaceVariant)
+            Txt("Volume ramp: ${ramp.toInt()} s", ST.LabelLg); Sl(ramp, 5f..120f, { ramp = it }, steps = 0)
+            Txt("Snooze", ST.LabelLg)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(listOf(5, 9, 10, 15)) { m -> Pill("$m min", { snooze = m; save() }, kind = if (snooze == m) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
+            Txt("If the song cannot load (offline), the phone's alarm tone plays instead. On Xiaomi/MIUI and other battery savers, allow Soundly to run in the background and autostart so the alarm can fire.", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 5)
+        }
+    }
+    if (picking) {
+        val st = androidx.compose.material3.rememberTimePickerState(minutes / 60, minutes % 60, true)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { picking = false }, containerColor = SC.SurfaceHigh,
+            text = { androidx.compose.material3.TimePicker(st) },
+            confirmButton = { Txt("Set", ST.LabelLg, SC.Primary, Modifier.tap({ minutes = st.hour * 60 + st.minute; picking = false; save() }, 0.95f).padding(12.dp)) },
+            dismissButton = { Txt("Cancel", ST.LabelLg, SC.OnSurface, Modifier.tap({ picking = false }, 0.95f).padding(12.dp)) },
+        )
+    }
+}

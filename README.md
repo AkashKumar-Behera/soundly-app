@@ -103,3 +103,10 @@ Nothing secret is in the repo. "Preview as guest" uses the read-only guest sessi
 - Jam chat is built but off (`JamChat.ENABLED`) until the room server relays chat: `deploy/README-jam-chat.md`.
 - Cache size limits (Settings > Downloads and storage) apply on the next app start; Clear works at once.
 - Not verified without a device: Assistant voice commands, Android Auto, lock screen art, install flow, real YouTube playback, scroll feel at 120 Hz, ripple and slide feel.
+
+## Round 4 (K1 to K18, L1)
+- Portrait only (L1). Landscape is not built.
+- Devices (K2) speak the web's own protocol on `/api/live`; no server change was needed. "Play together" (clock-synced) is not in the app.
+- Crash reports, sleep timer, equalizer, fade, queue drag/swipe, search suggestions and voice, share links, widget, alarm, mood mixes, backdrop/visualizer are in. Friends (K17) and Jam chat (J25) are built but off; specs in `deploy/`.
+- Alarm: Android may stop alarms on battery-saver phones (Xiaomi/MIUI, OnePlus, Samsung "sleeping apps"). Allow autostart and unrestricted battery for Soundly.
+- Android Auto (K7): the browse tree exists (Recent, Liked, Playlists, search); not tested with a head unit or the Desktop Head Unit.

@@ -114,6 +114,8 @@ fun NowPlayingContent(
         Box(Modifier.fillMaxSize().background(SC.Graphite)) {
             // Dynamic album-art wash: h-80, tint at 20%
             Box(Modifier.fillMaxWidth().height(320.dp).background(tint.color.copy(alpha = 0.2f)))
+            val app = com.zemx.soundly.SoundlyApp.instance
+            if (!app.session.dataSaver) com.zemx.soundly.ui.components.PlayerBackdrop(app.session.visualMode, tint.color, ui.playing, app.player.exo.audioSessionId)
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp)) {
                 TopRow(
                     Modifier.offset12(), horizontalPadding = 0.dp,

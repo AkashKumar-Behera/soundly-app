@@ -6,4 +6,5 @@
     <string name="sc_search_long">Search Soundly</string>
     <string name="sc_jam">Jam</string>
     <string name="sc_jam_long">Listen together</string>
+    <string name="widget_desc">Cover, title and playback buttons</string>
 </resources>

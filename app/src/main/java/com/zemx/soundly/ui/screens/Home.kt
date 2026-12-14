@@ -49,7 +49,7 @@ class Quick(val title: String, val cover: @Composable () -> Unit, val onClick: (
 class HomeState(
     val greeting: String, val avatarName: String, val avatarUrl: String?, val live: Boolean,
     val quick: List<Quick>, val recent: List<Song>, val playlists: List<Playlist>, val made: List<Song>, val added: List<Song>,
-    val similarA: Pair<Song, List<Song>>?, val similarB: Pair<Song, List<Song>>?, val loading: Boolean, val wrappedYear: Int? = null,
+    val similarA: Pair<Song, List<Song>>?, val similarB: Pair<Song, List<Song>>?, val loading: Boolean, val wrappedYear: Int? = null, val moods: List<com.zemx.soundly.data.MoodMix> = emptyList(),
 )
 
 @Composable
@@ -68,7 +68,8 @@ fun HomeScreen(vm: AppVm, go: (String) -> Unit) {
     HomeContent(
         HomeState(
             "${greeting()}, $first", first, vm.user.avatarUrl, vm.live, quick, vm.recent, vm.homePlaylists, vm.madeForYou, vm.recentlyAdded,
-            vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(), if (vm.user.isAdmin) (com.zemx.soundly.util.WrappedWindow.openYear() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) else com.zemx.soundly.util.WrappedWindow.openYear(),
+            vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(), wrappedYear = if (vm.user.isAdmin) (com.zemx.soundly.util.WrappedWindow.openYear() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) else com.zemx.soundly.util.WrappedWindow.openYear(),
+            moods = vm.moodMixes,
         ),
         state, onProfile = { go(Routes.Profile) }, onWrapped = { go(Routes.Wrapped) }, onPlay = play,
         onSong = { vm.optionsSong = it },
@@ -132,6 +133,13 @@ private fun HomeContent(
         s.similarA?.let { (seed, list) -> item { SongShelf("Because you played ${seed.title}", list, "Because you played", onPlay, onSong) } }
         if (s.recent.isNotEmpty()) item { SongShelf("Recently played", s.recent, "Recently played", onPlay, onSong, "See all", onSeeAllRecent) }
         s.similarB?.let { (seed, list) -> item { SongShelf("Because you played ${seed.title}", list, "Because you played", onPlay, onSong) } }
+        if (s.moods.isNotEmpty()) item(key = "moods") {
+            CarouselShelf("Mixes for now", s.moods) { m, mod ->
+                Box(mod.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.hsv(m.hue.toFloat(), 0.55f, 0.55f), Color.hsv((m.hue + 40f) % 360f, 0.6f, 0.3f)))).tap({ onPlay(m.songs, 0, m.title) }, 0.98f, desc = "Play ${m.title}")) {
+                    Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) { Txt(m.title, ST.HeadlineMd, Color.White); Txt("${m.songs.size} songs", ST.LabelMd, Color.White.copy(alpha = 0.8f)) }
+                }
+            }
+        }
         if (s.playlists.isNotEmpty()) item(key = "made") {
             CarouselShelf("Made for you", s.playlists, "See all", onSeeAllPlaylists) { pl, mod ->
                 Box(mod.fillMaxSize().tap({ onPlaylist(pl) }, 0.98f, desc = pl.title)) {

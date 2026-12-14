@@ -1,5 +1,7 @@
 package com.zemx.soundly
 
+import com.zemx.soundly.data.Moods
+import com.zemx.soundly.data.MoodMix
 import androidx.compose.runtime.mutableIntStateOf
 import com.zemx.soundly.BuildConfig
 import com.zemx.soundly.nav.Routes
@@ -49,6 +51,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var recent by mutableStateOf(if (live) emptyList() else Demo.recent)
     var quickPicks by mutableStateOf(if (live) emptyList() else Demo.quickPicks)
     var madeForYou by mutableStateOf<List<Song>>(emptyList())
+    var moodMixes by mutableStateOf<List<MoodMix>>(emptyList())
     var recentlyAdded by mutableStateOf<List<Song>>(emptyList())
     var homePlaylists by mutableStateOf(if (live) emptyList() else Demo.homePlaylists)
     var playlists by mutableStateOf(if (live) emptyList() else Demo.playlists)
@@ -123,6 +126,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         quickPicks = (rec.orEmpty() + newest.orEmpty()).distinctBy { it.id }.take(4)
         pls?.let { playlists = it; homePlaylists = it.take(8) }
         safe { api.categoriesFull() }?.let { categories = it }
+        launchMoods()
         safe { api.history(20) }?.let { history = it }
         safe { api.artists() }?.let { artists = it }
         query = ""; searchSongs = emptyList(); ytResults = emptyList()
@@ -462,6 +466,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     init { player.onNotice = { say(it) } }
+    var alarmOpen by mutableStateOf(false)
+    private var moodsDay = -1
+    private fun launchMoods() {
+        val day = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
+        if (!live || moodsDay == day) return
+        moodsDay = day
+        viewModelScope.launch { runCatching { Moods.build(api, categories, likes) }.getOrNull()?.let { moodMixes = it } }
+    }
     var playbackOpen by mutableStateOf(false)
     var sleepOpen by mutableStateOf(false)
     var spotifyOpen by mutableStateOf(false)

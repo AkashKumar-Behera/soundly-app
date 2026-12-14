@@ -133,7 +133,7 @@ fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         offline = vm.offlineMode, onOffline = vm::updateOffline,
         onAccount = { if (!vm.live) go(Routes.SignIn) else go(Routes.Profile) },
         onSignOut = { if (vm.live) vm.signOut() else go(Routes.SignIn) },
-        onSpotify = { vm.spotifyOpen = true; go(Routes.Library) }, onPlayback = { vm.playbackOpen = true },
+        onSpotify = { vm.spotifyOpen = true; go(Routes.Library) }, onPlayback = { vm.playbackOpen = true }, onAlarm = { vm.alarmOpen = true },
         onStorage = { go(Routes.Storage) }, onNotifications = { go(Routes.Notifications) }, onAbout = { go(Routes.About) },
         onRequests = { go(Routes.Requests) }, onWrapped = { go(Routes.Wrapped) }, onHistory = { go(Routes.History) },
         showWrapped = vm.user.isAdmin || com.zemx.soundly.util.WrappedWindow.openYear() != null,
@@ -146,7 +146,7 @@ fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
 fun SettingsContent(
     mode: ThemeMode, onMode: (ThemeMode) -> Unit, onBack: () -> Unit, account: String, storage: String, signedIn: Boolean,
     autoplay: Boolean = true, onAutoplay: (Boolean) -> Unit = {}, wifiOnly: Boolean = false, onWifiOnly: (Boolean) -> Unit = {}, offline: Boolean = false, onOffline: (Boolean) -> Unit = {},
-    onAccount: () -> Unit, onSignOut: () -> Unit, onStorage: () -> Unit, onNotifications: () -> Unit, onAbout: () -> Unit, onSpotify: () -> Unit = {}, onPlayback: () -> Unit = {},
+    onAccount: () -> Unit, onSignOut: () -> Unit, onStorage: () -> Unit, onNotifications: () -> Unit, onAbout: () -> Unit, onSpotify: () -> Unit = {}, onPlayback: () -> Unit = {}, onAlarm: () -> Unit = {},
     onRequests: () -> Unit = {}, onWrapped: () -> Unit = {}, onHistory: () -> Unit = {}, onAdmin: (() -> Unit)? = null, showWrapped: Boolean = false, version: String,
 ) {
     Frame {
@@ -166,6 +166,10 @@ fun SettingsContent(
                     SettingRow("wifi", "Download on Wi-Fi only", "Offline saves wait for Wi-Fi", trailing = { SoundlySwitch(wifiOnly, onWifiOnly, "Wi-Fi only downloads") })
                     Divider()
                     SettingRow("cloud_off", "Offline mode", "Only show songs saved on this device", trailing = { SoundlySwitch(offline, onOffline, "Offline mode") })
+                    Divider()
+                    SettingRow("group", "Share my listening activity", "Friends are not available yet; this stays off", trailing = { var on by remember { mutableStateOf(com.zemx.soundly.SoundlyApp.instance.session.shareActivity) }; SoundlySwitch(on, { on = it; com.zemx.soundly.SoundlyApp.instance.session.shareActivity = it }, "Share my listening activity") })
+                    Divider()
+                    SettingRow("alarm", "Alarm", "Wake up to a song", onAlarm)
                     Divider()
                     SettingRow("equalizer", "Playback and sound", "Equalizer, fade between songs, streaming quality", onPlayback)
                     Divider()

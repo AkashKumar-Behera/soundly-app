@@ -95,6 +95,39 @@ class Session(context: Context) {
         get() = prefs.getBoolean("data_saver", false)
         set(v) = prefs.edit().putBoolean("data_saver", v).apply()
 
+    // Alarm: enabled, time, weekdays (bit 0 = Monday), what to play ("liked", "recent" or a song id), volume ramp seconds, snooze minutes.
+    var alarmOn: Boolean
+        get() = prefs.getBoolean("alarm_on", false)
+        set(v) = prefs.edit().putBoolean("alarm_on", v).apply()
+    var alarmMinutes: Int
+        get() = prefs.getInt("alarm_min", 7 * 60)
+        set(v) = prefs.edit().putInt("alarm_min", v).apply()
+    var alarmDays: Int
+        get() = prefs.getInt("alarm_days", 0b0011111)
+        set(v) = prefs.edit().putInt("alarm_days", v).apply()
+    var alarmSource: String
+        get() = prefs.getString("alarm_source", "liked") ?: "liked"
+        set(v) = prefs.edit().putString("alarm_source", v).apply()
+    var alarmSongTitle: String
+        get() = prefs.getString("alarm_song_title", "") ?: ""
+        set(v) = prefs.edit().putString("alarm_song_title", v).apply()
+    var alarmRampSec: Int
+        get() = prefs.getInt("alarm_ramp", 30)
+        set(v) = prefs.edit().putInt("alarm_ramp", v).apply()
+    var alarmSnooze: Int
+        get() = prefs.getInt("alarm_snooze", 9)
+        set(v) = prefs.edit().putInt("alarm_snooze", v).apply()
+
+    /** Behind the full player: "off", "animated" or "visualizer". */
+    var visualMode: String
+        get() = prefs.getString("visual_mode", "animated") ?: "animated"
+        set(v) = prefs.edit().putString("visual_mode", v).apply()
+
+    /** Privacy: share what I am listening to with friends. Off by default; only used once the server supports friends. */
+    var shareActivity: Boolean
+        get() = prefs.getBoolean("share_activity", false)
+        set(v) = prefs.edit().putBoolean("share_activity", v).apply()
+
     var libSort: String
         get() = prefs.getString("lib_sort", "recent") ?: "recent"
         set(v) = prefs.edit().putString("lib_sort", v).apply()
