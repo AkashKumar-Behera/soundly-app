@@ -50,6 +50,7 @@ class HomeState(
     val greeting: String, val avatarName: String, val avatarUrl: String?, val live: Boolean,
     val quick: List<Quick>, val recent: List<Song>, val playlists: List<Playlist>, val made: List<Song>, val added: List<Song>,
     val similarA: Pair<Song, List<Song>>?, val similarB: Pair<Song, List<Song>>?, val loading: Boolean, val wrappedYear: Int? = null, val moods: List<com.zemx.soundly.data.MoodMix> = emptyList(),
+    val friends: List<com.zemx.soundly.data.FriendNow> = emptyList(),
 )
 
 @Composable
@@ -70,6 +71,7 @@ fun HomeScreen(vm: AppVm, go: (String) -> Unit) {
             "${greeting()}, $first", first, vm.user.avatarUrl, vm.live, quick, vm.recent, vm.homePlaylists, vm.madeForYou, vm.recentlyAdded,
             vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(), wrappedYear = if (vm.user.isAdmin) (com.zemx.soundly.util.WrappedWindow.openYear() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) else com.zemx.soundly.util.WrappedWindow.openYear(),
             moods = vm.moodMixes,
+            friends = vm.friendsNow,
         ),
         state, onProfile = { go(Routes.Profile) }, onWrapped = { go(Routes.Wrapped) }, onPlay = play,
         onSong = { vm.optionsSong = it },
@@ -151,6 +153,9 @@ private fun HomeContent(
             }
         }
         if (s.made.isNotEmpty()) item { SongShelf("More to explore", s.made, "More to explore", onPlay, onSong) }
+        if (com.zemx.soundly.data.Friends.ENABLED && s.friends.isNotEmpty()) item(key = "friends") {
+            com.zemx.soundly.data.FriendsListeningPanel(s.friends, { onPlay(listOf(it), 0, "Friends") }, Modifier.padding(horizontal = 24.dp))
+        }
         if (s.added.isNotEmpty()) item { SongShelf("Recently added", s.added, "Recently added", onPlay, onSong) }
     }
 }

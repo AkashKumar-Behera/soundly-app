@@ -103,6 +103,13 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
         if (route != Routes.Jam) nav.navigate(Routes.Jam) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
         vm.joinJam(code)
     }
+    // A shared song link: sign in first if needed, then play that song.
+    LaunchedEffect(vm.pendingSong, token) {
+        val id = vm.pendingSong ?: return@LaunchedEffect
+        if (token == null) { showSignIn = true; return@LaunchedEffect }
+        vm.pendingSong = null
+        vm.playSongId(id)
+    }
     LaunchedEffect(route) { com.zemx.soundly.util.CrashReporter.screen = route ?: "start" }
     CrashPrompt()
     LaunchedEffect(vm.snack?.id) { if (vm.snack != null) { delay(3200); vm.snack = null } }
@@ -128,7 +135,11 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
             containerColor = SC.Graphite,
             contentWindowInsets = WindowInsets(0),
             bottomBar = {
-                BottomChrome(ui, vm.player, if (route in tabSet) route else lastTab.takeIf { route in tabSet }, true, { vm.playerOpen = true }, vm.player::toggle, vm.player::next, onNav = go)
+                BottomChrome(
+                    ui, vm.player, if (route in tabSet) route else lastTab.takeIf { route in tabSet }, true,
+                    { vm.playerOpen = true }, vm.player::toggle, vm.player::next, onNav = go,
+                    onSleep = { vm.sleepOpen = true }, onDevices = { vm.devicesOpen = true },
+                )
             },
         ) { inner ->
             val dragX = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -204,11 +215,13 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
         if (vm.devicesOpen) DevicesSheet(vm) { vm.devicesOpen = false }
         // Sheets
         vm.optionsSong?.let { s ->
-            SongOptionsSheet(s, vm, onDismiss = { vm.optionsSong = null }, go = go)
+            SongOptionsSheet(s, vm, onDismiss = { vm.optionsSong = null; vm.optionsFromPlayer = false }, go = go)
         }
         vm.infoSong?.let { s -> SongInfoSheet(s, vm) { vm.infoSong = null } }
         vm.playlistPickerSong?.let { s -> AddToPlaylistSheet(s, vm, onDismiss = { vm.playlistPickerSong = null }) }
         if (vm.createPlaylistOpen) CreatePlaylistSheet(vm, vm.playlistPickerSong, onDismiss = { vm.createPlaylistOpen = false })
+        val alarmRinging by com.zemx.soundly.alarm.Alarm.ringing.collectAsState()
+        if (alarmRinging) AlarmRingingOverlay(vm)
 
         // Snackbar
         val snack = vm.snack

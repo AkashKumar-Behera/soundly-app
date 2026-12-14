@@ -84,6 +84,8 @@ class PlayerController(private val context: Context, private val api: Api, priva
         override fun seekToPreviousMediaItem() = this@PlayerController.previous()
         override fun play() = setPlaying(true)
         override fun pause() = setPlaying(false)
+        override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) = this@PlayerController.setShuffle(shuffleModeEnabled)
+        override fun setRepeatMode(repeatMode: Int) = this@PlayerController.setRepeatMode(when (repeatMode) { Player.REPEAT_MODE_ALL -> 1; Player.REPEAT_MODE_ONE -> 2; else -> 0 })
 
         // Items chosen in a browser (Android Auto, Assistant, other apps) go through the controller so queue, Jam and UI stay in step.
         override fun setMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) = playFromItems(mediaItems, startIndex)
@@ -117,10 +119,23 @@ class PlayerController(private val context: Context, private val api: Api, priva
     private var lastVolume = -1f
 
     /** Stop after [minutes]; the last 10 seconds fade out. */
-    fun setSleep(minutes: Int) { sleepAtMs = System.currentTimeMillis() + minutes * 60_000L; sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false; _ui.update { it.copy(sleep = sleepLabel()) } }
+    fun setSleep(minutes: Int) {
+        sleepAtMs = System.currentTimeMillis() + minutes * 60_000L; sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false
+        val lbl = sleepLabel()
+        _ui.update { it.copy(sleep = lbl) }
+        if (lbl != null) com.zemx.soundly.util.Notifier.postSleep(context, lbl)
+    }
     /** Stop when the current song ends. */
-    fun setSleepEndOfSong() { sleepAtMs = 0; sleepEndOfSong = true; exo.pauseAtEndOfMediaItems = true; _ui.update { it.copy(sleep = "End of song") } }
-    fun cancelSleep() { sleepAtMs = 0; sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false; _ui.update { it.copy(sleep = null) }; applyVolume(1f) }
+    fun setSleepEndOfSong() {
+        sleepAtMs = 0; sleepEndOfSong = true; exo.pauseAtEndOfMediaItems = true
+        _ui.update { it.copy(sleep = "End of song") }
+        com.zemx.soundly.util.Notifier.postSleep(context, "end of song")
+    }
+    fun cancelSleep() {
+        sleepAtMs = 0; sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false
+        _ui.update { it.copy(sleep = null) }; applyVolume(1f)
+        com.zemx.soundly.util.Notifier.cancelSleep(context)
+    }
     private fun sleepLabel(): String? = when {
         sleepEndOfSong -> "End of song"
         sleepAtMs > 0 -> "${(((sleepAtMs - System.currentTimeMillis()) / 60000) + 1).coerceAtLeast(1)} min"
@@ -135,9 +150,10 @@ class PlayerController(private val context: Context, private val api: Api, priva
         var f = 1f
         if (sleepAtMs > 0) {
             val left = sleepAtMs - System.currentTimeMillis()
-            if (left <= 0) { sleepAtMs = 0; _ui.update { it.copy(sleep = null) }; setPlaying(false); applyVolume(1f); return }
+            if (left <= 0) { sleepAtMs = 0; _ui.update { it.copy(sleep = null) }; com.zemx.soundly.util.Notifier.cancelSleep(context); setPlaying(false); applyVolume(1f); return }
             if (left < 10_000) f = left / 10_000f
-            val label = sleepLabel(); if (label != _ui.value.sleep) _ui.update { it.copy(sleep = label) }
+            val label = sleepLabel()
+            if (label != _ui.value.sleep) { _ui.update { it.copy(sleep = label) }; if (label != null) com.zemx.soundly.util.Notifier.postSleep(context, label) }
         }
         val fade = session.fadeSec * 1000L
         if (fade > 0 && durMs > fade * 2) f = minOf(f, (posMs / fade.toFloat()).coerceIn(0f, 1f), ((durMs - posMs) / fade.toFloat()).coerceIn(0f, 1f))
@@ -175,7 +191,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
                 stopKaraoke()
                 _ui.update { it.copy(index = exo.currentMediaItemIndex.coerceAtLeast(0), positionMs = 0, durationMs = durationOf(it, exo.currentMediaItemIndex)) }
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) onUserAction?.invoke("ended", 0)
-                if (sleepEndOfSong) { sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false; _ui.update { it.copy(sleep = null) } }
+                if (sleepEndOfSong) { sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false; _ui.update { it.copy(sleep = null) }; com.zemx.soundly.util.Notifier.cancelSleep(context) }
                 extendQueue()
             }
 
@@ -209,7 +225,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
     /** A short message for the user (the app shows it as a snackbar). */
     var onNotice: ((String) -> Unit)? = null
 
-    private fun onWifi(): Boolean {
+    internal fun onWifi(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
         return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
@@ -220,6 +236,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
         val want = songs[index.coerceIn(songs.indices)]
         if (session.streamWifiOnly && !want.demo && offline.localFile(want.id) == null && !songCache.isCached(want.id) && !onWifi()) { onNotice?.invoke("Stream on Wi-Fi only is on. Save the song or connect to Wi-Fi."); return }
         flushPlay()
+        userAdded.clear()
         val i = index.coerceIn(songs.indices)
         sim = songs[i].demo
         _pos.value = 0
@@ -267,6 +284,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
         val s = _ui.value
         val cur = s.song ?: return
         if (!autoplay || onUserAction != null || cur.demo || sim || s.index < s.queue.size - 1 || extendedFor == cur.id || session.tokenValue == null) return
+        if (session.dataSaver && !onWifi()) return
         if (s.source == "Jam") return
         extendedFor = cur.id
         scope.launch {
@@ -332,9 +350,11 @@ class PlayerController(private val context: Context, private val api: Api, priva
     fun enqueue(song: Song) {
         val s = _ui.value
         if (s.queue.isEmpty()) { play(listOf(song), 0, "Queue"); return }
+        val manual = s.upNext.takeWhile { it.id in userAdded }.size
+        val at = (s.index + 1 + manual).coerceAtMost(s.queue.size)
         userAdded += song.id
-        _ui.update { it.copy(queue = it.queue + song) }
-        if (!sim && !song.demo) exo.addMediaItem(mediaItem(song))
+        _ui.update { it.copy(queue = it.queue.toMutableList().also { q -> q.add(at, song) }) }
+        if (!sim && !song.demo) exo.addMediaItem(at, mediaItem(song))
     }
 
     /** Songs the user put in the queue by hand ("Playing next" section). */

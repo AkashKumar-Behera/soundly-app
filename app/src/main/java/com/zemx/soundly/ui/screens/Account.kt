@@ -67,6 +67,7 @@ fun ProfileScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         onRequests = { go(Routes.Requests) }, onHistory = { go(Routes.History) }, onWrapped = { go(Routes.Wrapped) }, onAdmin = if (vm.user.isAdmin) ({ go(Routes.Admin) }) else null,
         showWrapped = vm.user.isAdmin || com.zemx.soundly.util.WrappedWindow.openYear() != null,
         onPlaylists = { go(Routes.Library) }, onLiked = { go(Routes.playlist("liked")) },
+        friends = vm.friendsNow,
     )
 }
 
@@ -74,7 +75,7 @@ fun ProfileScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
 fun ProfileContent(
     user: UserInfo, playlists: Int, likes: Int, history: List<HistoryItem>, onBack: () -> Unit, onSettings: () -> Unit, onPlay: (Song) -> Unit, onMenu: (Song) -> Unit, live: Boolean,
     onRequests: () -> Unit = {}, onHistory: () -> Unit = {}, onWrapped: () -> Unit = {}, onAdmin: (() -> Unit)? = null, showWrapped: Boolean = false,
-    onPlaylists: () -> Unit = {}, onLiked: () -> Unit = {},
+    onPlaylists: () -> Unit = {}, onLiked: () -> Unit = {}, friends: List<com.zemx.soundly.data.FriendNow> = emptyList(),
 ) {
     Frame {
         item { TopRow(Modifier.statusBarsPadding().padding(top = 16.dp), start = { BackBtn(onBack) }, end = { IconBtn("settings", "Settings", onSettings) }) }
@@ -99,6 +100,7 @@ fun ProfileContent(
                     SettingRow("history", "Listening history", "Everything you played", onHistory)
                     if (onAdmin != null) { Divider(); SettingRow("admin_panel_settings", "Admin panel", "Queue, users, songs and settings", onAdmin) }
                 }
+                com.zemx.soundly.data.FriendsListeningPanel(friends, onPlay)
                 SectionTitle("Recently played")
             }
         }

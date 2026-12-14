@@ -6,8 +6,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -17,6 +23,8 @@ import com.zemx.soundly.ui.components.*
 import com.zemx.soundly.ui.theme.SC
 import com.zemx.soundly.ui.theme.SS
 import com.zemx.soundly.ui.theme.ST
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Your other devices (web tabs, other phones), same list the web shows: play there, play here, or control what is playing. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,8 +58,22 @@ fun DevicesSheet(vm: AppVm, onDismiss: () -> Unit) {
                         Pill("Play there", { link.playOn(d.id); onDismiss() }, kind = 0, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd)
                         if (st != null && !d.away) {
                             Pill("Play here", { link.playHere(d.id); onDismiss() }, kind = 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd)
-                            IconBtn(if (st.playing) "pause" else "play_arrow", if (st.playing) "Pause" else "Resume", { link.control(d.id, "toggle") }, tint = SC.OnSurface)
-                            IconBtn("skip_next", "Next", { link.control(d.id, "next") }, tint = SC.OnSurface)
+                            IconBtn("skip_previous", "Previous", { link.control(d.id, "prev") }, tint = SC.OnSurface, box = 40.dp)
+                            IconBtn(if (st.playing) "pause" else "play_arrow", if (st.playing) "Pause" else "Resume", { link.control(d.id, "toggle") }, tint = SC.OnSurface, box = 40.dp)
+                            IconBtn("skip_next", "Next", { link.control(d.id, "next") }, tint = SC.OnSurface, box = 40.dp)
+                        }
+                    }
+                    if (!d.away) {
+                        var vol by remember(d.id) { mutableFloatStateOf(0.8f) }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MIcon("volume_up", 18.dp, SC.OnSurfaceVariant)
+                            Slider(
+                                value = vol,
+                                onValueChange = { v -> vol = v; link.control(d.id, "volume", buildJsonObject { put("volume", v.toDouble()) }) },
+                                valueRange = 0f..1f,
+                                modifier = Modifier.weight(1f),
+                                colors = SliderDefaults.colors(thumbColor = SC.Primary, activeTrackColor = SC.Primary, inactiveTrackColor = SC.SurfaceHighest),
+                            )
                         }
                     }
                 }

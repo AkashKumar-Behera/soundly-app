@@ -42,8 +42,16 @@ import com.zemx.soundly.MainActivity
 import com.zemx.soundly.R
 import com.zemx.soundly.SoundlyApp
 import com.zemx.soundly.player.YtEngine
+import com.zemx.soundly.ui.theme.AmoledPal
+import com.zemx.soundly.ui.theme.BatmanPal
+import com.zemx.soundly.ui.theme.ChristmasPal
+import com.zemx.soundly.ui.theme.DarkPal
+import com.zemx.soundly.ui.theme.HalloweenPal
+import com.zemx.soundly.ui.theme.Pal
+import com.zemx.soundly.ui.theme.ThemeMode
+import com.zemx.soundly.ui.theme.dynamicPal
 
-/** Home screen widget: cover, title, artist and previous / play / next. Small (cover + play) and medium (full) sizes. Uses Soundly's own dark colours. */
+/** Home screen widget: cover, title, artist and previous / play / next. Small (cover + play) and medium (full) sizes. Uses the active or dynamic theme palette. */
 class SoundlyWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
@@ -58,16 +66,35 @@ class SoundlyWidget : GlanceAppWidget() {
                 (r.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
             }.getOrNull()
         }
-        provideContent { Content(context, song?.title ?: "Nothing playing", song?.artist ?: "Open Soundly", ui.playing, cover) }
+        val pal = resolvePalette(ThemeMode.of(app.session.theme), cover, song?.hue)
+        provideContent { Content(context, song?.title ?: "Nothing playing", song?.artist ?: "Open Soundly", ui.playing, cover, pal) }
+    }
+
+    private fun resolvePalette(mode: ThemeMode, cover: Bitmap?, hue: Int?): Pal = when (mode) {
+        ThemeMode.Dark -> DarkPal
+        ThemeMode.Amoled -> AmoledPal
+        ThemeMode.Halloween -> HalloweenPal
+        ThemeMode.Batman -> BatmanPal
+        ThemeMode.Christmas -> ChristmasPal
+        ThemeMode.Dynamic -> {
+            val picked = cover?.let { bmp ->
+                runCatching {
+                    val p = androidx.palette.graphics.Palette.from(bmp).generate()
+                    val rgb = p.getVibrantColor(p.getLightVibrantColor(p.getMutedColor(0)))
+                    if (rgb != 0) Color(rgb) else null
+                }.getOrNull()
+            } ?: hue?.let { Color.hsv(it.toFloat() % 360f, 0.55f, 0.85f) }
+            if (picked != null) dynamicPal(picked) else DarkPal
+        }
     }
 
     @Composable
-    private fun Content(context: Context, title: String, artist: String, playing: Boolean, cover: Bitmap?) {
-        val bg = ColorProvider(Color(0xFF1C1C21)); val fg = ColorProvider(Color(0xFFF2F2F5)); val dim = ColorProvider(Color(0xFFA9A9B3)); val accent = ColorProvider(Color(0xFF3DDC84))
+    private fun Content(context: Context, title: String, artist: String, playing: Boolean, cover: Bitmap?, pal: Pal) {
+        val bg = ColorProvider(pal.surface); val fg = ColorProvider(pal.onSurface); val dim = ColorProvider(pal.onVariant); val accent = ColorProvider(pal.primary)
         val open = actionStartActivity(Intent(context, MainActivity::class.java))
         val size = androidx.glance.LocalSize.current
         Row(GlanceModifier.fillMaxSize().background(bg).cornerRadius(24.dp).padding(12.dp).clickable(open), verticalAlignment = Alignment.CenterVertically) {
-            if (cover != null) Image(ImageProvider(cover), null, GlanceModifier.size(56.dp).cornerRadius(12.dp)) else Spacer(GlanceModifier.size(56.dp).background(ColorProvider(Color(0xFF2A2A31))).cornerRadius(12.dp))
+            if (cover != null) Image(ImageProvider(cover), null, GlanceModifier.size(56.dp).cornerRadius(12.dp)) else Spacer(GlanceModifier.size(56.dp).background(ColorProvider(pal.high)).cornerRadius(12.dp))
             Spacer(GlanceModifier.width(12.dp))
             if (size.width > 180.dp) {
                 Column(GlanceModifier.defaultWeight()) {

@@ -60,6 +60,7 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
     val busy by vm.offline.busy.collectAsState()
     // Pick up the freshest copy (liked state and cover flag) of the song while the sheet is open.
     val liked = vm.likes.any { it.id == song.id } || song.liked
+    val sleepLabel = vm.player.ui.collectAsState().value.sleep
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = SC.Surface, shape = SS.SheetTop, scrimColor = SC.Scrim.copy(alpha = 0.6f),
@@ -67,6 +68,9 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
     ) {
         SongOptionsContent(
             song, downloaded = song.demo || saved.any { it.id == song.id }, saving = busy[song.id], liked = liked,
+            inPlayer = vm.optionsFromPlayer, sleepLabel = sleepLabel,
+            onSleep = { onDismiss(); vm.sleepOpen = true },
+            onEqualizer = { onDismiss(); vm.playbackOpen = true },
             onAddPlaylist = { onDismiss(); vm.playlistPickerSong = song },
             onPlayNext = { vm.player.playNext(song); vm.say("Playing next"); onDismiss() },
             onQueue = { if (vm.jam != null && vm.live) vm.jamEnqueue(song) else vm.player.enqueue(song); vm.say(if (vm.jam != null) "Added to the Jam" else "Added to queue"); onDismiss() },
@@ -88,6 +92,7 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
 fun SongOptionsContent(
     song: Song, downloaded: Boolean, saving: Float? = null, liked: Boolean = song.liked,
     onAddPlaylist: () -> Unit, onQueue: () -> Unit, onPlayNext: () -> Unit = {}, onRadio: () -> Unit = {}, onLike: () -> Unit = {}, onArtist: () -> Unit, onAlbum: () -> Unit, onShare: () -> Unit, onDownload: () -> Unit, onInfo: () -> Unit,
+    inPlayer: Boolean = false, sleepLabel: String? = null, onSleep: () -> Unit = {}, onEqualizer: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
@@ -106,6 +111,10 @@ fun SongOptionsContent(
             OptionItem("queue_play_next", "Play next", onPlayNext)
             OptionItem("add_to_queue", "Add to queue", onQueue)
             OptionItem("radio", "Play similar songs", onRadio)
+            if (inPlayer) {
+                OptionItem("bedtime", if (sleepLabel != null) "Sleep timer · $sleepLabel" else "Sleep timer", onSleep)
+                OptionItem("equalizer", "Equalizer & sound", onEqualizer)
+            }
             OptionItem("person", "Go to artist", onArtist)
             OptionItem("album", "Go to album", onAlbum)
             OptionItem("share", "Share", onShare)

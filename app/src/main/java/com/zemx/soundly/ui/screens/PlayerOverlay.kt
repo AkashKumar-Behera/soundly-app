@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import com.zemx.soundly.AppVm
 import androidx.compose.runtime.collectAsState
 import com.zemx.soundly.ui.components.Cover
@@ -58,9 +59,8 @@ fun PlayerOverlay(vm: AppVm, go: (String) -> Unit) {
         androidx.compose.runtime.LaunchedEffect(open) { if (!open) { kotlinx.coroutines.delay(450); vm.playerPanel = null } }
         BackHandler(open) { if (vm.playerPanel != null) vm.playerPanel = null else vm.playerOpen = false }
         val moving = offset.value > 1f && offset.value < hPx - 1f
-        androidx.compose.runtime.SideEffect { CoverMorph.flying = moving && CoverMorph.big != null && CoverMorph.mini != null }
+        androidx.compose.runtime.SideEffect { CoverMorph.flying = moving && vm.playerPanel == null && CoverMorph.big != null && CoverMorph.mini != null }
         if (offset.value < hPx - 1f) {
-            val progress = (1f - offset.value / hPx).coerceIn(0f, 1f)
             androidx.compose.foundation.layout.Box(
                 Modifier.fillMaxSize()
                     .offset { IntOffset(0, offset.value.roundToInt()) }
@@ -88,7 +88,7 @@ fun PlayerOverlay(vm: AppVm, go: (String) -> Unit) {
                         "queue" -> QueueScreen(vm, onBack = { vm.playerPanel = null })
                         else -> NowPlayingScreen(
                             vm, onBack = { vm.playerOpen = false }, onLyrics = { vm.playerPanel = "lyrics" }, onQueue = { vm.playerPanel = "queue" },
-                            onMenu = { vm.optionsSong = vm.player.ui.value.song },
+                            onMenu = { vm.optionsFromPlayer = true; vm.optionsSong = vm.player.ui.value.song },
                         )
                     }
                 }
@@ -100,7 +100,8 @@ fun PlayerOverlay(vm: AppVm, go: (String) -> Unit) {
             val t = (offset.value / (hPx * 0.55f)).coerceIn(0f, 1f)
             fun l(a: Float, b: Float) = a + (b - a) * t
             val w = l(big.width, mini.width); val h = l(big.height, mini.height)
-            Cover(song, Modifier.offset { IntOffset(l(big.left, mini.left).roundToInt(), l(big.top, mini.top).roundToInt()) }.size(with(LocalDensity.current) { w.toDp() }, with(LocalDensity.current) { h.toDp() }), com.zemx.soundly.ui.theme.SS.Lg)
+            val corner = androidx.compose.foundation.shape.RoundedCornerShape(l(28f, 12f).dp)
+            Cover(song, Modifier.offset { IntOffset(l(big.left, mini.left).roundToInt(), l(big.top, mini.top).roundToInt()) }.size(with(LocalDensity.current) { w.toDp() }, with(LocalDensity.current) { h.toDp() }), corner)
         }
     }
 }

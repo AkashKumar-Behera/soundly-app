@@ -69,22 +69,22 @@ fun PlaybackSheet(vm: AppVm, onDismiss: () -> Unit) {
             Sl(fade, 0f..12f, { fade = it; vm.session.fadeSec = it.toInt() }, steps = 11)
 
             SectionTitle("Behind the player")
-            var visual by remember { mutableStateOf(vm.session.visualMode) }
-            val micAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> if (ok) { visual = "visualizer"; vm.session.visualMode = "visualizer" } else vm.say("The visualizer needs the microphone permission") }
+            var visual by remember { mutableStateOf(vm.visualMode) }
+            val micAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> if (ok) { visual = "visualizer"; vm.updateVisualMode("visualizer") } else vm.say("The visualizer needs the microphone permission") }
             val ctx2 = androidx.compose.ui.platform.LocalContext.current
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(listOf("off" to "Off", "animated" to "Animated cover", "visualizer" to "Visualizer")) { (k, l) ->
                     Pill(l, {
                         if (k == "visualizer" && androidx.core.content.ContextCompat.checkSelfPermission(ctx2, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) micAsk.launch(android.Manifest.permission.RECORD_AUDIO)
-                        else { visual = k; vm.session.visualMode = k }
+                        else { visual = k; vm.updateVisualMode(k) }
                     }, kind = if (visual == k) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd)
                 }
             }
             SectionTitle("Streaming")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(listOf("auto", "normal", "high")) { q -> Pill(q.replaceFirstChar { it.uppercase() }, { quality = q; vm.session.quality = q }, kind = if (quality == q) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
-            Txt("Quality applies where the source offers it. The Soundly server serves one file per song today, so this changes nothing there yet.", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 3)
+            Txt("Quality applies where the source offers it (such as YouTube streams). The Soundly server serves one file per song today.", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 3)
             SettingRow("wifi", "Stream on Wi-Fi only", "Songs that are not saved wait for Wi-Fi", trailing = { SoundlySwitch(wifiStream, { wifiStream = it; vm.session.streamWifiOnly = it }, "Stream on Wi-Fi only") })
-            SettingRow("data_saver_on", "Data saver", "On mobile data: no visualizer, no pre-loading", trailing = { SoundlySwitch(saver, { saver = it; vm.session.dataSaver = it }, "Data saver") })
+            SettingRow("data_saver_on", "Data saver", "On mobile data: lower stream bitrate, no visualizer, no pre-loading", trailing = { SoundlySwitch(saver, { saver = it; vm.updateDataSaver(it) }, "Data saver") })
         }
     }
 }
@@ -132,7 +132,20 @@ fun AlarmSheet(vm: AppVm, onDismiss: () -> Unit) {
     var ramp by remember { mutableFloatStateOf(s.alarmRampSec.toFloat()) }
     var snooze by remember { mutableIntStateOf(s.alarmSnooze) }
     var picking by remember { mutableStateOf(false) }
-    fun save() { s.alarmOn = on; s.alarmMinutes = minutes; s.alarmDays = days; s.alarmSource = source; s.alarmRampSec = ramp.toInt(); s.alarmSnooze = snooze; com.zemx.soundly.alarm.Alarm.schedule(ctx, s) }
+    var exactOk by remember { mutableStateOf(com.zemx.soundly.alarm.Alarm.canScheduleExact(ctx)) }
+    fun askExact() {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            runCatching {
+                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:${ctx.packageName}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+    fun save() {
+        s.alarmOn = on; s.alarmMinutes = minutes; s.alarmDays = days; s.alarmSource = source; s.alarmRampSec = ramp.toInt(); s.alarmSnooze = snooze
+        exactOk = com.zemx.soundly.alarm.Alarm.canScheduleExact(ctx)
+        if (on && !exactOk) { askExact(); vm.say("Allow exact alarms so Soundly can wake you on time") }
+        com.zemx.soundly.alarm.Alarm.schedule(ctx, s)
+    }
     val names = listOf("M", "T", "W", "T", "F", "S", "S")
     ModalBottomSheet(
         onDismissRequest = { save(); onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -142,17 +155,22 @@ fun AlarmSheet(vm: AppVm, onDismiss: () -> Unit) {
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
             Txt("Alarm", ST.HeadlineMd)
             SettingRow("alarm", "Wake-up alarm", com.zemx.soundly.alarm.Alarm.nextTrigger(minutes, days)?.let { "Next: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(it)) } ?: "Pick a day", trailing = { SoundlySwitch(on, { on = it; save() }, "Alarm") })
+            if (!exactOk) Pill("Allow exact alarms in Android settings", { askExact() }, Modifier.fillMaxWidth(), kind = 1, icon = "schedule", textStyle = ST.LabelMd)
             Txt("%02d:%02d".format(minutes / 60, minutes % 60), ST.DisplayLgMobile, SC.Primary, Modifier.tap({ picking = true }, 0.97f))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 names.forEachIndexed { i, n -> Pill(n, { days = days xor (1 shl i); save() }, Modifier.weight(1f), kind = if (days shr i and 1 == 1) 0 else 1, height = 40.dp, hPad = 0.dp, textStyle = ST.LabelMd) }
             }
             Txt("Plays", ST.LabelLg)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { Pill("Liked songs", { source = "liked"; save() }, kind = if (source == "liked") 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) }
-                item { Pill("Recently played", { source = "recent"; save() }, kind = if (source == "recent") 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) }
-                vm.player.ui.value.song?.takeIf { !it.demo }?.let { cur -> item { Pill("Song playing now", { source = cur.id; s.alarmSongTitle = cur.title; save() }, kind = if (source == cur.id) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
+                item { Pill("Liked songs", { source = "liked"; s.alarmSongTitle = "Liked songs"; save() }, kind = if (source == "liked") 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) }
+                item { Pill("Recently played", { source = "recent"; s.alarmSongTitle = "Recently played"; save() }, kind = if (source == "recent") 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) }
+                vm.player.ui.value.song?.takeIf { !it.demo }?.let { cur -> item { Pill("Song: ${cur.title.take(18)}", { source = cur.id; s.alarmSongTitle = cur.title; save() }, kind = if (source == cur.id) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
+                items(vm.playlists.filter { !it.demo }.take(12), key = { it.id }) { pl ->
+                    val k = "pl:${pl.id}"
+                    Pill(pl.title.take(20), { source = k; s.alarmSongTitle = pl.title; save() }, kind = if (source == k) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd)
+                }
             }
-            if (source != "liked" && source != "recent") Txt("Song: ${s.alarmSongTitle.ifBlank { "chosen song" }}", ST.LabelMd, SC.OnSurfaceVariant)
+            if (source != "liked" && source != "recent") Txt("Selected: ${s.alarmSongTitle.ifBlank { "chosen song or playlist" }}", ST.LabelMd, SC.OnSurfaceVariant)
             Txt("Volume ramp: ${ramp.toInt()} s", ST.LabelLg); Sl(ramp, 5f..120f, { ramp = it }, steps = 0)
             Txt("Snooze", ST.LabelLg)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(listOf(5, 9, 10, 15)) { m -> Pill("$m min", { snooze = m; save() }, kind = if (snooze == m) 0 else 1, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd) } }
@@ -167,5 +185,23 @@ fun AlarmSheet(vm: AppVm, onDismiss: () -> Unit) {
             confirmButton = { Txt("Set", ST.LabelLg, SC.Primary, Modifier.tap({ minutes = st.hour * 60 + st.minute; picking = false; save() }, 0.95f).padding(12.dp)) },
             dismissButton = { Txt("Cancel", ST.LabelLg, SC.OnSurface, Modifier.tap({ picking = false }, 0.95f).padding(12.dp)) },
         )
+    }
+}
+
+/** Full-screen overlay shown when the wake-up alarm is ringing so the user can Stop or Snooze with one tap. */
+@Composable
+fun AlarmRingingOverlay(vm: AppVm) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val ui by vm.player.ui.collectAsState()
+    Box(Modifier.fillMaxSize().background(SC.Graphite).statusBarsPadding().navigationBarsPadding().padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            MIcon("alarm", 56.dp, SC.Primary, filled = true)
+            Txt("Wake up", ST.DisplayLgMobile)
+            Txt(ui.song?.title ?: vm.session.alarmSongTitle.ifBlank { "Soundly alarm" }, ST.HeadlineMd, SC.OnSurfaceVariant, maxLines = 2)
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Pill("Snooze ${vm.session.alarmSnooze} min", { com.zemx.soundly.alarm.Alarm.snooze(ctx, vm.session) }, Modifier.weight(1f), kind = 1, icon = "snooze")
+                Pill("Stop", { com.zemx.soundly.alarm.Alarm.stopSound(ctx) }, Modifier.weight(1f), kind = 0, icon = "alarm_off")
+            }
+        }
     }
 }

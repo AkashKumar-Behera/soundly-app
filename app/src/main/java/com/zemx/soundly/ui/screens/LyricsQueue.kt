@@ -160,24 +160,27 @@ fun QueueContent(ui: PlayerUi, onBack: () -> Unit, onClear: () -> Unit, onJump: 
             val manual = next.takeWhile { it.id in userQueued }.size
             item { Txt(if (manual > 0) "Playing next" else "Next from: ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant, Modifier.padding(top = 24.dp, bottom = 8.dp)) }
             if (next.isEmpty()) item { Txt("Nothing queued after this song.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(vertical = 16.dp)) }
-            itemsIndexed(next, key = { i, s -> "${s.id}#$i" }, contentType = { _, _ -> "song" }) { i, s ->
+            itemsIndexed(next, key = { _, s -> s.id }, contentType = { _, _ -> "song" }) { i, s ->
                 val idx = ui.index + 1 + i
+                val currentIdx by androidx.compose.runtime.rememberUpdatedState(idx)
+                val queueSize by androidx.compose.runtime.rememberUpdatedState(ui.queue.size)
+                val playingIdx by androidx.compose.runtime.rememberUpdatedState(ui.index)
                 val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.toPx() }
                 var drag by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-                val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(confirmValueChange = { v -> if (v != androidx.compose.material3.SwipeToDismissBoxValue.Settled) { onRemove(idx); true } else false })
+                val dismiss = androidx.compose.material3.rememberSwipeToDismissBoxState(confirmValueChange = { v -> if (v != androidx.compose.material3.SwipeToDismissBoxValue.Settled) { onRemove(currentIdx); true } else false })
                 Column(Modifier.animateItem()) {
                     if (manual > 0 && i == manual) Txt("From ${ui.source.ifBlank { "your library" }}", ST.LabelMd, SC.OnSurfaceVariant, Modifier.padding(top = 16.dp, bottom = 8.dp))
                     else if (i > 0) Divider()
                     androidx.compose.material3.SwipeToDismissBox(dismiss, backgroundContent = { Box(Modifier.fillMaxSize().background(SC.Error.copy(alpha = 0.25f)), contentAlignment = Alignment.CenterEnd) { MIcon("delete", 22.dp, SC.Error, modifier = Modifier.padding(end = 16.dp)) } }) {
                         Box(Modifier.background(SC.Graphite)) {
-                            SongRow(s, { onJump(idx) }) {
-                                // Drag the handle up or down; every row's height moves it one place.
+                            SongRow(s, { onJump(currentIdx) }) {
+                                // Drag the handle up or down; every row's height moves it one place continuously.
                                 Box(
-                                    Modifier.size(40.dp).androidx_graphicsY { drag }.pointerInput(idx) {
+                                    Modifier.size(40.dp).androidx_graphicsY { drag }.pointerInput(s.id) {
                                         detectVerticalDragGestures(onDragEnd = { drag = 0f }, onDragCancel = { drag = 0f }) { change, d ->
                                             change.consume(); drag += d
-                                            if (drag > rowPx * 0.6f && idx + 1 < ui.queue.size) { onMove(idx, idx + 1); drag -= rowPx }
-                                            else if (drag < -rowPx * 0.6f && idx - 1 > ui.index) { onMove(idx, idx - 1); drag += rowPx }
+                                            if (drag > rowPx * 0.6f && currentIdx + 1 < queueSize) { onMove(currentIdx, currentIdx + 1); drag -= rowPx }
+                                            else if (drag < -rowPx * 0.6f && currentIdx - 1 > playingIdx) { onMove(currentIdx, currentIdx - 1); drag += rowPx }
                                         }
                                     },
                                     contentAlignment = Alignment.Center,

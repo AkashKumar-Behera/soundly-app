@@ -57,14 +57,24 @@ object YtEngine {
     fun song(r: YtResult) = Song(PREFIX + r.youtubeId, r.title, r.channel, durationSec = r.durationSec, hasThumb = false, youtubeId = r.youtubeId, hue = (r.title.hashCode() and 0xffff) % 360)
     fun thumb(id: String) = "https://i.ytimg.com/vi/${videoId(id)}/hqdefault.jpg"
 
-    /** Best audio stream address (highest bitrate, AAC preferred). Blocking: call from a loader thread. Cached for 4 hours since the addresses expire. */
+    /** Audio stream address matched to quality / data-saver settings. Blocking: call from a loader thread. Cached for 4 hours since addresses expire. */
     fun audioUrl(videoId: String): String {
-        urls[videoId]?.let { (u, t) -> if (System.currentTimeMillis() - t < 4 * 3600_000L) return u }
+        val app = runCatching { com.zemx.soundly.SoundlyApp.instance }.getOrNull()
+        val saverOnMobile = app != null && app.session.dataSaver && !app.player.onWifi()
+        val quality = if (saverOnMobile) "low" else app?.session?.quality ?: "auto"
+        val cacheKey = "$videoId:$quality"
+        urls[cacheKey]?.let { (u, t) -> if (System.currentTimeMillis() - t < 4 * 3600_000L) return u }
         init()
         val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$videoId")
         val streams = info.audioStreams.filter { it.content.isNotBlank() }
-        val pick = streams.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate } ?: streams.maxByOrNull { it.averageBitrate } ?: error("No audio stream for this video")
-        urls[videoId] = pick.content to System.currentTimeMillis()
+        val preferred = streams.filter { it.format?.suffix == "m4a" }.ifEmpty { streams }
+        val sorted = preferred.sortedBy { it.averageBitrate }
+        val pick = when (quality) {
+            "low" -> sorted.firstOrNull { it.averageBitrate >= 48 } ?: sorted.firstOrNull()
+            "normal" -> sorted.minByOrNull { kotlin.math.abs(it.averageBitrate - 128) }
+            else -> sorted.lastOrNull()
+        } ?: error("No audio stream for this video")
+        urls[cacheKey] = pick.content to System.currentTimeMillis()
         return pick.content
     }
 

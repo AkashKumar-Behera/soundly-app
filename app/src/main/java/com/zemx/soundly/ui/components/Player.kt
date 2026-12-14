@@ -201,10 +201,21 @@ private fun MiniProgress(pos: () -> Long, durationMs: Long, modifier: Modifier) 
 
 /** Slim mini player with the progress line along its bottom edge. */
 @Composable
-fun MiniPlayer(ui: PlayerUi, pos: () -> Long, onOpen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
+fun MiniPlayer(
+    ui: PlayerUi,
+    pos: () -> Long,
+    onOpen: () -> Unit,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+    onShuffle: (() -> Unit)? = null,
+    onRepeat: (() -> Unit)? = null,
+    onSleep: (() -> Unit)? = null,
+    onDevices: (() -> Unit)? = null,
+) {
     val song = ui.song ?: return
     Box(modifier.fillMaxWidth().background(SC.Surface).tap(onOpen, 0.995f)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Cover(song, Modifier.size(44.dp).androidx_onPos { CoverMorph.mini = it }, SS.Md)
                 Column(Modifier.weight(1f)) {
@@ -212,14 +223,23 @@ fun MiniPlayer(ui: PlayerUi, pos: () -> Long, onOpen: () -> Unit, onToggle: () -
                     Txt(if (ui.device != null) "Playing on ${ui.device}" else song.artist, ST.LabelMd, if (ui.device != null) SC.Primary else SC.OnSurfaceVariant)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).tap(onToggle, 0.9f, desc = if (ui.playing) "Pause" else "Play"), contentAlignment = Alignment.Center) {
                     WavyProgressRing(pos, ui.durationMs, ui.playing, ui.loading, Modifier.size(48.dp))
                     Box(Modifier.size(34.dp).clip(CircleShape).background(SC.Primary), contentAlignment = Alignment.Center) {
                         MIcon(if (ui.playing) "pause" else "play_arrow", 20.dp, SC.OnPrimary, filled = true)
                     }
                 }
-                IconBtn("skip_next", "Next track", onNext, box = 44.dp, tint = SC.OnSurfaceVariant)
+                IconBtn("skip_next", "Next track", onNext, box = 40.dp, tint = SC.OnSurfaceVariant)
+                if (onShuffle != null || onRepeat != null) {
+                    val repLabel = when (ui.repeatMode) { 1 -> "Repeat: All"; 2 -> "Repeat: One"; else -> "Repeat: Off" }
+                    MoreMenu("Mini player options", buildList {
+                        if (onShuffle != null) add(MenuEntry(if (ui.shuffle) "Shuffle: On" else "Shuffle: Off", "shuffle", onShuffle))
+                        if (onRepeat != null) add(MenuEntry(repLabel, if (ui.repeatMode == 2) "repeat_one" else "repeat", onRepeat))
+                        if (onSleep != null) add(MenuEntry(ui.sleep?.let { "Sleep timer · $it" } ?: "Sleep timer", "bedtime", onSleep))
+                        if (onDevices != null) add(MenuEntry("Devices", "cast", onDevices))
+                    })
+                }
             }
         }
         MiniProgress(pos, ui.durationMs, Modifier.align(Alignment.BottomStart))
@@ -312,11 +332,28 @@ fun BottomNav(current: String?, onSelect: (String) -> Unit) {
 
 /** Mini player on top of the nav bar, both on the same low surface, with the nav-bar inset below. */
 @Composable
-fun BottomChrome(ui: PlayerUi, player: com.zemx.soundly.player.PlayerController?, route: String?, showNav: Boolean, onOpen: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onNav: (String) -> Unit) {
+fun BottomChrome(
+    ui: PlayerUi,
+    player: com.zemx.soundly.player.PlayerController?,
+    route: String?,
+    showNav: Boolean,
+    onOpen: () -> Unit,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+    onNav: (String) -> Unit,
+    onSleep: (() -> Unit)? = null,
+    onDevices: (() -> Unit)? = null,
+) {
     val posState = player?.pos?.collectAsState()
     Column(Modifier.fillMaxWidth().background(SC.SurfaceLow).navigationBarsPadding()) {
         androidx.compose.animation.AnimatedVisibility(ui.song != null, enter = androidx.compose.animation.expandVertically(tween(260)) + fadeIn(tween(200)), exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(150))) {
-            MiniPlayer(ui, { posState?.value ?: ui.positionMs }, onOpen, onToggle, onNext)
+            MiniPlayer(
+                ui, { posState?.value ?: ui.positionMs }, onOpen, onToggle, onNext,
+                onShuffle = player?.let { p -> { p.setShuffle(!ui.shuffle) } },
+                onRepeat = player?.let { p -> { p.cycleRepeat() } },
+                onSleep = onSleep,
+                onDevices = onDevices,
+            )
         }
         if (showNav) BottomNav(route, onNav)
     }

@@ -92,13 +92,21 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> = future {
             val s = SoundlyApp.instance.player.ui.value.queue.firstOrNull { it.id == mediaId }
+                ?: SoundlyApp.instance.offline.songs.value.firstOrNull { it.id == mediaId }
             if (s != null) LibraryResult.ofItem(songItem(s), null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
         }
 
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: MediaLibraryService.LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = future {
-            if (!signedIn()) return@future LibraryResult.ofItemList(ImmutableList.of(), params)
+            val downloads = SoundlyApp.instance.offline.songs.value.map(::songItem)
+            if (parentId == "downloads") {
+                return@future LibraryResult.ofItemList(ImmutableList.copyOf(downloads.drop(page * pageSize).take(pageSize.coerceAtLeast(1))), params)
+            }
+            if (!signedIn()) {
+                val rootOffline = if (parentId == "root" && downloads.isNotEmpty()) listOf(folder("downloads", "Downloads")) else emptyList()
+                return@future LibraryResult.ofItemList(ImmutableList.copyOf(rootOffline), params)
+            }
             val items: List<MediaItem> = when {
-                parentId == "root" -> listOf(folder("recent", "Recently played"), folder("liked", "Liked songs"), folder("playlists", "Playlists"))
+                parentId == "root" -> listOf(folder("recent", "Recently played"), folder("liked", "Liked songs"), folder("playlists", "Playlists"), folder("downloads", "Downloads"))
                 parentId == "recent" -> api.recent().map(::songItem)
                 parentId == "liked" -> api.likes().map(::songItem)
                 parentId == "playlists" -> api.playlists().map { folder("pl:${it.id}", it.title) }

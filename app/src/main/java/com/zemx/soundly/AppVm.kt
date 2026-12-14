@@ -43,6 +43,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var autoplay by mutableStateOf(session.autoplay)
     var libGrid by mutableStateOf(session.libGrid)
     var libSort by mutableStateOf(session.libSort)
+    var visualMode by mutableStateOf(session.visualMode)
+    var dataSaver by mutableStateOf(session.dataSaver)
+    var friendsNow by mutableStateOf<List<FriendNow>>(emptyList())
 
     /** Scroll-to-top requests for the tab whose bar item was tapped again. */
     val scrollTop = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -73,6 +76,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     // sheets
     var optionsSong by mutableStateOf<Song?>(null)
+    var optionsFromPlayer by mutableStateOf(false)
     var infoSong by mutableStateOf<Song?>(null)
     var playlistPickerSong by mutableStateOf<Song?>(null)
     var createPlaylistOpen by mutableStateOf(false)
@@ -127,6 +131,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         pls?.let { playlists = it; homePlaylists = it.take(8) }
         safe { api.categoriesFull() }?.let { categories = it }
         launchMoods()
+        if (Friends.ENABLED) safe { api.friendsNow() }?.let { friendsNow = it }
         safe { api.history(20) }?.let { history = it }
         safe { api.artists() }?.let { artists = it }
         query = ""; searchSongs = emptyList(); ytResults = emptyList()
@@ -214,12 +219,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         session.clear()
     }
 
-    fun updateTheme(m: ThemeMode) { themeMode = m; session.theme = m.key }
+    fun updateTheme(m: ThemeMode) { themeMode = m; session.theme = m.key; viewModelScope.launch { runCatching { com.zemx.soundly.widget.refreshWidget(getApplication()) } } }
     fun updateWifiOnly(v: Boolean) { wifiOnly = v; session.wifiOnly = v }
     fun updateOffline(v: Boolean) { offlineMode = v; session.offlineMode = v }
     fun updateAutoplay(v: Boolean) { autoplay = v; session.autoplay = v; player.autoplay = v }
     fun updateLibGrid(v: Boolean) { libGrid = v; session.libGrid = v }
     fun updateLibSort(v: String) { libSort = v; session.libSort = v }
+    fun updateVisualMode(v: String) { visualMode = v; session.visualMode = v }
+    fun updateDataSaver(v: Boolean) { dataSaver = v; session.dataSaver = v }
 
     // ---------- search ----------
     var suggestions by mutableStateOf<List<String>>(emptyList())
@@ -229,8 +236,17 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         query = q
         suggestJob?.cancel()
         val t0 = q.trim()
-        if (t0.length < 2 || !live) suggestions = emptyList()
-        else suggestJob = viewModelScope.launch { delay(180); suggestions = (safe { api.suggest(t0) }.orEmpty()).filter { !it.equals(t0, true) }.take(5) }
+        if (t0.length < 2) suggestions = emptyList()
+        else suggestJob = viewModelScope.launch {
+            delay(180)
+            val libMatches = (recent + likes + recentlyAdded + madeForYou + searchSongs)
+                .flatMap { listOf(it.title, it.artist) }
+                .filter { it.isNotBlank() && it.contains(t0, true) && !it.equals(t0, true) }
+                .distinctBy { it.lowercase() }
+                .take(3)
+            val ytSugs = if (live) safe { api.suggest(t0) }.orEmpty().filter { !it.equals(t0, true) } else emptyList()
+            suggestions = (libMatches + ytSugs).distinctBy { it.lowercase() }.take(6)
+        }
         searchJob?.cancel()
         if (q.isBlank()) { ytResults = emptyList(); ytLoading = false; ytError = null; if (live) searchSongs = emptyList(); return }
         searchJob = viewModelScope.launch {
@@ -472,7 +488,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val day = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
         if (!live || moodsDay == day) return
         moodsDay = day
-        viewModelScope.launch { runCatching { Moods.build(api, categories, likes) }.getOrNull()?.let { moodMixes = it } }
+        viewModelScope.launch { runCatching { Moods.build(api, categories, likes, recent) }.getOrNull()?.let { moodMixes = it } }
     }
     var playbackOpen by mutableStateOf(false)
     var sleepOpen by mutableStateOf(false)
@@ -498,6 +514,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     /** A home-screen shortcut waiting for the shell to open its page. */
     var shortcut by mutableStateOf<String?>(null)
     var pendingJoin by mutableStateOf<String?>(null)
+    var pendingSong by mutableStateOf<String?>(null)
     private var jamSeed = false
     private var jamAttempts = 0
     private var jamIntentional = false
@@ -526,6 +543,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     /** Entry for deep links. Joins now when signed in, otherwise remembers the code until sign-in finishes. */
     fun openJamLink(code: String) { pendingJoin = code.trim().uppercase() }
+    /** Entry for shared song links: signs in first if needed, then plays the song. */
+    fun openSongLink(songId: String) { pendingSong = songId.trim() }
 
     private fun connectJam(code: String) {
         val seed = jamSeed

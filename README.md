@@ -109,4 +109,4 @@ Nothing secret is in the repo. "Preview as guest" uses the read-only guest sessi
 - Devices (K2) speak the web's own protocol on `/api/live`; no server change was needed. "Play together" (clock-synced) is not in the app.
 - Crash reports, sleep timer, equalizer, fade, queue drag/swipe, search suggestions and voice, share links, widget, alarm, mood mixes, backdrop/visualizer are in. Friends (K17) and Jam chat (J25) are built but off; specs in `deploy/`.
 - Alarm: Android may stop alarms on battery-saver phones (Xiaomi/MIUI, OnePlus, Samsung "sleeping apps"). Allow autostart and unrestricted battery for Soundly.
-- Android Auto (K7): the browse tree exists (Recent, Liked, Playlists, search); not tested with a head unit or the Desktop Head Unit.
+- Android Auto (K7): the browse tree exists (Recent, Liked, Playlists, Downloads, search); not tested with a head unit or the Desktop Head Unit.

@@ -44,17 +44,25 @@ fun PlayerBackdrop(mode: String, color: Color, playing: Boolean, audioSessionId:
         }
     } else if (mode == "visualizer" && playing && audioSessionId != 0) {
         var bars by remember { mutableStateOf(FloatArray(32)) }
+        var viz by remember { mutableStateOf<Visualizer?>(null) }
         DisposableEffect(audioSessionId) {
             val v = runCatching { Visualizer(audioSessionId).apply { captureSize = Visualizer.getCaptureSizeRange()[0]; enabled = true } }.getOrNull()
-            visualizerHolder = v
-            onDispose { runCatching { v?.enabled = false; v?.release() }; visualizerHolder = null }
+            viz = v
+            onDispose { runCatching { v?.enabled = false; v?.release() }; if (viz === v) viz = null }
         }
-        LaunchedEffect(audioSessionId) {
-            val fft = ByteArray(Visualizer.getCaptureSizeRange()[0])
+        LaunchedEffect(viz) {
+            val v = viz ?: return@LaunchedEffect
+            val size = runCatching { v.captureSize }.getOrDefault(128).coerceAtLeast(128)
+            val fft = ByteArray(size)
             while (true) {
-                val v = visualizerHolder
-                if (v != null && runCatching { v.getFft(fft) }.getOrDefault(-1) == Visualizer.SUCCESS) {
-                    bars = FloatArray(32) { i -> val re = fft[2 * (i + 2)].toInt(); val im = fft[2 * (i + 2) + 1].toInt(); (kotlin.math.sqrt((re * re + im * im).toFloat()) / 90f).coerceIn(0f, 1f) }
+                if (runCatching { v.getFft(fft) }.getOrDefault(-1) == Visualizer.SUCCESS) {
+                    bars = FloatArray(32) { i ->
+                        val idx = 2 * (i + 2)
+                        if (idx + 1 < fft.size) {
+                            val re = fft[idx].toInt(); val im = fft[idx + 1].toInt()
+                            (kotlin.math.sqrt((re * re + im * im).toFloat()) / 90f).coerceIn(0f, 1f)
+                        } else 0f
+                    }
                 }
                 delay(60)
             }
@@ -65,5 +73,3 @@ fun PlayerBackdrop(mode: String, color: Color, playing: Boolean, audioSessionId:
         }
     }
 }
-
-private var visualizerHolder: Visualizer? = null

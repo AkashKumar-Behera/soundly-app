@@ -88,6 +88,7 @@ fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueu
     )
     NowPlayingContent(
         ui = ui, pos = { posState.value }, tint = tint, dynamic = vm.themeMode == com.zemx.soundly.ui.theme.ThemeMode.Dynamic, karaoke = karaoke,
+        visualMode = if (vm.dataSaver) "off" else vm.visualMode, audioSessionId = vm.player.exo.audioSessionId,
         onBack = onBack, onMenu = onMenu, onLyrics = onLyrics, onQueue = onQueue,
         onLike = { ui.song?.let(vm::toggleLike) },
         onSeek = { f -> vm.player.seekTo((f * ui.durationMs).toLong()) },
@@ -108,14 +109,14 @@ fun NowPlayingContent(
     ui: PlayerUi, pos: () -> Long, tint: Tint, dynamic: Boolean, karaoke: KaraokeUi?,
     onBack: () -> Unit, onMenu: () -> Unit, onLyrics: () -> Unit, onQueue: () -> Unit, onLike: () -> Unit, onSeek: (Float) -> Unit,
     onPrev: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onShuffle: () -> Unit, onRepeat: () -> Unit, onShare: () -> Unit, onCast: () -> Unit, onSleep: () -> Unit = {},
+    visualMode: String = "off", audioSessionId: Int = 0,
 ) {
     val song = ui.song
     CompositionLocalProvider(LocalTint provides tint) {
         Box(Modifier.fillMaxSize().background(SC.Graphite)) {
             // Dynamic album-art wash: h-80, tint at 20%
             Box(Modifier.fillMaxWidth().height(320.dp).background(tint.color.copy(alpha = 0.2f)))
-            val app = com.zemx.soundly.SoundlyApp.instance
-            if (!app.session.dataSaver) com.zemx.soundly.ui.components.PlayerBackdrop(app.session.visualMode, tint.color, ui.playing, app.player.exo.audioSessionId)
+            com.zemx.soundly.ui.components.PlayerBackdrop(visualMode, tint.color, ui.playing, audioSessionId)
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp)) {
                 TopRow(
                     Modifier.offset12(), horizontalPadding = 0.dp,

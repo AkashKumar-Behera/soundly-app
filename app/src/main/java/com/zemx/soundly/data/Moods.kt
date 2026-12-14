@@ -22,22 +22,33 @@ object Moods {
 
     /**
      * Builds up to [limit] mixes. The pick of songs inside a mix is shuffled with a seed from today's date, so it is stable all day
-     * and new tomorrow. Liked songs that share a category word are put first.
+     * and new tomorrow. Songs from listening history and likes are prioritised, and history fills in when categories are sparse.
      */
-    suspend fun build(api: Api, categories: List<Category>, liked: List<Song>, now: Calendar = Calendar.getInstance(), limit: Int = 4): List<MoodMix> {
+    suspend fun build(
+        api: Api,
+        categories: List<Category>,
+        liked: List<Song>,
+        recent: List<Song> = emptyList(),
+        now: Calendar = Calendar.getInstance(),
+        limit: Int = 4,
+    ): List<MoodMix> {
         val seed = now.get(Calendar.YEAR) * 1000L + now.get(Calendar.DAY_OF_YEAR)
         val likedIds = liked.map { it.id }.toSet()
+        val recentIds = recent.map { it.id }.toSet()
         val byId = all.associateBy { it.id }
         val out = mutableListOf<MoodMix>()
         for (id in order(now.get(Calendar.HOUR_OF_DAY))) {
             if (out.size >= limit) break
             val m = byId[id] ?: continue
             val cats = categories.filter { c -> m.words.any { w -> c.label.contains(w, true) } }.take(3)
-            if (cats.isEmpty()) continue
-            val songs = cats.flatMap { c -> runCatching { api.categorySongs(c.label) }.getOrDefault(emptyList()) }.distinctBy { it.id }
+            val catSongs = cats.flatMap { c -> runCatching { api.categorySongs(c.label) }.getOrDefault(emptyList()) }
+            val fallback = if (catSongs.size < 4) (recent + liked) else emptyList()
+            val songs = (catSongs + fallback).distinctBy { it.id }
             if (songs.size < 4) continue
             val rnd = Random(seed + m.id.hashCode())
-            val picked = songs.shuffled(rnd).sortedByDescending { it.id in likedIds }.take(25)
+            val picked = songs.shuffled(rnd)
+                .sortedByDescending { (if (it.id in likedIds) 2 else 0) + (if (it.id in recentIds) 1 else 0) }
+                .take(25)
             out += MoodMix(m.id, m.title, m.hue, picked)
         }
         return out

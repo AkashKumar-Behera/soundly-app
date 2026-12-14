@@ -22,23 +22,31 @@ import com.zemx.soundly.data.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
 /**
- * Wake-up alarm. Uses AlarmManager.setAlarmClock (exact, shown in the status bar, no special permission). When it rings it plays your
- * song with a slow volume ramp and posts a full-screen notification with Stop and Snooze. If the song cannot load (offline), the phone's
- * alarm tone plays instead. Survives reboot through [BootReceiver].
+ * Wake-up alarm. Uses AlarmManager.setAlarmClock (exact, shown in the status bar). Checks SCHEDULE_EXACT_ALARM on API 31+.
+ * When it rings it plays your song or playlist with a slow volume ramp and posts a full-screen notification with Stop and Snooze.
+ * If the song cannot load (offline), the phone's alarm tone plays instead. Survives reboot through [BootReceiver].
  */
 object Alarm {
     const val CHANNEL = "alarm"
     const val ACTION_RING = "com.zemx.soundly.ALARM_RING"
     const val ACTION_STOP = "com.zemx.soundly.ALARM_STOP"
     const val ACTION_SNOOZE = "com.zemx.soundly.ALARM_SNOOZE"
+    const val EXTRA_RINGING = "com.zemx.soundly.EXTRA_ALARM_RINGING"
     private const val NOTIF = 4242
     private var fallback: MediaPlayer? = null
     private val handler by lazy { Handler(Looper.getMainLooper()) }
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
+    private val _ringing = MutableStateFlow(false)
+    val ringing: StateFlow<Boolean> = _ringing
+
+    fun canScheduleExact(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < 31 || ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
     /** The next time (ms) the alarm should ring on a selected day, or null when no day is selected. */
     fun nextTrigger(minutes: Int, days: Int, now: Calendar = Calendar.getInstance()): Long? {
@@ -53,28 +61,31 @@ object Alarm {
 
     private fun pi(ctx: Context, action: String, code: Int) = PendingIntent.getBroadcast(ctx, code, Intent(ctx, AlarmReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    fun schedule(ctx: Context, s: Session) {
+    fun schedule(ctx: Context, s: Session): Boolean {
         val am = ctx.getSystemService(AlarmManager::class.java)
         am.cancel(pi(ctx, ACTION_RING, 1))
-        if (!s.alarmOn) return
-        val at = nextTrigger(s.alarmMinutes, s.alarmDays) ?: return
+        if (!s.alarmOn) return true
+        if (!canScheduleExact(ctx)) return false
+        val at = nextTrigger(s.alarmMinutes, s.alarmDays) ?: return true
         val show = PendingIntent.getActivity(ctx, 2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi(ctx, ACTION_RING, 1))
+        return runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi(ctx, ACTION_RING, 1)); true }.getOrDefault(false)
     }
 
     fun snooze(ctx: Context, s: Session) {
         stopSound(ctx)
+        if (!canScheduleExact(ctx)) return
         val at = System.currentTimeMillis() + s.alarmSnooze * 60_000L
         val am = ctx.getSystemService(AlarmManager::class.java)
-        am.setAlarmClock(AlarmManager.AlarmClockInfo(at, null), pi(ctx, ACTION_RING, 1))
+        runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(at, null), pi(ctx, ACTION_RING, 1)) }
     }
 
     fun ring(ctx: Context) {
         val s = SoundlyApp.instance.session
+        _ringing.value = true
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Alarm", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
-        val full = PendingIntent.getActivity(ctx, 3, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(com.zemx.soundly.R.drawable.ic_launcher_foreground).setContentTitle("Wake up").setContentText("Soundly alarm")
+        val full = PendingIntent.getActivity(ctx, 3, Intent(ctx, MainActivity::class.java).putExtra(EXTRA_RINGING, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(com.zemx.soundly.R.drawable.ic_launcher_foreground).setContentTitle("Wake up").setContentText(s.alarmSongTitle.ifBlank { "Soundly alarm" })
             .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX).setOngoing(true).setFullScreenIntent(full, true)
             .addAction(0, "Snooze ${s.alarmSnooze} min", pi(ctx, ACTION_SNOOZE, 5)).addAction(0, "Stop", pi(ctx, ACTION_STOP, 6)).build()
         runCatching { nm.notify(NOTIF, n) }
@@ -82,9 +93,10 @@ object Alarm {
         val app = SoundlyApp.instance
         scope.launch {
             val songs: List<Song> = runCatching {
-                when (s.alarmSource) {
-                    "liked" -> app.api.likes().shuffled()
-                    "recent" -> app.api.recent()
+                when {
+                    s.alarmSource == "liked" -> app.api.likes().shuffled()
+                    s.alarmSource == "recent" -> app.api.recent()
+                    s.alarmSource.startsWith("pl:") -> app.api.playlist(s.alarmSource.removePrefix("pl:")).second
                     else -> listOfNotNull(app.api.songDetail(s.alarmSource))
                 }
             }.getOrDefault(emptyList()).filter { !it.demo }
@@ -94,7 +106,7 @@ object Alarm {
             // ramp up over the chosen time; if nothing plays within 15 s (no network), use the tone
             val steps = (s.alarmRampSec.coerceAtLeast(1)) * 2
             for (i in 1..steps) handler.postDelayed({ app.player.setVolume((0.05f + 0.95f * i / steps).coerceAtMost(1f)) }, i * 500L)
-            handler.postDelayed({ if (!app.player.exo.isPlaying) fallbackTone(ctx) }, 15_000)
+            handler.postDelayed({ if (_ringing.value && !app.player.exo.isPlaying) fallbackTone(ctx) }, 15_000)
         }
     }
 
@@ -107,6 +119,7 @@ object Alarm {
     }
 
     fun stopSound(ctx: Context) {
+        _ringing.value = false
         runCatching { fallback?.stop(); fallback?.release() }; fallback = null
         handler.removeCallbacksAndMessages(null)
         SoundlyApp.instance.player.apply { setPlayingLocal(false); setVolume(1f) }
@@ -120,6 +133,7 @@ class AlarmReceiver : BroadcastReceiver() {
             Alarm.ACTION_RING -> Alarm.ring(context)
             Alarm.ACTION_STOP -> Alarm.stopSound(context)
             Alarm.ACTION_SNOOZE -> Alarm.snooze(context, SoundlyApp.instance.session)
+            com.zemx.soundly.util.Notifier.ACTION_CANCEL_SLEEP -> SoundlyApp.instance.player.cancelSleep()
         }
     }
 }

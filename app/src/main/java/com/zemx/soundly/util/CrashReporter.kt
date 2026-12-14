@@ -33,24 +33,26 @@ object CrashReporter {
         }
     }
 
-    /** Removes anything that looks like a secret before it is written or shared. */
+    /** Removes anything that looks like a secret before it is written or shared (preserving anonymous UUIDs). */
     fun scrub(text: String): String = text
         .replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/=-]+"), "Bearer [removed]")
         .replace(Regex("(?i)(token|secret|password|cookie|authorization)=[^&\\s]+"), "$1=[removed]")
-        .replace(Regex("[A-Za-z0-9_-]{32,}"), "[removed]")
+        .replace(Regex("(?<![0-9a-fA-F-])[A-Za-z0-9_-]{32,}(?![0-9a-fA-F-])")) { m ->
+            if (Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$").matches(m.value)) m.value else "[removed]"
+        }
 
-    fun report(e: Throwable, thread: String): String = scrub(buildString {
+    fun report(e: Throwable, thread: String): String = buildString {
         appendLine("Soundly crash report")
         appendLine("Time: " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date()))
         appendLine("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         appendLine("Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
         appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-        appendLine("Screen: $screen")
-        appendLine("Thread: $thread")
+        appendLine("Screen: ${scrub(screen)}")
+        appendLine("Thread: ${scrub(thread)}")
         appendLine("Install: $installId")
         appendLine()
-        appendLine(android.util.Log.getStackTraceString(e))
-    })
+        appendLine(scrub(android.util.Log.getStackTraceString(e)))
+    }
 
     fun files(): List<File> = if (::dir.isInitialized) dir.listFiles { f -> f.name.startsWith("crash-") }?.sortedByDescending { it.name }.orEmpty() else emptyList()
     fun text(f: File): String = runCatching { f.readText() }.getOrDefault("")

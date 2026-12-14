@@ -231,7 +231,7 @@ class Api(private val session: Session) {
 
     fun jamTrack(o: JsonObject): Song = Song(
         id = o.str("id") ?: "", title = o.str("title") ?: "", artist = o.str("artist") ?: "", album = o.str("album") ?: "",
-        durationSec = o.int("duration") ?: 0, hasThumb = o.bool("thumb"), hue = o.int("hue") ?: 200,
+        durationSec = o.int("duration") ?: 0, hasThumb = o.bool("thumb") || o.bool("hasThumb") || !o.str("thumbUrl").isNullOrBlank(), hue = o.int("hue") ?: 200,
     )
 
     companion object { fun parseJsonStatic(text: String): JsonObject? = runCatching { json.parseToJsonElement(text).obj() }.getOrNull() }
