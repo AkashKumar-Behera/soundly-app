@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -554,6 +555,46 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             if (song != null) put("track", buildJsonObject { put("id", song.id); put("title", song.title); put("artist", song.artist); put("album", song.album); put("duration", song.durationSec); put("hue", song.hue); put("hue2", (song.hue + 40) % 360); put("thumb", song.hasThumb) })
         }.toString())
     }
+    fun uploadAvatar(ctx: android.content.Context, uri: android.net.Uri) = viewModelScope.launch {
+        try {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val raw = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@withContext null
+                val side = minOf(raw.width, raw.height)
+                val sq = android.graphics.Bitmap.createBitmap(raw, (raw.width - side) / 2, (raw.height - side) / 2, side, side)
+                val scaled = if (sq.width > 512) android.graphics.Bitmap.createScaledBitmap(sq, 512, 512, true) else sq
+                val out = java.io.ByteArrayOutputStream()
+                val fmt = if (android.os.Build.VERSION.SDK_INT >= 30) android.graphics.Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") android.graphics.Bitmap.CompressFormat.WEBP
+                scaled.compress(fmt, 85, out)
+                out.toByteArray()
+            } ?: run { say("Could not read image"); return@launch }
+            val url = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val req = okhttp3.Request.Builder()
+                    .url("${api.base}/api/me/avatar")
+                    .post(okhttp3.RequestBody.create("image/webp".toMediaType(), bytes))
+                    .build()
+                api.client.newCall(req).execute().use { r ->
+                    if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+                    val body = r.body?.string().orEmpty()
+                    api.parseJson(body)?.let { api.jsonStr(it, "avatarUrl") }
+                }
+            }
+            if (!url.isNullOrBlank()) {
+                user = user.copy(avatarUrl = url)
+                say("Profile picture updated")
+            }
+        } catch (_: Exception) {
+            say("Could not upload profile picture")
+        }
+    }
+
+    fun resetAvatar() = viewModelScope.launch {
+        val ok = safe { api.call("DELETE", "/api/me/avatar"); true } == true
+        if (ok) {
+            user = user.copy(avatarUrl = null)
+            say("Profile picture reset")
+        } else say("Could not reset profile picture")
+    }
+
     private fun onChatMessage(o: kotlinx.serialization.json.JsonObject) {
         val from = api.jsonObj(o["from"]) ?: return
         val m = com.zemx.soundly.ui.screens.ChatMessage(api.jsonStr(o, "id") ?: return, api.jsonStr(from, "id") ?: "", api.jsonStr(from, "name") ?: "", api.jsonStr(o, "text") ?: "", api.jsonObj(o["track"])?.let(api::jamTrack), System.currentTimeMillis())
@@ -679,13 +720,29 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     private fun onJamMessage(o: kotlinx.serialization.json.JsonObject) {
         when (api.jsonStr(o, "type")) {
-            "chat" -> if (com.zemx.soundly.ui.screens.JamChat.ENABLED) onChatMessage(o)
+            "chat" -> if (com.zemx.soundly.ui.screens.JamChat.ENABLED) onChatMessage(api.jsonObj(o["message"]) ?: o)
+            "chat_history" -> if (com.zemx.soundly.ui.screens.JamChat.ENABLED) {
+                chat = api.jsonArr(o["messages"]).orEmpty().mapNotNull { api.jsonObj(it) }.map { m ->
+                    com.zemx.soundly.ui.screens.ChatMessage(
+                        id = api.jsonStr(m, "id") ?: java.util.UUID.randomUUID().toString(),
+                        fromId = api.jsonStr(m, "userId") ?: api.jsonStr(m, "fromId") ?: "",
+                        fromName = api.jsonStr(m, "name") ?: api.jsonStr(m, "fromName") ?: "Listener",
+                        text = api.jsonStr(m, "text") ?: "",
+                        song = null,
+                        at = (m["at"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toLong() ?: System.currentTimeMillis(),
+                        avatarUrl = api.jsonStr(m, "avatarUrl"),
+                    )
+                }
+            }
+            "error" -> if (api.jsonStr(o, "error") == "pro_required") say("Jam chat is for Pro members only")
             "pong" -> {
                 val server = (o["serverNow"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toLong() ?: return
                 jamClockOffset = server - System.currentTimeMillis()
             }
             "members" -> {
-                val m = api.jsonArr(o["members"]).orEmpty().mapNotNull { api.jsonObj(it) }.map { JamMember(api.jsonStr(it, "id") ?: "", api.jsonStr(it, "name") ?: "") }
+                val m = api.jsonArr(o["members"]).orEmpty().mapNotNull { api.jsonObj(it) }.map {
+                    JamMember(api.jsonStr(it, "id") ?: "", api.jsonStr(it, "name") ?: "", api.jsonStr(it, "avatarUrl"))
+                }
                 val before = jam?.members.orEmpty()
                 jam = jam?.copy(members = m)
                 val joined = m.filter { n -> before.none { it.id == n.id } && n.name != user.name }

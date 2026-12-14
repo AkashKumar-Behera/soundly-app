@@ -1,6 +1,8 @@
 package com.zemx.soundly.ui.screens
 
 import com.zemx.soundly.nav.Routes
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -135,27 +137,9 @@ fun JamContent(jam: JamState?, me: String, error: String?, menu: List<MenuEntry>
 @Composable
 private fun SessionCard(jam: JamState, me: String, onInvite: () -> Unit, onLeave: () -> Unit) {
     val members = jam.members.ifEmpty { listOf(JamMember("me", me)) }
-    val first = members.first()
-    val second = members.getOrNull(1)
     val current = jam.queue.getOrNull(jam.index)
-    Column(Modifier.fillMaxWidth().clip(SS.Expressive).background(SC.Surface).padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Avatar(first.name, null, Modifier.size(56.dp), hue = 150)
-                Txt(first.name, ST.LabelMd)
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(SC.Primary))
-                Txt(if (jam.connected) "Listening live" else "Connecting…", ST.LabelMd, SC.Primary)
-            }
-            if (second != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Avatar(second.name, null, Modifier.size(56.dp), hue = 300)
-                Txt(if (members.size > 2) "${second.name} +${members.size - 2}" else second.name, ST.LabelMd)
-            } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.size(56.dp).clip(CircleShape).background(SC.SurfaceHigh), contentAlignment = Alignment.Center) { MIcon("person_add", 24.dp, SC.OnSurfaceVariant) }
-                Txt("Invite", ST.LabelMd, SC.OnSurfaceVariant)
-            }
-        }
+    Column(Modifier.fillMaxWidth().clip(SS.Expressive).background(SC.Surface).padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        JamStarTopology(members = members, connected = jam.connected)
         if (current != null) {
             Divider()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -173,6 +157,82 @@ private fun SessionCard(jam: JamState, me: String, onInvite: () -> Unit, onLeave
             ) { MIcon("person_add", 18.dp, SC.OnPrimary); Txt("Invite", ST.LabelLg, SC.OnPrimary) }
             Box(Modifier.heightIn(min = 48.dp).clip(SS.GroupEnd).background(SC.SurfaceHigh).tap(onLeave, 0.95f).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) { Txt("Leave", ST.LabelLg) }
         }
+    }
+}
+
+/** Star topology: host avatar in the center, every connected member around a circle with animated lines and live dots. */
+@Composable
+private fun JamStarTopology(members: List<JamMember>, connected: Boolean) {
+    val host = members.first()
+    val satellites = members.drop(1)
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "jamPulse")
+        .animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(1600),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+            label = "p",
+        )
+    val lineColor = SC.Primary
+    val heightDp = if (satellites.isEmpty()) 130.dp else 240.dp
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.fillMaxWidth().height(heightDp), contentAlignment = Alignment.Center) {
+            if (satellites.isNotEmpty()) {
+                val radiusDp = if (satellites.size > 6) 86.dp else 78.dp
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val r = radiusDp.toPx()
+                    satellites.forEachIndexed { i, _ ->
+                        val angle = (2.0 * Math.PI * i / satellites.size) - Math.PI / 2.0
+                        val sx = cx + (r * kotlin.math.cos(angle)).toFloat()
+                        val sy = cy + (r * kotlin.math.sin(angle)).toFloat()
+                        drawLine(
+                            color = lineColor.copy(alpha = 0.25f + 0.55f * pulse),
+                            start = androidx.compose.ui.geometry.Offset(cx, cy),
+                            end = androidx.compose.ui.geometry.Offset(sx, sy),
+                            strokeWidth = 2.5.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        )
+                    }
+                }
+                satellites.forEachIndexed { i, m ->
+                    val angle = (2.0 * Math.PI * i / satellites.size) - Math.PI / 2.0
+                    val ox = (radiusDp.value * kotlin.math.cos(angle)).dp
+                    val oy = (radiusDp.value * kotlin.math.sin(angle)).dp
+                    Column(
+                        Modifier.offset(x = ox, y = oy),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Box(Modifier.size(44.dp)) {
+                            Avatar(m.name, m.avatarUrl, Modifier.size(44.dp).border(2.dp, SC.Primary.copy(alpha = 0.7f), CircleShape), hue = (m.id.hashCode() and 0xffff) % 360)
+                            Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(SC.Surface).padding(2.dp)) {
+                                Box(Modifier.fillMaxSize().clip(CircleShape).background(SC.Primary))
+                            }
+                        }
+                        Txt(m.name.substringBefore(' '), ST.LabelSm, SC.OnSurface, maxLines = 1)
+                    }
+                }
+            }
+            // Host in the center
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Box(Modifier.size(62.dp)) {
+                    Avatar(host.name, host.avatarUrl, Modifier.size(62.dp).border(2.5.dp, SC.Primary, CircleShape), hue = 150)
+                    Box(Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape).background(SC.Surface).padding(2.dp)) {
+                        Box(Modifier.fillMaxSize().clip(CircleShape).background(SC.Primary))
+                    }
+                }
+                Txt(host.name.substringBefore(' '), ST.LabelMd, SC.OnSurface, maxLines = 1)
+            }
+        }
+        Txt(
+            if (connected) "Listening live · ${members.size} ${if (members.size == 1) "person" else "people"}" else "Connecting…",
+            ST.LabelMd,
+            SC.Primary,
+        )
     }
 }
 
@@ -228,7 +288,7 @@ fun InviteContent(code: String, members: List<JamMember>, me: String, onClose: (
             Column(Modifier.fillMaxWidth().clip(SS.Expressive).background(SC.Surface).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
                     (members.ifEmpty { listOf(JamMember("me", me)) }).take(3).forEachIndexed { i, m ->
-                        Avatar(m.name, null, Modifier.size(56.dp).border(2.dp, SC.Surface, CircleShape), hue = 150 + i * 150)
+                        Avatar(m.name, m.avatarUrl, Modifier.size(56.dp).border(2.dp, SC.Surface, CircleShape), hue = 150 + i * 150)
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -246,7 +306,7 @@ fun InviteContent(code: String, members: List<JamMember>, me: String, onClose: (
                 members.ifEmpty { listOf(JamMember("me", me)) }.forEachIndexed { i, m ->
                     if (i > 0) Divider()
                     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(m.name, null, Modifier.size(44.dp), hue = 150 + i * 90)
+                        Avatar(m.name, m.avatarUrl, Modifier.size(44.dp), hue = 150 + i * 90)
                         Column(Modifier.weight(1f)) {
                             Txt(if (m.name == me) "${m.name} (you)" else m.name, ST.TitleMd)
                             Txt("Listening now", ST.LabelMd, SC.Primary)

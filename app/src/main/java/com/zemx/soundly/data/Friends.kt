@@ -55,16 +55,25 @@ object Friends {
     const val ENABLED = true
 }
 
-data class FriendUser(val id: String, val name: String, val avatarUrl: String?, val following: Boolean)
+data class FriendUser(val id: String, val name: String, val avatarUrl: String?, val following: Boolean, val username: String = "")
 data class FriendNow(val userId: String, val name: String, val avatarUrl: String?, val song: Song?, val playing: Boolean, val at: Long)
 
-/** GET /api/friends/ (optional ?q= search): followed users or matching people to follow. */
+/** GET /api/friends/ (list followed) or GET /api/friends/search?q= (min 2 chars). */
 suspend fun Api.friends(q: String = ""): List<FriendUser> {
     if (!Friends.ENABLED) return emptyList()
-    val path = if (q.isBlank()) "/api/friends/" else "/api/friends/?q=${enc(q.trim())}"
-    return call("GET", path).obj()?.get("friends").arr().orEmpty().mapNotNull { e ->
+    val trimmed = q.trim()
+    val path = if (trimmed.length >= 2) "/api/friends/search?q=${enc(trimmed)}" else "/api/friends/"
+    val root = call("GET", path).obj()
+    val arr = (root?.get("users").arr() ?: root?.get("friends").arr()).orEmpty()
+    return arr.mapNotNull { e ->
         val o = e.obj() ?: return@mapNotNull null
-        FriendUser(o.str("id") ?: return@mapNotNull null, o.str("name") ?: "", o.str("avatarUrl"), o.bool("following"))
+        FriendUser(
+            id = o.str("id") ?: return@mapNotNull null,
+            name = o.str("name") ?: "",
+            avatarUrl = o.str("avatarUrl") ?: o.str("avatar_url"),
+            following = o.bool("isFollowing") || o.bool("following"),
+            username = o.str("username") ?: "",
+        )
     }
 }
 
@@ -150,7 +159,10 @@ fun FriendsSheet(vm: AppVm, onDismiss: () -> Unit) {
                 list.forEach { u ->
                     Row(Modifier.fillMaxWidth().clip(SS.Lg).background(SC.SurfaceHigh).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(u.name, u.avatarUrl, Modifier.size(40.dp), hue = (u.name.hashCode() and 0xffff) % 360)
-                        Txt(u.name, ST.TitleMd, modifier = Modifier.weight(1f), maxLines = 1)
+                        Column(Modifier.weight(1f)) {
+                            Txt(u.name, ST.TitleMd, maxLines = 1)
+                            if (u.username.isNotBlank()) Txt("@${u.username}", ST.LabelSm, SC.OnSurfaceVariant, maxLines = 1)
+                        }
                         Pill(if (u.following) "Following" else "Follow", {
                             val next = !u.following
                             list = list.map { if (it.id == u.id) it.copy(following = next) else it }

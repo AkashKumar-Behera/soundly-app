@@ -39,11 +39,10 @@ import com.zemx.soundly.ui.theme.SC
 import com.zemx.soundly.ui.theme.SS
 import com.zemx.soundly.ui.theme.ST
 
-data class ChatMessage(val id: String, val fromId: String, val fromName: String, val text: String, val song: Song?, val at: Long)
+data class ChatMessage(val id: String, val fromId: String, val fromName: String, val text: String, val song: Song?, val at: Long, val avatarUrl: String? = null)
 
 object JamChat {
-    /** Off until the room server relays `chat` messages (deploy/README-jam-chat.md). The web server drops unknown message types today. */
-    const val ENABLED = false
+    const val ENABLED = true
 }
 
 /** Chat panel for a Jam: a sheet that leaves the room visible behind it. Tagging a song attaches the song playing now; tapping a tagged song queues it. */
@@ -66,13 +65,27 @@ fun JamChatSheet(vm: AppVm, onDismiss: () -> Unit) {
                 if (vm.chat.isEmpty()) item { Txt("Say hi. Tag a song and anyone can add it to the queue.", ST.BodyMd, SC.OnSurfaceVariant) }
                 items(vm.chat, key = { it.id }, contentType = { "msg" }) { m ->
                     val me = m.fromName == vm.user.name
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                        Avatar(m.fromName, null, Modifier.size(32.dp), hue = (m.fromId.hashCode() and 0xffff) % 360)
-                        Column(Modifier.weight(1f)) {
-                            Txt(if (me) "You" else m.fromName, ST.LabelMd, SC.OnSurfaceVariant)
+                    val time = remember(m.at) { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(m.at)) }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (me) Arrangement.End else Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        if (!me) Avatar(m.fromName, m.avatarUrl, Modifier.size(32.dp), hue = (m.fromId.hashCode() and 0xffff) % 360)
+                        Column(
+                            Modifier
+                                .clip(SS.Lg)
+                                .background(if (me) SC.Primary.copy(alpha = 0.22f) else SC.SurfaceHigh)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Txt(if (me) "You" else m.fromName, ST.LabelSm, if (me) SC.Primary else SC.OnSurfaceVariant)
+                                Txt(time, ST.LabelSm, SC.OnSurfaceVariant)
+                            }
                             if (m.text.isNotBlank()) Txt(m.text, ST.BodyMd, maxLines = 8)
                             m.song?.let { s ->
-                                Row(Modifier.padding(top = 4.dp).clip(SS.Lg).background(SC.SurfaceHigh).tap({ vm.jamEnqueue(s); vm.say("Added ${s.title} to the queue") }, 0.98f, desc = "Add ${s.title} to the queue").padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.padding(top = 4.dp).clip(SS.Lg).background(SC.Surface).tap({ vm.jamEnqueue(s); vm.say("Added ${s.title} to the queue") }, 0.98f, desc = "Add ${s.title} to the queue").padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Cover(s, Modifier.size(40.dp), SS.Md)
                                     Column(Modifier.weight(1f, fill = false)) { Txt(s.title, ST.LabelLg, maxLines = 1); Txt(s.artist, ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1) }
                                     MIcon("playlist_add", 22.dp, SC.Primary)
@@ -82,15 +95,29 @@ fun JamChatSheet(vm: AppVm, onDismiss: () -> Unit) {
                     }
                 }
             }
-            tag?.let { s -> Txt("Tagged: ${s.title}", ST.LabelMd, SC.Primary, Modifier.tap({ tag = null }, 0.97f)) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val now = vm.player.ui.collectAsState().value.song
-                IconBtn("music_note", "Tag the song playing now", { tag = now }, tint = if (tag != null) SC.Primary else SC.OnSurfaceVariant)
-                Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(SS.Full).background(SC.SurfaceHigh).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                    if (text.isEmpty()) Txt("Message", ST.BodyLg, SC.OnSurfaceVariant)
-                    BasicTextField(text, { text = it.take(300) }, textStyle = ST.BodyLg.copy(color = SC.OnSurface), cursorBrush = SolidColor(SC.Primary), modifier = Modifier.fillMaxWidth())
+            if (!vm.user.isPro) {
+                Row(
+                    Modifier.fillMaxWidth().clip(SS.Lg).background(SC.SurfaceHigh).padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MIcon("lock", 20.dp, SC.Primary)
+                    Column(Modifier.weight(1f)) {
+                        Txt("Pro only", ST.TitleMd, SC.Primary)
+                        Txt("Upgrade to Soundly Pro to chat in Jam rooms.", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
+                    }
                 }
-                IconBtn("send", "Send", { if (text.isNotBlank() || tag != null) { vm.sendChat(text.trim(), tag); text = ""; tag = null } }, tint = SC.Primary)
+            } else {
+                tag?.let { s -> Txt("Tagged: ${s.title}", ST.LabelMd, SC.Primary, Modifier.tap({ tag = null }, 0.97f)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val now = vm.player.ui.collectAsState().value.song
+                    IconBtn("music_note", "Tag the song playing now", { tag = now }, tint = if (tag != null) SC.Primary else SC.OnSurfaceVariant)
+                    Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(SS.Full).background(SC.SurfaceHigh).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                        if (text.isEmpty()) Txt("Message", ST.BodyLg, SC.OnSurfaceVariant)
+                        BasicTextField(text, { text = it.take(300) }, textStyle = ST.BodyLg.copy(color = SC.OnSurface), cursorBrush = SolidColor(SC.Primary), modifier = Modifier.fillMaxWidth())
+                    }
+                    IconBtn("send", "Send", { if (text.isNotBlank() || tag != null) { vm.sendChat(text.trim(), tag); text = ""; tag = null } }, tint = SC.Primary)
+                }
             }
         }
     }

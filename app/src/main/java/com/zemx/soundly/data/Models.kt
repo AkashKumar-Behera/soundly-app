@@ -74,7 +74,7 @@ data class UserInfo(
     val canRequestDirect: Boolean = false, val dailyLimit: Int = 0, val requestsToday: Int = 0, val isPro: Boolean = false, val proUntil: String? = null,
 ) { val isAdmin get() = role == "admin" }
 
-data class JamMember(val id: String, val name: String)
+data class JamMember(val id: String, val name: String, val avatarUrl: String? = null)
 
 data class JamState(
     val code: String,

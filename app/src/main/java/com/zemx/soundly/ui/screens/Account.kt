@@ -62,6 +62,11 @@ internal fun Frame(content: LazyListScope.() -> Unit) {
 // ---------- Profile ----------
 @Composable
 fun ProfileScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var avatarSheet by remember { mutableStateOf(false) }
+    val pickAvatar = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) vm.uploadAvatar(ctx, uri) }
     ProfileContent(
         vm.user, vm.playlists.size, vm.likes.size, vm.history, onBack, onSettings = { go(Routes.Settings) },
         onPlay = { vm.player.play(listOf(it), 0, "Listening history") }, onMenu = { vm.optionsSong = it }, live = vm.live,
@@ -70,7 +75,29 @@ fun ProfileScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         onPlaylists = { go(Routes.Library) }, onLiked = { go(Routes.playlist("liked")) },
         onFriends = { vm.friendsOpen = true },
         friends = vm.friendsNow,
+        onAvatarClick = if (vm.live && !vm.user.guest) ({ avatarSheet = true }) else null,
     )
+    if (avatarSheet) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { avatarSheet = false },
+            containerColor = SC.SurfaceHigh,
+            shape = SS.Xl,
+            title = { Txt("Profile picture", ST.HeadlineMd) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingRow("photo_library", "Choose from gallery", "Crop square and upload") {
+                        avatarSheet = false
+                        pickAvatar.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    SettingRow("refresh", "Reset to default", "Clear custom photo") {
+                        avatarSheet = false
+                        vm.resetAvatar()
+                    }
+                }
+            },
+            confirmButton = { Txt("Close", ST.LabelLg, SC.Primary, Modifier.tap({ avatarSheet = false }, 0.95f).padding(12.dp)) },
+        )
+    }
 }
 
 @Composable
@@ -78,13 +105,22 @@ fun ProfileContent(
     user: UserInfo, playlists: Int, likes: Int, history: List<HistoryItem>, onBack: () -> Unit, onSettings: () -> Unit, onPlay: (Song) -> Unit, onMenu: (Song) -> Unit, live: Boolean,
     onRequests: () -> Unit = {}, onHistory: () -> Unit = {}, onWrapped: () -> Unit = {}, onAdmin: (() -> Unit)? = null, showWrapped: Boolean = false,
     onPlaylists: () -> Unit = {}, onLiked: () -> Unit = {}, onFriends: () -> Unit = {}, friends: List<com.zemx.soundly.data.FriendNow> = emptyList(),
+    onAvatarClick: (() -> Unit)? = null,
 ) {
     Frame {
         item { TopRow(Modifier.statusBarsPadding().padding(top = 16.dp), start = { BackBtn(onBack) }, end = { IconBtn("settings", "Settings", onSettings) }) }
         item {
             Column(Modifier.padding(horizontal = 24.dp).padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(user.name, user.avatarUrl, Modifier.size(80.dp), hue = 150)
+                    Box(Modifier.size(80.dp).let { if (onAvatarClick != null) it.tap(onAvatarClick, 0.94f, desc = "Change profile picture") else it }) {
+                        Avatar(user.name, user.avatarUrl, Modifier.size(80.dp), hue = 150)
+                        if (onAvatarClick != null) {
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).size(26.dp).clip(CircleShape).background(SC.Primary),
+                                contentAlignment = Alignment.Center,
+                            ) { MIcon("edit", 14.dp, SC.OnPrimary) }
+                        }
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Txt(user.name, ST.HeadlineLg)
                         Txt(if (live) (if (user.guest) "Guest" else "@${user.email.substringBefore('@')}") + " · ${user.role.replaceFirstChar { it.uppercase() }}${if (user.isPro) " · Pro" else ""}" else "@akash · Soundly Hi-Fi", ST.LabelMd, SC.OnSurfaceVariant)
