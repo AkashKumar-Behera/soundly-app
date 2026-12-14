@@ -1,0 +1,38 @@
+name: Soundly
+options:
+  bundleIdPrefix: com.zemx
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  Soundly:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Models
+      - path: Services
+      - path: ViewModels
+      - path: Views
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Soundly
+        CFBundleIdentifier: com.zemx.soundly
+        CFBundleShortVersionString: "1.4"
+        CFBundleVersion: "5"
+        UILaunchScreen:
+          UIColorName: ""
+          UIImageName: ""
+        UIBackgroundModes:
+          - audio
+        CFBundleURLTypes:
+          - CFBundleURLSchemes:
+              - soundly
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zemx.soundly
+        SWIFT_VERSION: "5.9"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""

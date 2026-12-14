@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'shared/**'
       - 'iosApp/**'
       - '.github/workflows/ios-unsigned-ipa.yml'
 
@@ -14,39 +13,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
+      - name: Install XcodeGen
+        run: brew install xcodegen
 
-      - name: Build KMP shared iOS framework
-        run: ./gradlew :shared:linkReleaseFrameworkIosArm64
-
-      - name: Build unsigned Soundly.app & package IPA
+      - name: Generate Xcode project & build unsigned Soundly.app
+        working-directory: iosApp
         run: |
-          mkdir -p build/ios/Payload/Soundly.app
-          xcrun --sdk iphoneos swiftc \
-            -target arm64-apple-ios16.0 \
-            -O \
-            -F shared/build/bin/iosArm64/releaseFramework \
-            iosApp/*.swift \
-            -o build/ios/Payload/Soundly.app/Soundly
-          cat > build/ios/Payload/Soundly.app/Info.plist <<'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleExecutable</key><string>Soundly</string>
-            <key>CFBundleIdentifier</key><string>com.zemx.soundly</string>
-            <key>CFBundleName</key><string>Soundly</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>1.4</string>
-            <key>CFBundleVersion</key><string>5</string>
-            <key>UIBackgroundModes</key><array><string>audio</string></array>
-          </dict>
-          </plist>
-          EOF
+          xcodegen generate
+          xcodebuild \
+            -project Soundly.xcodeproj \
+            -scheme Soundly \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/ios/Payload
+          cp -R iosApp/build/Build/Products/Release-iphoneos/Soundly.app build/ios/Payload/
           cd build/ios && zip -r Soundly-unsigned.ipa Payload
 
       - name: Upload unsigned IPA artifact

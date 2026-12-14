@@ -1,18 +1,15 @@
 import Foundation
 
-/// On-device iOS YouTube audio stream resolver (InnerTube IOS client),
+/// Resolves YouTube audio streams on-device via InnerTube IOS client,
 /// falling back to Soundly's R2 /api/stream/<id> cache if direct extraction fails.
-actor YouTubeExtractor {
-    private let apiBase = "https://soundly.zemx.in"
-
-    func resolveStreamURL(videoId: String, fallbackSongId: String? = nil, bearerToken: String? = nil) async -> URL? {
-        if let direct = await extractViaInnerTube(videoId: videoId) {
-            return direct
+actor YouTubeResolver {
+    func resolveStreamURL(for song: Song) async -> URL? {
+        if let vid = song.youtubeVideoId {
+            if let direct = await extractViaInnerTube(videoId: vid) {
+                return direct
+            }
         }
-        if let songId = fallbackSongId, let url = URL(string: "\(apiBase)/api/stream/\(songId)") {
-            return url
-        }
-        return nil
+        return APIClient.shared.streamURL(for: song.id)
     }
 
     private func extractViaInnerTube(videoId: String) async -> URL? {
@@ -40,11 +37,9 @@ actor YouTubeExtractor {
             return nil
         }
         let audio = formats.first { f in
-            let mime = (f["mimeType"] as? String) ?? ""
-            return mime.hasPrefix("audio/mp4") && (f["url"] as? String) != nil
+            ((f["mimeType"] as? String) ?? "").hasPrefix("audio/mp4") && f["url"] != nil
         } ?? formats.first { f in
-            let mime = (f["mimeType"] as? String) ?? ""
-            return mime.hasPrefix("audio/") && (f["url"] as? String) != nil
+            ((f["mimeType"] as? String) ?? "").hasPrefix("audio/") && f["url"] != nil
         }
         guard let urlStr = audio?["url"] as? String else { return nil }
         return URL(string: urlStr)

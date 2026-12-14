@@ -110,3 +110,11 @@ Nothing secret is in the repo. "Preview as guest" uses the read-only guest sessi
 - Crash reports, sleep timer, equalizer, fade, queue drag/swipe, search suggestions and voice, share links, widget, alarm, mood mixes, backdrop/visualizer are in. Friends (K17) and Jam chat (J25) are built but off; specs in `deploy/`.
 - Alarm: Android may stop alarms on battery-saver phones (Xiaomi/MIUI, OnePlus, Samsung "sleeping apps"). Allow autostart and unrestricted battery for Soundly.
 - Android Auto (K7): the browse tree exists (Recent, Liked, Playlists, Downloads, search); not tested with a head unit or the Desktop Head Unit.
+
+
+## iOS App (`iosApp/`)
+Native SwiftUI iOS client (`com.zemx.soundly`, iOS 16+) structured with MVVM (`Models/`, `Services/`, `ViewModels/`, `Views/`) and generated via XcodeGen (`iosApp/project.yml`):
+- **Playback:** `AVPlayer` with background audio (`UIBackgroundModes: audio`), `MPNowPlayingInfoCenter`, and `MPRemoteCommandCenter` lock-screen controls.
+- **YouTube & R2 Fallback:** On-device InnerTube audio stream extraction with automatic fallback to `https://soundly.zemx.in/api/stream/<id>`.
+- **Auth & Features:** Google Sign-In via `ASWebAuthenticationSession`, watch-code linking, invite-code validation, Home, Search, Library, Playlists, Requests, Floating Mini Player, Full Player, Queue, Lyrics, Jam star view + Pro chat, Friends search, Profile, Pro screen, and Settings.
+- **CI Build:** `.github/workflows/ios-unsigned-ipa.yml` builds an unsigned `Soundly-unsigned.ipa` artifact on `macos-15` for sideloading (AltStore / SideStore).
