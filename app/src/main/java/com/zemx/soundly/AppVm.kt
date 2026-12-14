@@ -603,6 +603,26 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (c.isBlank()) false else api.call("GET", "/api/auth/invite/${com.zemx.soundly.data.enc(c)}").obj()?.b("valid") == true
     } == true
 
+    fun googleSignIn(idToken: String, invite: String?) = viewModelScope.launch {
+        signInError = null
+        try {
+            val body = kotlinx.serialization.json.buildJsonObject {
+                put("idToken", idToken)
+                if (!invite.isNullOrBlank()) put("invite", invite.trim().uppercase())
+            }
+            val res = api.call("POST", "/api/auth/google/token", body).obj()
+            val tok = res?.s("token").orEmpty()
+            if (tok.isNotBlank()) {
+                session.save(tok)
+                pendingInvite = null
+            } else {
+                signInError = res?.s("error")?.ifBlank { null } ?: "Google sign-in failed"
+            }
+        } catch (e: Exception) {
+            signInError = e.message?.ifBlank { null } ?: "Google sign-in failed"
+        }
+    }
+
     private fun connectJam(code: String) {
         val seed = jamSeed
         leaveJam()

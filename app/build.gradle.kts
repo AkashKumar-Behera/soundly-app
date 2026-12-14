@@ -25,6 +25,7 @@ android {
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${localProps.getProperty("spotify.clientId", "")}\"")
         buildConfigField("String", "SPOTIFY_CLIENT_SECRET", "\"${localProps.getProperty("spotify.clientSecret", "")}\"")
         buildConfigField("String", "UPDATE_URL", "\"https://soundly.zemx.in/app/version.json\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${localProps.getProperty("google.webClientId", "")}\"")
     }
 
     signingConfigs {
@@ -80,6 +81,9 @@ dependencies {
     implementation(libs.coil.svg)
     implementation(libs.okhttp)
     implementation("androidx.glance:glance-appwidget:1.1.1")
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(libs.kotlinx.serialization.json)

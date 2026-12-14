@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,11 +50,17 @@ fun SoundlyMark(modifier: Modifier = Modifier) {
 @Composable
 fun SignInScreen(vm: AppVm, onDone: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var inviteCode by androidx.compose.runtime.remember(vm.pendingInvite) { androidx.compose.runtime.mutableStateOf(vm.pendingInvite.orEmpty()) }
     var inviteValid by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) }
     androidx.compose.runtime.LaunchedEffect(inviteCode) {
         val c = inviteCode.trim()
         inviteValid = if (c.length >= 4) vm.checkInviteValid(c) else null
+    }
+    fun openBrowserGoogle() {
+        val q = inviteCode.trim().takeIf { it.isNotBlank() }?.let { "?invite=${android.net.Uri.encode(it)}" }.orEmpty()
+        val url = "${vm.api.base}/api/auth/google/start$q"
+        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
     }
     SignInContent(
         pairing = vm.pairing,
@@ -62,9 +69,26 @@ fun SignInScreen(vm: AppVm, onDone: () -> Unit) {
         inviteValid = inviteValid,
         onInviteChange = { inviteCode = it.uppercase().take(32) },
         onGoogle = {
-            val q = inviteCode.trim().takeIf { it.isNotBlank() }?.let { "?invite=${android.net.Uri.encode(it)}" }.orEmpty()
-            val url = "${vm.api.base}/api/auth/google/start$q"
-            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            val webClientId = com.zemx.soundly.BuildConfig.GOOGLE_WEB_CLIENT_ID
+            if (webClientId.isBlank()) {
+                openBrowserGoogle()
+            } else {
+                scope.launch {
+                    try {
+                        val cm = androidx.credentials.CredentialManager.create(ctx)
+                        val opt = com.google.android.libraries.identity.googleid.GetGoogleIdOption.Builder()
+                            .setFilterByAuthorizedAccounts(false)
+                            .setServerClientId(webClientId)
+                            .build()
+                        val req = androidx.credentials.GetCredentialRequest.Builder().addCredentialOption(opt).build()
+                        val res = cm.getCredential(ctx, req)
+                        val idToken = com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.createFrom(res.credential.data).idToken
+                        vm.googleSignIn(idToken, inviteCode)
+                    } catch (_: Exception) {
+                        openBrowserGoogle()
+                    }
+                }
+            }
         },
         onStart = vm::startPairing,
         onCancel = vm::cancelPairing,
