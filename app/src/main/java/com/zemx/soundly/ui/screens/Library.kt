@@ -65,7 +65,7 @@ fun LibraryScreen(vm: AppVm, go: (String) -> Unit) {
     val lists = sorted(vm.playlists, vm.libSort)
     LibraryContent(
         playlists = lists, live = vm.live, likedCount = vm.likes.size, grid = vm.libGrid, sort = vm.libSort, state = state,
-        downloadsText = if (vm.live) (if (saved.isEmpty()) "Nothing saved offline yet" else "${saved.size} offline songs · ${formatBytes(bytes)}") else "42 offline songs · 1.4 GB",
+        downloadsText = "${saved.size} offline songs · ${formatBytes(bytes)}",
         onDownloads = { go(Routes.Storage) }, onPlaylist = { go(Routes.playlist(it.id)) }, onLiked = { go(Routes.playlist("liked")) },
         onSearch = { go(Routes.Search) }, onNew = { vm.createPlaylistOpen = true }, onImport = { importOpen = true },
         onGrid = vm::updateLibGrid, onSort = vm::updateLibSort, onGo = go, initiallyOpen = false,
@@ -189,5 +189,5 @@ fun formatBytes(b: Long): String = when {
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
 internal fun LibraryPreview() = SoundlyTheme {
-    LibraryContent(Demo.playlists, false, 0, false, "recent", rememberLazyGridState(), "42 offline songs · 1.4 GB", {}, {}, {}, {}, {}, {}, {}, {}, {}, initiallyOpen = true)
+    LibraryContent(Demo.playlists, false, 0, false, "recent", rememberLazyGridState(), "0 offline songs · 0 B", {}, {}, {}, {}, {}, {}, {}, {}, {}, initiallyOpen = true)
 }

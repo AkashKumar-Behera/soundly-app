@@ -69,7 +69,14 @@ fun Cover(song: Song?, modifier: Modifier = Modifier, shape: Shape = SS.Md) {
 fun PlaylistCover(pl: Playlist, modifier: Modifier = Modifier, shape: Shape = SS.Md) {
     val api = SoundlyApp.instance.api
     val ids = pl.covers.take(4).ifEmpty { listOfNotNull(pl.coverSongId) }
-    if (ids.isNotEmpty() && !pl.demo) {
+    if (pl.demo && ids.size >= 4) {
+        val hues = ids.take(4).map { id -> com.zemx.soundly.data.Demo.songs.firstOrNull { it.id == id }?.hue ?: pl.hue }
+        androidx.compose.foundation.layout.Column(modifier.clip(shape)) {
+            for (r in 0..1) androidx.compose.foundation.layout.Row(Modifier.weight(1f).fillMaxWidth()) {
+                for (c in 0..1) HueBox(hues[r * 2 + c], Modifier.weight(1f).fillMaxSize(), androidx.compose.ui.graphics.RectangleShape)
+            }
+        }
+    } else if (ids.isNotEmpty() && !pl.demo) {
         Box(modifier.clip(shape).background(SC.SurfaceHigh)) {
             if (ids.size < 4) AsyncImage(model = api.thumbUrl(ids[0]), contentDescription = pl.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {

@@ -39,6 +39,14 @@ import kotlin.random.Random
 
 private fun asset(name: String) = "file:///android_asset/decor/$name"
 
+/** One SVG loader of our own so the decor renders wherever it is composed (the app's loader is not available in tests). */
+@Composable
+private fun Svg(name: String, modifier: Modifier, contentScale: ContentScale = ContentScale.Fit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val loader = remember(ctx) { coil.ImageLoader.Builder(ctx).components { add(coil.decode.SvgDecoder.Factory()) }.build() }
+    AsyncImage(model = asset(name), contentDescription = null, imageLoader = loader, modifier = modifier, contentScale = contentScale)
+}
+
 /** The seasonal scenery of the web themes. Never touchable: nothing here handles pointer input. */
 @Composable
 fun ThemeDecor(mode: ThemeMode, modifier: Modifier = Modifier) {
@@ -60,20 +68,20 @@ private fun HalloweenDecor(modifier: Modifier) {
     val glow by loop(7000, 0.75f, 1f, true, "moon")
     val swing by loop(3600, -9f, 9f, true, "spider")
     Box(modifier.fillMaxSize()) {
-        AsyncImage(asset("moon.svg"), null, Modifier.align(Alignment.TopEnd).offset(x = 28.dp, y = 8.dp).size(118.dp).graphicsLayer { alpha = glow * 0.9f })
-        AsyncImage(asset("web.svg"), null, Modifier.align(Alignment.TopStart).size(104.dp).alpha(0.5f))
-        AsyncImage(asset("web.svg"), null, Modifier.align(Alignment.TopEnd).size(104.dp).graphicsLayer { scaleX = -1f; alpha = 0.35f })
+        Svg("moon.svg", Modifier.align(Alignment.TopEnd).offset(x = 28.dp, y = 8.dp).size(118.dp).graphicsLayer { alpha = glow * 0.9f })
+        Svg("web.svg", Modifier.align(Alignment.TopStart).size(104.dp).alpha(0.5f))
+        Svg("web.svg", Modifier.align(Alignment.TopEnd).size(104.dp).graphicsLayer { scaleX = -1f; alpha = 0.35f })
         Box(Modifier.align(Alignment.TopStart).offset(x = (w * 0.22f).dp).graphicsLayer { rotationZ = swing; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) }) {
-            AsyncImage(asset("spider.svg"), null, Modifier.height(84.dp).width(36.dp).alpha(0.9f))
+            Svg("spider.svg", Modifier.height(84.dp).width(36.dp).alpha(0.9f))
         }
         // bats crossing the screen at different speeds and heights
         listOf(Triple(14000, 70, 0f), Triple(19000, 190, 0.45f), Triple(24000, 120, 0.7f)).forEachIndexed { i, (ms, y, phase) ->
             val t by loop(ms, phase, phase + 1f, false, "bat$i")
             val x = (t % 1f) * (w + 80) - 40
-            Box(Modifier.offset(x = x.dp, y = (y + 14 * sin(t * 2f * PI.toFloat() * 3f)).dp)) { AsyncImage(asset("bat.svg"), null, Modifier.size(if (i == 1) 26.dp else 34.dp).alpha(0.8f).rotate(if (i == 1) 8f else -6f)) }
+            Box(Modifier.offset(x = x.dp, y = (y + 14 * sin(t * 2f * PI.toFloat() * 3f)).dp)) { Svg("bat.svg", Modifier.size(if (i == 1) 26.dp else 34.dp).alpha(0.8f).rotate(if (i == 1) 8f else -6f)) }
         }
         val g by loop(42000, 0f, 1f, false, "ghost")
-        AsyncImage(asset("ghost.svg"), null, Modifier.align(Alignment.BottomStart).offset(x = ((g * 1.2f - 0.1f) * w).dp, y = (-170 + 20 * sin(g * 2f * PI.toFloat() * 5f)).dp).size(48.dp).alpha(0.22f))
+        Svg("ghost.svg", Modifier.align(Alignment.BottomStart).offset(x = ((g * 1.2f - 0.1f) * w).dp, y = (-170 + 20 * sin(g * 2f * PI.toFloat() * 5f)).dp).size(48.dp).alpha(0.22f))
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(120.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x33B58CFF)))))
     }
 }
@@ -86,12 +94,13 @@ private fun BatmanDecor(modifier: Modifier) {
     val flash = when { cycle in 0.60f..0.612f -> 1f; cycle in 0.625f..0.64f -> 0.7f; cycle in 0.64f..0.70f -> 0.5f * (1f - (cycle - 0.64f) / 0.06f); else -> 0f }
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().graphicsLayer { translationY = rain * 240.dp.toPx() - 240.dp.toPx() }.alpha(0.45f)) {
-            AsyncImage(asset("bm_rain.svg"), null, Modifier.fillMaxSize().height(1200.dp), contentScale = ContentScale.FillBounds)
+            Svg("bm_rain.svg", Modifier.fillMaxSize().height(1200.dp), contentScale = ContentScale.FillBounds)
         }
         Box(Modifier.fillMaxSize().background(Color(0xFFBCD2FF).copy(alpha = 0.16f * flash)))
+        Svg("bm_batman.svg", Modifier.align(Alignment.BottomStart).offset(x = 18.dp, y = (-150).dp).height(110.dp).alpha(0.14f))
         if (flash > 0f) {
-            AsyncImage(asset("bm_bolt.svg"), null, Modifier.align(Alignment.TopEnd).offset(x = (-30).dp, y = 20.dp).height(190.dp).alpha(flash))
-            AsyncImage(asset("bm_batman.svg"), null, Modifier.align(Alignment.BottomStart).offset(x = 18.dp, y = (-150).dp).height(110.dp).alpha(flash * 0.8f))
+            Svg("bm_bolt.svg", Modifier.align(Alignment.TopEnd).offset(x = (-30).dp, y = 20.dp).height(190.dp).alpha(flash))
+            Svg("bm_batman.svg", Modifier.align(Alignment.BottomStart).offset(x = 18.dp, y = (-150).dp).height(110.dp).alpha(flash * 0.8f))
         }
     }
 }

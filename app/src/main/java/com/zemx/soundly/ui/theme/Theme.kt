@@ -48,8 +48,12 @@ private fun scheme(p: Pal) = darkColorScheme(
 )
 
 /** Dark only (the web's Light and System are gone too), with the web's themes. [accent] is the playing song's colour for Dynamic. */
+/** Lets tests (and nothing else) force a theme on previews that wrap themselves in the default one. */
+val LocalThemeOverride = androidx.compose.runtime.staticCompositionLocalOf<ThemeMode?> { null }
+
 @Composable
-fun SoundlyTheme(mode: ThemeMode = ThemeMode.Dark, accent: Color? = null, content: @Composable () -> Unit) {
+fun SoundlyTheme(requested: ThemeMode = ThemeMode.Dark, accent: Color? = null, content: @Composable () -> Unit) {
+    val mode = LocalThemeOverride.current ?: requested
     val pal = remember(mode, accent) { when (mode) {
         ThemeMode.Dark -> DarkPal
         ThemeMode.Amoled -> AmoledPal

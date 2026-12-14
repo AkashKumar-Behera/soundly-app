@@ -455,7 +455,7 @@ internal fun ProfilePreview() = SoundlyTheme { ProfileContent(Demo.user, 14, 0, 
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
-internal fun SettingsPreview() = SoundlyTheme { SettingsContent(ThemeMode.Dark, {}, {}, "akash@soundly.fm", "1.4 GB used", true, onAccount = {}, onSignOut = {}, onStorage = {}, onNotifications = {}, onAbout = {}, version = "Soundly 1.0") }
+internal fun SettingsPreview() = SoundlyTheme { SettingsContent(ThemeMode.Dark, {}, {}, "akash@soundly.fm", "0 B used", true, onAccount = {}, onSignOut = {}, onStorage = {}, onNotifications = {}, onAbout = {}, version = "Soundly 1.0") }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable

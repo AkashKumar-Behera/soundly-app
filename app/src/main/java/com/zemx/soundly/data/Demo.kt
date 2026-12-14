@@ -2,12 +2,12 @@ package com.zemx.soundly.data
 
 /** Offline fallback so every screen renders without a login or a network. Names come from the Stitch screens. */
 object Demo {
-    val afterglow = Song("demo-1", "Afterglow in Tokyo", "Kiasmos", "Blurred Lights LP", 252, hue = 275, demo = true, plays = "14,820,410")
+    val afterglow = Song("demo-1", "Afterglow in Tokyo", "Kiasmos", "Blurred Lights LP", 252, hue = 275, demo = true)
     val velvet = Song("demo-2", "Velvet Horizon", "Kelela", "Velvet Hours", 228, hue = 355, demo = true, liked = true)
     val nocturne = Song("demo-3", "Nocturne IV", "Nils Frahm", "Analog Warmth", 312, hue = 38, demo = true)
     val midnight = Song("demo-4", "Midnight Drift", "Rival Consoles", "Night Drive", 266, hue = 190, demo = true)
-    val looped = Song("demo-5", "Looped", "Kiasmos", "Blurred Lights LP", 244, hue = 300, demo = true, plays = "22,190,040")
-    val blurred = Song("demo-6", "Blurred", "Kiasmos", "Blurred Lights LP", 231, hue = 250, demo = true, plays = "18,412,900")
+    val looped = Song("demo-5", "Looped", "Kiasmos", "Blurred Lights LP", 244, hue = 300, demo = true)
+    val blurred = Song("demo-6", "Blurred", "Kiasmos", "Blurred Lights LP", 231, hue = 250, demo = true)
     val harbour = Song("demo-7", "Harbour Fog", "Kiasmos", "Blurred Lights LP", 238, hue = 210, demo = true)
     val staticDawn = Song("demo-8", "Static Dawn", "Kiasmos", "Blurred Lights LP", 259, hue = 20, demo = true)
     val solstice = Song("demo-9", "Solstice Drift", "Four Tet", "Solstice", 301, hue = 150, demo = true)
@@ -19,15 +19,15 @@ object Demo {
     val recent = listOf(afterglow, nocturne, midnight)
 
     val playlists = listOf(
-        Playlist("demo-pl-1", "Night Drive", 18, hue = 230, demo = true, owner = "Akash"),
-        Playlist("demo-pl-2", "Late Studio", 24, hue = 215, demo = true, owner = "Akash"),
-        Playlist("demo-pl-3", "Analog Warmth", 15, hue = 35, demo = true, owner = "Akash"),
-        Playlist("demo-pl-4", "Velvet Hours", 31, hue = 355, demo = true, owner = "Akash"),
+        Playlist("demo-pl-1", "Night Drive", 4, covers = listOf("demo-4", "demo-1", "demo-6", "demo-8"), hue = 230, demo = true, owner = "Akash"),
+        Playlist("demo-pl-2", "Late Studio", 5, covers = listOf("demo-9", "demo-2", "demo-3", "demo-5"), hue = 215, demo = true, owner = "Akash"),
+        Playlist("demo-pl-3", "Analog Warmth", 4, covers = listOf("demo-3", "demo-7", "demo-1", "demo-4"), hue = 35, demo = true, owner = "Akash"),
+        Playlist("demo-pl-4", "Velvet Hours", 4, covers = listOf("demo-2", "demo-5", "demo-8", "demo-9"), hue = 355, demo = true, owner = "Akash"),
     )
     val homePlaylists = listOf(
-        Playlist("demo-pl-2", "Late Studio", 24, hue = 215, demo = true),
-        Playlist("demo-pl-4", "Velvet Hours", 31, hue = 355, demo = true),
-        Playlist("demo-pl-5", "Solstice", 12, hue = 150, demo = true),
+        Playlist("demo-pl-2", "Late Studio", 5, covers = listOf("demo-9", "demo-2", "demo-3", "demo-5"), hue = 215, demo = true),
+        Playlist("demo-pl-4", "Velvet Hours", 4, covers = listOf("demo-2", "demo-5", "demo-8", "demo-9"), hue = 355, demo = true),
+        Playlist("demo-pl-5", "Solstice", 4, covers = listOf("demo-9", "demo-6", "demo-7", "demo-3"), hue = 150, demo = true),
     )
     val madeForYou = listOf(
         "Solstice Mix" to "Four Tet, Caribou",

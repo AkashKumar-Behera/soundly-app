@@ -27,6 +27,8 @@ class ShotTest {
     private fun shot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
         rule.setContent { content() }
         rule.waitForIdle()
+        Thread.sleep(2500)
+        rule.waitForIdle()
         val view = rule.activity.window.decorView
         val dm = rule.activity.resources.displayMetrics
         val w = dm.widthPixels; val h = dm.heightPixels
@@ -58,9 +60,9 @@ class ShotTest {
     @Test fun downloads() = shot("downloads_dark") { DownloadsPreview() }
     @Test fun requests() = shot("song_request_status_dark") { RequestsPreview() }
     private fun themed(mode: com.zemx.soundly.ui.theme.ThemeMode, body: @androidx.compose.runtime.Composable () -> Unit) = @androidx.compose.runtime.Composable {
-        com.zemx.soundly.ui.theme.SoundlyTheme(mode) {
+        androidx.compose.runtime.CompositionLocalProvider(com.zemx.soundly.ui.theme.LocalThemeOverride provides mode) { com.zemx.soundly.ui.theme.SoundlyTheme(mode) {
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(com.zemx.soundly.ui.theme.SC.Graphite)) { body(); com.zemx.soundly.ui.components.ThemeDecor(mode) }
-        }
+        } }
     }
     @Test fun themeChristmas() = shot("theme_christmas_home", themed(com.zemx.soundly.ui.theme.ThemeMode.Christmas) { HomePreview() })
     @Test fun themeHalloween() = shot("theme_halloween_home", themed(com.zemx.soundly.ui.theme.ThemeMode.Halloween) { HomePreview() })

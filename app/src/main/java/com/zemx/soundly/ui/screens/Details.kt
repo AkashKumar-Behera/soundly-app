@@ -93,7 +93,7 @@ fun ArtistContent(
                     Avatar(name, imageUrl, Modifier.size(96.dp), hue = (name.hashCode() and 0xffff) % 360)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Txt(name, ST.DisplayLgMobile, maxLines = 2)
-                        Txt(if (live) songCountText(list.size) + " in Soundly" else "1,420,800 monthly listeners", ST.LabelMd, SC.OnSurfaceVariant)
+                        Txt(songCountText(list.size) + " in Soundly", ST.LabelMd, SC.OnSurfaceVariant)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
