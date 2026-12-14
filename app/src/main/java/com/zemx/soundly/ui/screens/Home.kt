@@ -66,24 +66,17 @@ fun HomeScreen(vm: AppVm, go: (String) -> Unit) {
             if (size < 2) vm.quickPicks.forEachIndexed { i, s -> add(Quick(s.title, { Cover(s, Modifier.size(56.dp), RectangleShape) }) { play(vm.quickPicks, i, "Quick picks") }) }
         } else vm.quickPicks.forEachIndexed { i, s -> add(Quick(s.title, { Cover(s, Modifier.size(56.dp), RectangleShape) }) { play(vm.quickPicks, i, "Quick picks") }) }
     }
-    val curSong = vm.player.ui.collectAsStateCompat().song
-    val playing = vm.player.ui.collectAsStateCompat().playing
-    Box(Modifier.fillMaxSize()) {
-        if (vm.themeMode == com.zemx.soundly.ui.theme.ThemeMode.Dynamic && curSong != null) {
-            DynamicArtBackground(curSong, vm.dynamicStyle, rememberTint(curSong, true), playing && !vm.dataSaver, Modifier.fillMaxWidth().height(260.dp), scrimAlpha = 0.65f)
-        }
-        HomeContent(
-            HomeState(
-                "${greeting()}, $first", first, vm.user.avatarUrl, vm.live, quick, vm.recent, vm.homePlaylists, vm.madeForYou, vm.recentlyAdded,
-                vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(), wrappedYear = if (vm.user.isAdmin) (com.zemx.soundly.util.WrappedWindow.openYear() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) else com.zemx.soundly.util.WrappedWindow.openYear(),
-                moods = vm.moodMixes,
-                friends = vm.friendsNow,
-            ),
-            state, onProfile = { go(Routes.Profile) }, onWrapped = { go(Routes.Wrapped) }, onPlay = play,
-            onSong = { vm.optionsSong = it },
-            onPlaylist = { go(Routes.playlist(it.id)) }, onSeeAllPlaylists = { go(Routes.Library) }, onSeeAllRecent = { go(Routes.History) },
-        )
-    }
+    HomeContent(
+        HomeState(
+            "${greeting()}, $first", first, vm.user.avatarUrl, vm.live, quick, vm.recent, vm.homePlaylists, vm.madeForYou, vm.recentlyAdded,
+            vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(), wrappedYear = if (vm.user.isAdmin) (com.zemx.soundly.util.WrappedWindow.openYear() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) else com.zemx.soundly.util.WrappedWindow.openYear(),
+            moods = vm.moodMixes,
+            friends = vm.friendsNow,
+        ),
+        state, onProfile = { go(Routes.Profile) }, onWrapped = { go(Routes.Wrapped) }, onPlay = play,
+        onSong = { vm.optionsSong = it },
+        onPlaylist = { go(Routes.playlist(it.id)) }, onSeeAllPlaylists = { go(Routes.Library) }, onSeeAllRecent = { go(Routes.History) },
+    )
 }
 
 @Composable
@@ -126,7 +119,7 @@ private fun HomeContent(
                 s.quick.chunked(cols).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { q ->
-                            Row(Modifier.weight(1f).height(56.dp).clip(SS.Lg).background(SC.Surface).tap(q.onClick, 0.95f), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).height(56.dp).clip(SS.Lg).background(SC.Surface.copy(alpha = 0.64f)).tap(q.onClick, 0.95f), verticalAlignment = Alignment.CenterVertically) {
                                 q.cover()
                                 Spacer(Modifier.width(8.dp))
                                 Txt(q.title, ST.LabelLg, modifier = Modifier.weight(1f).padding(end = 8.dp))

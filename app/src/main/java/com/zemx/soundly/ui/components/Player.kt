@@ -413,7 +413,7 @@ val NavItems = listOf(
 /** Each item is one tap target: the whole quarter of the bar (icon, label and the space around them) with a ripple. */
 @Composable
 fun BottomNav(current: String?, onSelect: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(SC.SurfaceLow.copy(alpha = 0.90f)).navigationBarsPadding()) {
+    Column(Modifier.fillMaxWidth().background(SC.SurfaceLow.copy(alpha = 0.96f)).navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(68.dp)) {
             NavItems.forEach { item ->
                 val active = current == item.route
@@ -508,7 +508,16 @@ fun BottomChrome(
     onDevices: (() -> Unit)? = null,
 ) {
     val posState = player?.pos?.collectAsState()
-    Column(Modifier.fillMaxWidth().background(Color.Transparent)) {
+    Column(
+        Modifier.fillMaxWidth().background(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.35f to SC.SurfaceLow.copy(alpha = 0.72f),
+                0.70f to SC.SurfaceLow.copy(alpha = 0.95f),
+                1f to SC.SurfaceLow.copy(alpha = 0.98f),
+            )
+        )
+    ) {
         androidx.compose.animation.AnimatedVisibility(ui.song != null, enter = androidx.compose.animation.expandVertically(tween(260)) + fadeIn(tween(200)), exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(150))) {
             MiniPlayer(
                 ui, { posState?.value ?: ui.positionMs }, onOpen, onToggle, onNext,

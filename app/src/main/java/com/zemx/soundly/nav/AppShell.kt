@@ -133,6 +133,17 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
     val land = com.zemx.soundly.ui.components.isLandscape()
     val navRoute = if (route in tabSet) route else lastTab.takeIf { route in tabSet }
     Box(Modifier.fillMaxSize().background(SC.Graphite)) {
+        if (vm.themeMode == com.zemx.soundly.ui.theme.ThemeMode.Dynamic && ui.song != null) {
+            com.zemx.soundly.ui.components.DynamicArtBackground(
+                song = ui.song,
+                style = vm.dynamicStyle,
+                tint = com.zemx.soundly.ui.components.rememberTint(ui.song, true),
+                playing = ui.playing && !vm.dataSaver,
+                modifier = Modifier.fillMaxSize(),
+                scrimAlpha = 0.42f,
+                fadeToBase = true,
+            )
+        }
         Row(Modifier.fillMaxSize()) {
             if (land) com.zemx.soundly.ui.components.NavRail(navRoute, go)
             Box(Modifier.weight(1f).fillMaxSize()) {

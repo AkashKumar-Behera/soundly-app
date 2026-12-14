@@ -110,8 +110,8 @@ fun Avatar(name: String, url: String?, modifier: Modifier = Modifier, hue: Int =
     if (url != null) {
         AsyncImage(model = url, contentDescription = name, contentScale = ContentScale.Crop, modifier = modifier.clip(CircleShape).background(SC.SurfaceHigh))
     } else {
-        Box(modifier.clip(CircleShape).background(hueBrush(hue)), contentAlignment = Alignment.Center) {
-            androidx.compose.material3.Text(name.take(1).uppercase(), color = Color.White, style = com.zemx.soundly.ui.theme.ST.TitleMd)
+        Box(modifier.clip(CircleShape).background(SC.Primary), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.Text(name.take(1).uppercase(), color = SC.OnPrimary, style = com.zemx.soundly.ui.theme.ST.TitleMd)
         }
     }
 }
@@ -182,18 +182,31 @@ fun rememberPalette3(song: Song?, enabled: Boolean): List<Color> {
                         .apply { if (isYt) transformations(YtSquareCrop) }
                         .build()
                     val bmp = ((context.imageLoader.execute(req) as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@runCatching emptyList()
-                    val p = Palette.from(bmp).maximumColorCount(16).generate()
-                    val raw = listOfNotNull(p.vibrantSwatch, p.lightVibrantSwatch ?: p.mutedSwatch, p.darkVibrantSwatch ?: p.darkMutedSwatch, p.dominantSwatch)
+                    val p = Palette.from(bmp).maximumColorCount(24).generate()
+                    val candidates = (listOfNotNull(p.vibrantSwatch, p.lightVibrantSwatch, p.darkVibrantSwatch, p.mutedSwatch, p.lightMutedSwatch, p.darkMutedSwatch, p.dominantSwatch) +
+                        p.swatches.sortedByDescending { it.population })
                         .map { it.rgb }.distinct()
-                    val out = raw.mapNotNull { rgb ->
+                    val picked = mutableListOf<FloatArray>()
+                    fun hueDist(a: Float, b: Float): Float {
+                        val d = kotlin.math.abs(a - b) % 360f
+                        return if (d > 180f) 360f - d else d
+                    }
+                    for (rgb in candidates) {
+                        if (picked.size >= 3) break
                         val hsl = FloatArray(3); ColorUtils.colorToHSL(rgb, hsl)
-                        if (hsl[1] < 0.08f) null else {
-                            hsl[1] = min(max(hsl[1], 0.28f), 0.68f)
-                            hsl[2] = min(max(hsl[2], 0.34f), 0.56f)
-                            ColorUtils.HSLToColor(hsl)
-                        }
-                    }.take(3)
-                    out
+                        if (hsl[1] < 0.08f) continue
+                        if (picked.any { hueDist(it[0], hsl[0]) < 32f }) continue
+                        hsl[1] = min(max(hsl[1], 0.36f), 0.78f)
+                        hsl[2] = min(max(hsl[2], 0.38f), 0.56f)
+                        picked.add(hsl)
+                    }
+                    // If the cover is monochromatic, derive distinct analogous/complementary hues so all 3 blobs read clearly.
+                    if (picked.isNotEmpty()) {
+                        val base = picked[0]
+                        if (picked.size < 2) picked.add(floatArrayOf((base[0] + 44f) % 360f, min(base[1] + 0.06f, 0.78f), 0.44f))
+                        if (picked.size < 3) picked.add(floatArrayOf((base[0] + 320f) % 360f, min(base[1] + 0.04f, 0.74f), 0.38f))
+                    }
+                    picked.take(3).map { ColorUtils.HSLToColor(it) }
                 }.getOrDefault(emptyList())
             }
             if (found.isNotEmpty()) {
@@ -222,32 +235,54 @@ fun DynamicArtBackground(
     tint: Tint,
     playing: Boolean,
     modifier: Modifier = Modifier.fillMaxSize(),
-    scrimAlpha: Float = 0.52f,
+    scrimAlpha: Float = 0.42f,
+    fadeToBase: Boolean = true,
 ) {
     when (style) {
         com.zemx.soundly.ui.theme.DynamicStyle.Classic -> {
-            Box(modifier.background(Brush.verticalGradient(listOf(tint.color.copy(alpha = 0.28f), Color.Transparent))))
+            Box(
+                modifier.background(
+                    Brush.verticalGradient(
+                        0f to tint.color.copy(alpha = 0.28f),
+                        0.45f to tint.color.copy(alpha = 0.08f),
+                        1f to Color.Transparent,
+                    )
+                )
+            )
         }
         com.zemx.soundly.ui.theme.DynamicStyle.Gradient -> {
             val cols = rememberPalette3(song, true)
             val anim = androidx.compose.animation.core.rememberInfiniteTransition(label = "mesh")
             val phase by if (playing) {
-                anim.animateFloat(0f, (2 * Math.PI).toFloat(), androidx.compose.animation.core.infiniteRepeatable(tween(20_000, easing = androidx.compose.animation.core.LinearEasing)), label = "mp")
+                anim.animateFloat(0f, (2 * Math.PI).toFloat(), androidx.compose.animation.core.infiniteRepeatable(tween(22_000, easing = androidx.compose.animation.core.LinearEasing)), label = "mp")
             } else remember { mutableStateOf(0f) }
-            androidx.compose.foundation.Canvas(modifier) {
-                val w = size.width; val h = size.height
-                val spots = listOf(
-                    Triple(cols[0], 0.28f + 0.18f * kotlin.math.cos(phase), 0.22f + 0.12f * kotlin.math.sin(phase)),
-                    Triple(cols[1], 0.75f + 0.16f * kotlin.math.cos(phase + 2.1f), 0.42f + 0.14f * kotlin.math.sin(phase * 1.2f + 2.1f)),
-                    Triple(cols[2], 0.45f + 0.20f * kotlin.math.cos(phase + 4.2f), 0.72f + 0.12f * kotlin.math.sin(phase * 0.9f + 4.2f)),
-                )
-                spots.forEach { (c, fx, fy) ->
-                    val center = androidx.compose.ui.geometry.Offset(w * fx, h * fy)
-                    val radius = maxOf(w, h) * 0.65f
-                    drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.55f), Color.Transparent), center, radius), radius, center)
+            Box(modifier) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val w = size.width; val h = size.height
+                    val spots = listOf(
+                        Triple(cols[0], 0.20f + 0.14f * kotlin.math.cos(phase), 0.16f + 0.10f * kotlin.math.sin(phase)),
+                        Triple(cols[1], 0.82f + 0.14f * kotlin.math.cos(phase + 2.1f), 0.42f + 0.12f * kotlin.math.sin(phase * 1.1f + 2.1f)),
+                        Triple(cols[2], 0.26f + 0.16f * kotlin.math.cos(phase + 4.2f), 0.72f + 0.10f * kotlin.math.sin(phase * 0.9f + 4.2f)),
+                    )
+                    spots.forEach { (c, fx, fy) ->
+                        val center = androidx.compose.ui.geometry.Offset(w * fx, h * fy)
+                        val radius = maxOf(w, h) * 0.62f
+                        drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.70f), c.copy(alpha = 0.22f), Color.Transparent), center, radius), radius, center)
+                    }
                 }
+                Box(
+                    Modifier.fillMaxSize().background(
+                        if (fadeToBase) Brush.verticalGradient(
+                            0f to SC.Graphite.copy(alpha = 0.26f),
+                            0.55f to SC.Graphite.copy(alpha = 0.56f),
+                            1f to SC.Graphite.copy(alpha = 0.94f),
+                        ) else Brush.verticalGradient(
+                            0f to SC.Graphite.copy(alpha = 0.28f),
+                            1f to SC.Graphite.copy(alpha = 0.48f),
+                        )
+                    )
+                )
             }
-            Box(modifier.background(SC.Graphite.copy(alpha = 0.38f)))
         }
         com.zemx.soundly.ui.theme.DynamicStyle.Blurred -> {
             val ctx = LocalContext.current
@@ -260,16 +295,29 @@ fun DynamicArtBackground(
                         .apply { if (isYt) transformations(YtSquareCrop) }
                         .build()
                 }
+                val sat = remember { androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.25f) }) }
                 Box(modifier) {
                     AsyncImage(
                         model = req,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        colorFilter = sat,
                         modifier = Modifier.fillMaxSize().then(
-                            if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.androidx_blur64() else Modifier
+                            if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.androidx_blur48() else Modifier
                         ),
                     )
-                    Box(Modifier.fillMaxSize().background(SC.Scrim.copy(alpha = scrimAlpha)))
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            if (fadeToBase) Brush.verticalGradient(
+                                0f to SC.Scrim.copy(alpha = scrimAlpha),
+                                0.62f to SC.Graphite.copy(alpha = (scrimAlpha + 0.18f).coerceAtMost(0.85f)),
+                                1f to SC.Graphite.copy(alpha = 0.94f),
+                            ) else Brush.verticalGradient(
+                                0f to SC.Scrim.copy(alpha = scrimAlpha),
+                                1f to SC.Scrim.copy(alpha = (scrimAlpha + 0.14f).coerceAtMost(0.72f)),
+                            )
+                        )
+                    )
                 }
             } else {
                 Box(modifier.background(Brush.verticalGradient(listOf(tint.color.copy(alpha = 0.24f), Color.Transparent))))
@@ -278,4 +326,4 @@ fun DynamicArtBackground(
     }
 }
 
-private fun Modifier.androidx_blur64(): Modifier = this.then(Modifier.blur(64.dp))
+private fun Modifier.androidx_blur48(): Modifier = this.then(Modifier.blur(48.dp))
