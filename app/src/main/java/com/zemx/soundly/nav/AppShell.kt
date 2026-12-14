@@ -200,6 +200,7 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
                         composable(Routes.Storage) { DownloadsScreen(vm, go, back) }
                         composable(Routes.Requests) { RequestsScreen(vm, go, back) }
                         composable(Routes.Admin) { AdminScreen(vm, back) }
+                        composable("pro") { ProScreen(vm, back) }
                     }
                 }
                 // Floating Mini Player + translucent Bottom Nav overlaid above scrolling content (no hard clipping strip)

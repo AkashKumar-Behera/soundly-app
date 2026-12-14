@@ -122,7 +122,10 @@ fun ProfileContent(
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Txt(user.name, ST.HeadlineLg)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Txt(user.name, ST.HeadlineLg)
+                            if (user.isPro || user.isAdmin) ProBadge()
+                        }
                         Txt(if (live) (if (user.guest) "Guest" else "@${user.email.substringBefore('@')}") + " · ${user.role.replaceFirstChar { it.uppercase() }}${if (user.isPro) " · Pro" else ""}" else "@akash · Soundly Hi-Fi", ST.LabelMd, SC.OnSurfaceVariant)
                     }
                 }
@@ -180,6 +183,8 @@ fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         onRequests = { go(Routes.Requests) }, onWrapped = { go(Routes.Wrapped) }, onHistory = { go(Routes.History) },
         showWrapped = vm.user.isAdmin || com.zemx.soundly.util.WrappedWindow.openYear() != null,
         onAdmin = if (vm.user.isAdmin) ({ go(Routes.Admin) }) else null,
+        onPro = { go("pro") },
+        isPro = vm.user.isPro || vm.user.isAdmin,
         version = "Soundly ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE}",
     )
 }
@@ -191,12 +196,13 @@ fun SettingsContent(
     autoplay: Boolean = true, onAutoplay: (Boolean) -> Unit = {}, wifiOnly: Boolean = false, onWifiOnly: (Boolean) -> Unit = {}, offline: Boolean = false, onOffline: (Boolean) -> Unit = {},
     shareActivity: Boolean = false, onShareActivity: (Boolean) -> Unit = {},
     onAccount: () -> Unit, onSignOut: () -> Unit, onStorage: () -> Unit, onNotifications: () -> Unit, onAbout: () -> Unit, onSpotify: () -> Unit = {}, onPlayback: () -> Unit = {}, onAlarm: () -> Unit = {},
-    onRequests: () -> Unit = {}, onWrapped: () -> Unit = {}, onHistory: () -> Unit = {}, onAdmin: (() -> Unit)? = null, showWrapped: Boolean = false, version: String,
+    onRequests: () -> Unit = {}, onWrapped: () -> Unit = {}, onHistory: () -> Unit = {}, onAdmin: (() -> Unit)? = null, showWrapped: Boolean = false, onPro: () -> Unit = {}, isPro: Boolean = false, version: String,
 ) {
     Frame {
         item { PageHeader("Settings", onBack) }
         item {
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                SettingRow("workspace_premium", "Soundly Pro", if (isPro) "Active · All perks unlocked" else "Icons, custom themes, bigger Jams & more", onPro, trailing = { ProBadge() })
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Txt("Theme", ST.TitleLg)
                     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 24.dp)) {
