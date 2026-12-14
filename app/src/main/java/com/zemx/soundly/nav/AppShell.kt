@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -134,73 +135,70 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
     Box(Modifier.fillMaxSize().background(SC.Graphite)) {
         Row(Modifier.fillMaxSize()) {
             if (land) com.zemx.soundly.ui.components.NavRail(navRoute, go)
-            Scaffold(
-                modifier = Modifier.weight(1f),
-                containerColor = SC.Graphite,
-                contentWindowInsets = WindowInsets(0),
-                bottomBar = {
+            Box(Modifier.weight(1f).fillMaxSize()) {
+                val dragX = remember { androidx.compose.animation.core.Animatable(0f) }
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                Box(
+                    Modifier.fillMaxSize().pointerInput(route) {
+                        // Swipe sideways: the page follows the finger, then the tab switches with the slide. Carousels, rows and
+                        // seek bars consume their own horizontal drags first (this detector ignores consumed events), so they win.
+                        if (route !in tabSet) return@pointerInput
+                        var total = 0f
+                        val i = Routes.Tabs.indexOf(route)
+                        detectHorizontalDragGestures(
+                            onDragStart = { total = 0f },
+                            onDragEnd = {
+                                val target = when {
+                                    total < -110.dp.toPx() && i < Routes.Tabs.lastIndex -> Routes.Tabs[i + 1]
+                                    total > 110.dp.toPx() && i > 0 -> Routes.Tabs[i - 1]
+                                    else -> null
+                                }
+                                if (target != null) go(target)
+                                scope.launch { if (target != null) dragX.animateTo(0f, tween(300, easing = FastOutSlowInEasing)) else dragX.animateTo(0f, androidx.compose.animation.core.spring(0.8f, 400f)) }
+                            },
+                            onDragCancel = { scope.launch { dragX.animateTo(0f) } },
+                            onHorizontalDrag = { _, d ->
+                                total += d
+                                val edge = (total > 0 && i == 0) || (total < 0 && i == Routes.Tabs.lastIndex)
+                                scope.launch { dragX.snapTo(total * if (edge) 0.15f else 0.55f) }
+                            },
+                        )
+                    }.graphicsLayer { translationX = dragX.value },
+                ) {
+                    NavHost(
+                        nav, startDestination = Routes.Home, modifier = Modifier.fillMaxSize(),
+                        enterTransition = { enter(false) }, exitTransition = { exit(false) },
+                        popEnterTransition = { enter(true) }, popExitTransition = { exit(true) },
+                    ) {
+                        composable(Routes.Home) { HomeScreen(vm, go) }
+                        composable(Routes.Search) { SearchScreen(vm, go) }
+                        composable(Routes.Library) { LibraryScreen(vm, go) }
+                        composable(Routes.Jam) { JamScreen(vm, go) }
+                        composable("artist/{name}") { e -> ArtistScreen(vm, Routes.d(e.arguments?.getString("name")), go, back) }
+                        composable("album/{album}/{artist}") { e -> AlbumScreen(vm, Routes.d(e.arguments?.getString("album")), Routes.d(e.arguments?.getString("artist")), go, back) }
+                        composable("playlist/{id}") { e -> PlaylistScreen(vm, Routes.d(e.arguments?.getString("id")), go, back) }
+                        composable("category/{label}") { e -> CategoryScreen(vm, Routes.d(e.arguments?.getString("label")), go, back) }
+                        composable(Routes.Artists) { ArtistsScreen(vm, go, back) }
+                        composable(Routes.History) { HistoryScreen(vm, go, back) }
+                        composable(Routes.Wrapped) { WrappedScreen(vm, back) }
+                        composable(Routes.Profile) { ProfileScreen(vm, go, back) }
+                        composable(Routes.Settings) { SettingsScreen(vm, go, back) }
+                        composable(Routes.Notifications) { NotificationsScreen(vm, back) }
+                        composable(Routes.About) { AboutScreen(vm, back) }
+                        composable(Routes.Storage) { DownloadsScreen(vm, go, back) }
+                        composable(Routes.Requests) { RequestsScreen(vm, go, back) }
+                        composable(Routes.Admin) { AdminScreen(vm, back) }
+                    }
+                }
+                // Floating Mini Player + translucent Bottom Nav overlaid above scrolling content (no hard clipping strip)
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                     BottomChrome(
                         ui, vm.player, navRoute, !land,
                         { vm.playerOpen = true }, vm.player::toggle, vm.player::next, onNav = go,
                         onSleep = { vm.sleepOpen = true }, onDevices = { vm.devicesOpen = true },
                     )
-                },
-            ) { inner ->
-            val dragX = remember { androidx.compose.animation.core.Animatable(0f) }
-            val scope = androidx.compose.runtime.rememberCoroutineScope()
-            Box(
-                Modifier.fillMaxSize().padding(bottom = inner.calculateBottomPadding()).pointerInput(route) {
-                    // Swipe sideways: the page follows the finger, then the tab switches with the slide. Carousels, rows and
-                    // seek bars consume their own horizontal drags first (this detector ignores consumed events), so they win.
-                    if (route !in tabSet) return@pointerInput
-                    var total = 0f
-                    val i = Routes.Tabs.indexOf(route)
-                    detectHorizontalDragGestures(
-                        onDragStart = { total = 0f },
-                        onDragEnd = {
-                            val target = when {
-                                total < -110.dp.toPx() && i < Routes.Tabs.lastIndex -> Routes.Tabs[i + 1]
-                                total > 110.dp.toPx() && i > 0 -> Routes.Tabs[i - 1]
-                                else -> null
-                            }
-                            if (target != null) go(target)
-                            scope.launch { if (target != null) dragX.animateTo(0f, tween(300, easing = FastOutSlowInEasing)) else dragX.animateTo(0f, androidx.compose.animation.core.spring(0.8f, 400f)) }
-                        },
-                        onDragCancel = { scope.launch { dragX.animateTo(0f) } },
-                        onHorizontalDrag = { _, d ->
-                            total += d
-                            val edge = (total > 0 && i == 0) || (total < 0 && i == Routes.Tabs.lastIndex)
-                            scope.launch { dragX.snapTo(total * if (edge) 0.15f else 0.55f) }
-                        },
-                    )
-                }.graphicsLayer { translationX = dragX.value },
-            ) {
-                NavHost(
-                    nav, startDestination = Routes.Home, modifier = Modifier.fillMaxSize(),
-                    enterTransition = { enter(false) }, exitTransition = { exit(false) },
-                    popEnterTransition = { enter(true) }, popExitTransition = { exit(true) },
-                ) {
-                    composable(Routes.Home) { HomeScreen(vm, go) }
-                    composable(Routes.Search) { SearchScreen(vm, go) }
-                    composable(Routes.Library) { LibraryScreen(vm, go) }
-                    composable(Routes.Jam) { JamScreen(vm, go) }
-                    composable("artist/{name}") { e -> ArtistScreen(vm, Routes.d(e.arguments?.getString("name")), go, back) }
-                    composable("album/{album}/{artist}") { e -> AlbumScreen(vm, Routes.d(e.arguments?.getString("album")), Routes.d(e.arguments?.getString("artist")), go, back) }
-                    composable("playlist/{id}") { e -> PlaylistScreen(vm, Routes.d(e.arguments?.getString("id")), go, back) }
-                    composable("category/{label}") { e -> CategoryScreen(vm, Routes.d(e.arguments?.getString("label")), go, back) }
-                    composable(Routes.Artists) { ArtistsScreen(vm, go, back) }
-                    composable(Routes.History) { HistoryScreen(vm, go, back) }
-                    composable(Routes.Wrapped) { WrappedScreen(vm, back) }
-                    composable(Routes.Profile) { ProfileScreen(vm, go, back) }
-                    composable(Routes.Settings) { SettingsScreen(vm, go, back) }
-                    composable(Routes.Notifications) { NotificationsScreen(vm, back) }
-                    composable(Routes.About) { AboutScreen(vm, back) }
-                    composable(Routes.Storage) { DownloadsScreen(vm, go, back) }
-                    composable(Routes.Requests) { RequestsScreen(vm, go, back) }
-                    composable(Routes.Admin) { AdminScreen(vm, back) }
                 }
             }
-        }
         }
 
         // Seasonal scenery sits over the pages and under the player, and never takes a touch.

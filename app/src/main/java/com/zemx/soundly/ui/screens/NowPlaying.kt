@@ -88,7 +88,7 @@ fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueu
     )
     NowPlayingContent(
         ui = ui, pos = { posState.value }, tint = tint, dynamic = vm.themeMode == com.zemx.soundly.ui.theme.ThemeMode.Dynamic, karaoke = karaoke,
-        visualMode = if (vm.dataSaver) "off" else vm.visualMode, audioSessionId = vm.player.exo.audioSessionId,
+        dynamicStyle = vm.dynamicStyle, visualMode = if (vm.dataSaver) "off" else vm.visualMode, audioSessionId = vm.player.exo.audioSessionId,
         onBack = onBack, onMenu = onMenu, onLyrics = onLyrics, onQueue = onQueue,
         onLike = { ui.song?.let(vm::toggleLike) },
         onSeek = { f -> vm.player.seekTo((f * ui.durationMs).toLong()) },
@@ -109,13 +109,18 @@ fun NowPlayingContent(
     ui: PlayerUi, pos: () -> Long, tint: Tint, dynamic: Boolean, karaoke: KaraokeUi?,
     onBack: () -> Unit, onMenu: () -> Unit, onLyrics: () -> Unit, onQueue: () -> Unit, onLike: () -> Unit, onSeek: (Float) -> Unit,
     onPrev: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onShuffle: () -> Unit, onRepeat: () -> Unit, onShare: () -> Unit, onCast: () -> Unit, onSleep: () -> Unit = {},
-    visualMode: String = "off", audioSessionId: Int = 0,
+    dynamicStyle: com.zemx.soundly.ui.theme.DynamicStyle = com.zemx.soundly.ui.theme.DynamicStyle.Classic, visualMode: String = "off", audioSessionId: Int = 0,
 ) {
     val song = ui.song
     CompositionLocalProvider(LocalTint provides tint) {
         Box(Modifier.fillMaxSize().background(SC.Graphite)) {
-            // Dynamic album-art wash: smooth vertical gradient so there is no hard edge across the cover
-            Box(Modifier.fillMaxWidth().height(420.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint.color.copy(alpha = 0.28f), Color.Transparent))))
+            DynamicArtBackground(
+                song = song,
+                style = if (dynamic) dynamicStyle else com.zemx.soundly.ui.theme.DynamicStyle.Classic,
+                tint = tint,
+                playing = ui.playing,
+                modifier = if (dynamic && dynamicStyle != com.zemx.soundly.ui.theme.DynamicStyle.Classic) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(420.dp),
+            )
             com.zemx.soundly.ui.components.PlayerBackdrop(visualMode, tint.color, ui.playing, audioSessionId)
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp)) {
                 TopRow(

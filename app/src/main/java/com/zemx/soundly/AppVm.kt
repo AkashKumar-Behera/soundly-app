@@ -38,6 +38,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     var user by mutableStateOf(if (session.tokenValue != null) UserInfo("", "", "", "member", null, false) else Demo.user)
     var themeMode by mutableStateOf(ThemeMode.of(session.theme))
+    var dynamicStyle by mutableStateOf(com.zemx.soundly.ui.theme.DynamicStyle.of(session.dynamicStyle))
     var wifiOnly by mutableStateOf(session.wifiOnly)
     var offlineMode by mutableStateOf(session.offlineMode)
     var autoplay by mutableStateOf(session.autoplay)
@@ -222,6 +223,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateTheme(m: ThemeMode) { themeMode = m; session.theme = m.key; viewModelScope.launch { runCatching { com.zemx.soundly.widget.refreshWidget(getApplication()) } } }
+    fun updateDynamicStyle(s: com.zemx.soundly.ui.theme.DynamicStyle) { dynamicStyle = s; session.dynamicStyle = s.key }
     fun updateWifiOnly(v: Boolean) { wifiOnly = v; session.wifiOnly = v }
     fun updateOffline(v: Boolean) { offlineMode = v; session.offlineMode = v }
     fun updateAutoplay(v: Boolean) { autoplay = v; session.autoplay = v; player.autoplay = v }

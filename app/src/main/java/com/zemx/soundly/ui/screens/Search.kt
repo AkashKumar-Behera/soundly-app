@@ -75,7 +75,7 @@ fun SearchContent(
     suggestions: List<String> = emptyList(), onPlayLibrary: (String) -> Unit = {}, onHistory: (String) -> Unit = {}, onForget: (String) -> Unit = {}, onClearHistory: () -> Unit = {}, onRequests: () -> Unit = {},
 ) {
     val typing = query.isNotBlank()
-    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 32.dp)) {
+    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 180.dp)) {
         item {
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

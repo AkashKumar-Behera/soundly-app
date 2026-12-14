@@ -66,17 +66,24 @@ fun HomeScreen(vm: AppVm, go: (String) -> Unit) {
             if (size < 2) vm.quickPicks.forEachIndexed { i, s -> add(Quick(s.title, { Cover(s, Modifier.size(56.dp), RectangleShape) }) { play(vm.quickPicks, i, "Quick picks") }) }
         } else vm.quickPicks.forEachIndexed { i, s -> add(Quick(s.title, { Cover(s, Modifier.size(56.dp), RectangleShape) }) { play(vm.quickPicks, i, "Quick picks") }) }
     }
-    HomeContent(
-        HomeState(
-            "${greeting()}, $first", first, vm.user.avatarUrl, vm.live, quick, vm.recent, vm.homePlaylists, vm.madeForYou, vm.recentlyAdded,
-            vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(), wrappedYear = if (vm.user.isAdmin) (com.zemx.soundly.util.WrappedWindow.openYear() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) else com.zemx.soundly.util.WrappedWindow.openYear(),
-            moods = vm.moodMixes,
-            friends = vm.friendsNow,
-        ),
-        state, onProfile = { go(Routes.Profile) }, onWrapped = { go(Routes.Wrapped) }, onPlay = play,
-        onSong = { vm.optionsSong = it },
-        onPlaylist = { go(Routes.playlist(it.id)) }, onSeeAllPlaylists = { go(Routes.Library) }, onSeeAllRecent = { go(Routes.History) },
-    )
+    val curSong = vm.player.ui.collectAsStateCompat().song
+    val playing = vm.player.ui.collectAsStateCompat().playing
+    Box(Modifier.fillMaxSize()) {
+        if (vm.themeMode == com.zemx.soundly.ui.theme.ThemeMode.Dynamic && curSong != null) {
+            DynamicArtBackground(curSong, vm.dynamicStyle, rememberTint(curSong, true), playing && !vm.dataSaver, Modifier.fillMaxWidth().height(260.dp), scrimAlpha = 0.65f)
+        }
+        HomeContent(
+            HomeState(
+                "${greeting()}, $first", first, vm.user.avatarUrl, vm.live, quick, vm.recent, vm.homePlaylists, vm.madeForYou, vm.recentlyAdded,
+                vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(), wrappedYear = if (vm.user.isAdmin) (com.zemx.soundly.util.WrappedWindow.openYear() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) else com.zemx.soundly.util.WrappedWindow.openYear(),
+                moods = vm.moodMixes,
+                friends = vm.friendsNow,
+            ),
+            state, onProfile = { go(Routes.Profile) }, onWrapped = { go(Routes.Wrapped) }, onPlay = play,
+            onSong = { vm.optionsSong = it },
+            onPlaylist = { go(Routes.playlist(it.id)) }, onSeeAllPlaylists = { go(Routes.Library) }, onSeeAllRecent = { go(Routes.History) },
+        )
+    }
 }
 
 @Composable
@@ -84,7 +91,7 @@ private fun HomeContent(
     s: HomeState, state: androidx.compose.foundation.lazy.LazyListState, onProfile: () -> Unit, onWrapped: () -> Unit,
     onPlay: (List<Song>, Int, String) -> Unit, onSong: (Song) -> Unit, onPlaylist: (Playlist) -> Unit, onSeeAllPlaylists: () -> Unit, onSeeAllRecent: () -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 180.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
         item {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 8.dp),

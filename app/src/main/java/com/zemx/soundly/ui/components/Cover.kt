@@ -2,7 +2,9 @@ package com.zemx.soundly.ui.components
 
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -151,8 +153,129 @@ private fun pickSwatch(bmp: Bitmap): Color? {
     val rgb = (p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.mutedSwatch ?: p.dominantSwatch)?.rgb ?: return null
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(rgb, hsl)
-    // keep it readable on the graphite background and dark text on top of it
-    hsl[1] = min(max(hsl[1], 0.35f), 0.7f)
-    hsl[2] = min(max(hsl[2], 0.5f), 0.62f)
+    // Black/white/grey art falls back to graphite-safe neutral
+    if (hsl[1] < 0.08f) return null
+    // keep it readable on the graphite background and dark text on top of it (WCAG AA)
+    hsl[1] = min(max(hsl[1], 0.32f), 0.68f)
+    hsl[2] = min(max(hsl[2], 0.50f), 0.62f)
     return Color(ColorUtils.HSLToColor(hsl))
 }
+
+private val palette3Cache = android.util.LruCache<String, List<Int>>(80)
+
+/** Extracts 3 distinct readable colours (vibrant, light/muted, dark vibrant; fallback dominant) from album art. */
+@Composable
+fun rememberPalette3(song: Song?, enabled: Boolean): List<Color> {
+    val context = LocalContext.current
+    var cols by remember(song?.id, enabled) {
+        mutableStateOf<List<Color>>(song?.let { palette3Cache[it.id] }?.map { Color(it) } ?: emptyList())
+    }
+    LaunchedEffect(song?.id, enabled) {
+        if (!enabled || song == null) { cols = emptyList(); return@LaunchedEffect }
+        if (cols.isNotEmpty()) return@LaunchedEffect
+        val isYt = com.zemx.soundly.player.YtEngine.isYt(song.id)
+        if ((isYt || song.hasThumb) && !song.demo) {
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching {
+                    val url = if (isYt) com.zemx.soundly.player.YtEngine.thumb(song.id) else SoundlyApp.instance.api.thumbUrl(song.id)
+                    val req = ImageRequest.Builder(context).data(url).allowHardware(false).size(128)
+                        .apply { if (isYt) transformations(YtSquareCrop) }
+                        .build()
+                    val bmp = ((context.imageLoader.execute(req) as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@runCatching emptyList()
+                    val p = Palette.from(bmp).maximumColorCount(16).generate()
+                    val raw = listOfNotNull(p.vibrantSwatch, p.lightVibrantSwatch ?: p.mutedSwatch, p.darkVibrantSwatch ?: p.darkMutedSwatch, p.dominantSwatch)
+                        .map { it.rgb }.distinct()
+                    val out = raw.mapNotNull { rgb ->
+                        val hsl = FloatArray(3); ColorUtils.colorToHSL(rgb, hsl)
+                        if (hsl[1] < 0.08f) null else {
+                            hsl[1] = min(max(hsl[1], 0.28f), 0.68f)
+                            hsl[2] = min(max(hsl[2], 0.34f), 0.56f)
+                            ColorUtils.HSLToColor(hsl)
+                        }
+                    }.take(3)
+                    out
+                }.getOrDefault(emptyList())
+            }
+            if (found.isNotEmpty()) {
+                palette3Cache.put(song.id, found)
+                cols = found.map { Color(it) }
+            }
+        }
+    }
+    val fallback = listOf(SC.Graphite, SC.Surface, SC.SurfaceHigh)
+    val c0 by animateColorAsState(cols.getOrElse(0) { fallback[0] }, tween(700), label = "p0")
+    val c1 by animateColorAsState(cols.getOrElse(1) { cols.getOrElse(0) { fallback[1] } }, tween(700), label = "p1")
+    val c2 by animateColorAsState(cols.getOrElse(2) { cols.getOrElse(0) { fallback[2] } }, tween(700), label = "p2")
+    return listOf(c0, c1, c2)
+}
+
+/**
+ * Dynamic colour background supporting all 3 styles:
+ * - [DynamicStyle.Classic]: soft vertical wash of the primary tint
+ * - [DynamicStyle.Gradient]: 3 drifting radial blobs from the cover's 3 Palette colours + dark readability scrim
+ * - [DynamicStyle.Blurred]: heavily blurred scaled-up album art + ~52% dark scrim
+ */
+@Composable
+fun DynamicArtBackground(
+    song: Song?,
+    style: com.zemx.soundly.ui.theme.DynamicStyle,
+    tint: Tint,
+    playing: Boolean,
+    modifier: Modifier = Modifier.fillMaxSize(),
+    scrimAlpha: Float = 0.52f,
+) {
+    when (style) {
+        com.zemx.soundly.ui.theme.DynamicStyle.Classic -> {
+            Box(modifier.background(Brush.verticalGradient(listOf(tint.color.copy(alpha = 0.28f), Color.Transparent))))
+        }
+        com.zemx.soundly.ui.theme.DynamicStyle.Gradient -> {
+            val cols = rememberPalette3(song, true)
+            val anim = androidx.compose.animation.core.rememberInfiniteTransition(label = "mesh")
+            val phase by if (playing) {
+                anim.animateFloat(0f, (2 * Math.PI).toFloat(), androidx.compose.animation.core.infiniteRepeatable(tween(20_000, easing = androidx.compose.animation.core.LinearEasing)), label = "mp")
+            } else remember { mutableStateOf(0f) }
+            androidx.compose.foundation.Canvas(modifier) {
+                val w = size.width; val h = size.height
+                val spots = listOf(
+                    Triple(cols[0], 0.28f + 0.18f * kotlin.math.cos(phase), 0.22f + 0.12f * kotlin.math.sin(phase)),
+                    Triple(cols[1], 0.75f + 0.16f * kotlin.math.cos(phase + 2.1f), 0.42f + 0.14f * kotlin.math.sin(phase * 1.2f + 2.1f)),
+                    Triple(cols[2], 0.45f + 0.20f * kotlin.math.cos(phase + 4.2f), 0.72f + 0.12f * kotlin.math.sin(phase * 0.9f + 4.2f)),
+                )
+                spots.forEach { (c, fx, fy) ->
+                    val center = androidx.compose.ui.geometry.Offset(w * fx, h * fy)
+                    val radius = maxOf(w, h) * 0.65f
+                    drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.55f), Color.Transparent), center, radius), radius, center)
+                }
+            }
+            Box(modifier.background(SC.Graphite.copy(alpha = 0.38f)))
+        }
+        com.zemx.soundly.ui.theme.DynamicStyle.Blurred -> {
+            val ctx = LocalContext.current
+            val isYt = song != null && com.zemx.soundly.player.YtEngine.isYt(song.id)
+            val hasArt = song != null && !song.demo && (isYt || song.hasThumb)
+            if (hasArt && song != null) {
+                val req = remember(song.id) {
+                    val url = if (isYt) com.zemx.soundly.player.YtEngine.thumb(song.id) else SoundlyApp.instance.api.thumbUrl(song.id)
+                    ImageRequest.Builder(ctx).data(url).crossfade(500)
+                        .apply { if (isYt) transformations(YtSquareCrop) }
+                        .build()
+                }
+                Box(modifier) {
+                    AsyncImage(
+                        model = req,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().then(
+                            if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.androidx_blur64() else Modifier
+                        ),
+                    )
+                    Box(Modifier.fillMaxSize().background(SC.Scrim.copy(alpha = scrimAlpha)))
+                }
+            } else {
+                Box(modifier.background(Brush.verticalGradient(listOf(tint.color.copy(alpha = 0.24f), Color.Transparent))))
+            }
+        }
+    }
+}
+
+private fun Modifier.androidx_blur64(): Modifier = this.then(Modifier.blur(64.dp))

@@ -17,13 +17,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -200,7 +208,11 @@ private fun MiniProgress(pos: () -> Long, durationMs: Long, modifier: Modifier) 
     Box(modifier.fillMaxWidth().height(3.dp).background(SC.SurfaceHighest)) { Box(Modifier.fillMaxWidth(frac).height(3.dp).background(SC.Primary)) }
 }
 
-/** Floating Musify-style mini player card: 24dp rounded, inset 12dp, 72dp tall, 56dp cover, marquee title, wavy progress play/pause ring, skip-next, and 3-dot menu. */
+/**
+ * Floating Musify-style mini player card: 24dp rounded, inset 12dp, 72dp tall, 52dp cover, marquee title,
+ * scalloped cookie progress ring play/pause, skip-next. No 3-dot button: long-press opens the menu sheet,
+ * swipe left/right skips next/prev, swipe up or tap opens full player.
+ */
 @Composable
 fun MiniPlayer(
     ui: PlayerUi,
@@ -209,6 +221,7 @@ fun MiniPlayer(
     onToggle: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    onPrev: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
     onRepeat: (() -> Unit)? = null,
     onSleep: (() -> Unit)? = null,
@@ -216,19 +229,67 @@ fun MiniPlayer(
 ) {
     val song = ui.song ?: return
     val cardShape = RoundedCornerShape(24.dp)
+    val ds = com.zemx.soundly.ui.theme.DynamicStyle.of(com.zemx.soundly.SoundlyApp.instance.session.dynamicStyle)
+    val isDyn = com.zemx.soundly.ui.theme.ThemeMode.of(com.zemx.soundly.SoundlyApp.instance.session.theme) == com.zemx.soundly.ui.theme.ThemeMode.Dynamic
+    val haptics = LocalHapticFeedback.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val dragX = remember { androidx.compose.animation.core.Animatable(0f) }
+    var menuOpen by remember { mutableStateOf(false) }
+
     Box(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+            .graphicsLayer { translationX = dragX.value }
             .height(72.dp)
+            .shadow(8.dp, cardShape, clip = false)
             .clip(cardShape)
             .background(SC.Surface)
             .background(SC.Primary.copy(alpha = 0.06f))
-            .tap(onOpen, 0.99f),
+            .pointerInput(song.id) {
+                detectTapGestures(
+                    onTap = { onOpen() },
+                    onLongPress = {
+                        if (onShuffle != null || onRepeat != null || onSleep != null || onDevices != null) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menuOpen = true
+                        }
+                    },
+                )
+            }
+            .pointerInput(song.id) {
+                var totalX = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalX = 0f },
+                    onDragCancel = { scope.launch { dragX.animateTo(0f, spring(0.8f, Spring.StiffnessMedium)) } },
+                    onDragEnd = {
+                        val thresh = 72.dp.toPx()
+                        when {
+                            totalX < -thresh -> onNext()
+                            totalX > thresh -> onPrev?.invoke()
+                        }
+                        scope.launch { dragX.animateTo(0f, spring(0.8f, Spring.StiffnessMedium)) }
+                    },
+                ) { change, d ->
+                    change.consume()
+                    totalX += d
+                    scope.launch { dragX.snapTo((totalX * 0.65f).coerceIn(-140.dp.toPx(), 140.dp.toPx())) }
+                }
+            }
+            .pointerInput(song.id) {
+                var totalY = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { totalY = 0f },
+                    onDragEnd = { if (totalY < -44.dp.toPx()) onOpen() },
+                ) { _, d -> totalY += d }
+            },
         contentAlignment = Alignment.Center,
     ) {
+        if (isDyn && ds != com.zemx.soundly.ui.theme.DynamicStyle.Classic) {
+            DynamicArtBackground(song, ds, Tint(SC.Primary, SC.OnPrimary), ui.playing, Modifier.fillMaxSize(), scrimAlpha = 0.62f)
+        }
         Row(
-            Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -239,7 +300,7 @@ fun MiniPlayer(
                     Txt(if (ui.device != null) "Playing on ${ui.device}" else song.artist, ST.LabelMd, if (ui.device != null) SC.Primary else SC.OnSurfaceVariant, maxLines = 1)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).tap(onToggle, 0.9f, desc = if (ui.playing) "Pause" else "Play"), contentAlignment = Alignment.Center) {
                     WavyProgressRing(pos, ui.durationMs, ui.playing, ui.loading, Modifier.size(48.dp))
                     Box(Modifier.size(34.dp).clip(CircleShape).background(SC.Primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
@@ -247,16 +308,46 @@ fun MiniPlayer(
                     }
                 }
                 IconBtn("skip_next", "Next track", onNext, box = 40.dp, tint = SC.OnSurface)
-                if (onShuffle != null || onRepeat != null) {
-                    val repLabel = when (ui.repeatMode) { 1 -> "Repeat: All"; 2 -> "Repeat: One"; else -> "Repeat: Off" }
-                    MoreMenu("Mini player options", buildList {
-                        if (onShuffle != null) add(MenuEntry(if (ui.shuffle) "Shuffle: On" else "Shuffle: Off", "shuffle", onShuffle))
-                        if (onRepeat != null) add(MenuEntry(repLabel, if (ui.repeatMode == 2) "repeat_one" else "repeat", onRepeat))
-                        if (onSleep != null) add(MenuEntry(ui.sleep?.let { "Sleep timer · $it" } ?: "Sleep timer", "bedtime", onSleep))
-                        if (onDevices != null) add(MenuEntry("Devices", "cast", onDevices))
-                    })
-                }
             }
+        }
+    }
+
+    if (menuOpen) {
+        MiniPlayerMenuSheet(
+            ui = ui,
+            onDismiss = { menuOpen = false },
+            onShuffle = onShuffle,
+            onRepeat = onRepeat,
+            onSleep = onSleep,
+            onDevices = onDevices,
+        )
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun MiniPlayerMenuSheet(
+    ui: PlayerUi,
+    onDismiss: () -> Unit,
+    onShuffle: (() -> Unit)?,
+    onRepeat: (() -> Unit)?,
+    onSleep: (() -> Unit)?,
+    onDevices: (() -> Unit)?,
+) {
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SC.Surface,
+        shape = SS.SheetTop,
+        scrimColor = SC.Scrim.copy(alpha = 0.55f),
+        dragHandle = null,
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
+            val repLabel = when (ui.repeatMode) { 1 -> "Repeat: All"; 2 -> "Repeat: One"; else -> "Repeat: Off" }
+            if (onShuffle != null) SettingRow("shuffle", if (ui.shuffle) "Shuffle: On" else "Shuffle: Off", "Toggle queue shuffle", { onShuffle(); onDismiss() })
+            if (onRepeat != null) SettingRow(if (ui.repeatMode == 2) "repeat_one" else "repeat", repLabel, "Cycle off, all, or one", { onRepeat(); onDismiss() })
+            if (onSleep != null) SettingRow("bedtime", ui.sleep?.let { "Sleep timer · $it" } ?: "Sleep timer", "Stop playback automatically", { onDismiss(); onSleep() })
+            if (onDevices != null) SettingRow("cast", "Devices", "Play on or control another device", { onDismiss(); onDevices() })
         }
     }
 }
@@ -322,8 +413,7 @@ val NavItems = listOf(
 /** Each item is one tap target: the whole quarter of the bar (icon, label and the space around them) with a ripple. */
 @Composable
 fun BottomNav(current: String?, onSelect: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(SC.SurfaceLow).navigationBarsPadding()) {
-        Divider()
+    Column(Modifier.fillMaxWidth().background(SC.SurfaceLow.copy(alpha = 0.90f)).navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(68.dp)) {
             NavItems.forEach { item ->
                 val active = current == item.route
@@ -422,6 +512,7 @@ fun BottomChrome(
         androidx.compose.animation.AnimatedVisibility(ui.song != null, enter = androidx.compose.animation.expandVertically(tween(260)) + fadeIn(tween(200)), exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(150))) {
             MiniPlayer(
                 ui, { posState?.value ?: ui.positionMs }, onOpen, onToggle, onNext,
+                onPrev = player?.let { p -> { p.previous() } },
                 onShuffle = player?.let { p -> { p.setShuffle(!ui.shuffle) } },
                 onRepeat = player?.let { p -> { p.cycleRepeat() } },
                 onSleep = onSleep,

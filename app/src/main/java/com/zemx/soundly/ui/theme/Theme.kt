@@ -31,6 +31,17 @@ enum class ThemeMode(val key: String, val label: String, val blurb: String) {
     }
 }
 
+/** Sub-styles when [ThemeMode.Dynamic] is selected. */
+enum class DynamicStyle(val key: String, val label: String, val blurb: String) {
+    Classic("classic", "Single colour", "Clean tonal tint from the cover"),
+    Gradient("gradient", "Gradient", "3 drifting colour blobs from the art"),
+    Blurred("blurred", "Blurred art", "Softly blurred album art with dark scrim");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Classic
+    }
+}
+
 private fun scheme(p: Pal) = darkColorScheme(
     primary = p.primary, onPrimary = p.onPrimary,
     primaryContainer = p.primary, onPrimaryContainer = p.onPrimary,

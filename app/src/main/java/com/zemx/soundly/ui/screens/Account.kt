@@ -56,7 +56,7 @@ import com.zemx.soundly.ui.theme.*
 
 @Composable
 internal fun Frame(content: LazyListScope.() -> Unit) {
-    LazyColumn(Modifier.fillMaxSize().background(SC.Graphite), contentPadding = PaddingValues(bottom = 32.dp), content = content)
+    LazyColumn(Modifier.fillMaxSize().background(SC.Graphite), contentPadding = PaddingValues(bottom = 180.dp), content = content)
 }
 
 // ---------- Profile ----------
@@ -131,7 +131,7 @@ fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
     val saved by vm.offline.songs.collectAsState()
     val bytes by vm.offline.usedBytes.collectAsState()
     SettingsContent(
-        mode = vm.themeMode, onMode = vm::updateTheme, onBack = onBack,
+        mode = vm.themeMode, onMode = vm::updateTheme, dynamicStyle = vm.dynamicStyle, onDynamicStyle = vm::updateDynamicStyle, onBack = onBack,
         account = if (vm.live) "${vm.user.email.ifBlank { vm.user.name }} · ${vm.user.role}" else "Not signed in",
         storage = if (saved.isEmpty()) "Nothing saved · ${if (vm.wifiOnly) "Wi-Fi only" else "any network"}" else "${formatBytes(bytes)} used · ${saved.size} songs",
         signedIn = vm.live, autoplay = vm.autoplay, onAutoplay = vm::updateAutoplay, wifiOnly = vm.wifiOnly, onWifiOnly = vm::updateWifiOnly,
@@ -151,6 +151,7 @@ fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
 @Composable
 fun SettingsContent(
     mode: ThemeMode, onMode: (ThemeMode) -> Unit, onBack: () -> Unit, account: String, storage: String, signedIn: Boolean,
+    dynamicStyle: DynamicStyle = DynamicStyle.Classic, onDynamicStyle: (DynamicStyle) -> Unit = {},
     autoplay: Boolean = true, onAutoplay: (Boolean) -> Unit = {}, wifiOnly: Boolean = false, onWifiOnly: (Boolean) -> Unit = {}, offline: Boolean = false, onOffline: (Boolean) -> Unit = {},
     shareActivity: Boolean = false, onShareActivity: (Boolean) -> Unit = {},
     onAccount: () -> Unit, onSignOut: () -> Unit, onStorage: () -> Unit, onNotifications: () -> Unit, onAbout: () -> Unit, onSpotify: () -> Unit = {}, onPlayback: () -> Unit = {}, onAlarm: () -> Unit = {},
@@ -166,6 +167,15 @@ fun SettingsContent(
                         items(ThemeMode.entries.size) { i -> val m = ThemeMode.entries[i]; ThemeCard(m, m == mode) { onMode(m) } }
                     }
                     Txt(mode.blurb, ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
+                    if (mode == ThemeMode.Dynamic) {
+                        Txt("Dynamic colour style", ST.TitleMd, modifier = Modifier.padding(top = 4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            DynamicStyle.entries.forEach { ds ->
+                                DynamicStyleCard(ds, ds == dynamicStyle, Modifier.weight(1f)) { onDynamicStyle(ds) }
+                            }
+                        }
+                        Txt(dynamicStyle.blurb, ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
+                    }
                 }
                 Column {
                     SettingRow("autoplay", "Autoplay", "Keep playing similar songs when the queue ends", trailing = { SoundlySwitch(autoplay, onAutoplay, "Autoplay") })
@@ -241,6 +251,29 @@ private fun ThemeCard(m: ThemeMode, selected: Boolean, onClick: () -> Unit) {
             Txt(m.label, ST.LabelLg, if (selected) SC.Primary else SC.OnSurface)
             if (selected) MIcon("check_circle", 16.dp, SC.Primary, filled = true)
         }
+    }
+}
+
+/** Miniature live preview of each Dynamic colour sub-style (Single colour, Gradient mesh, Blurred art). */
+@Composable
+private fun DynamicStyleCard(ds: DynamicStyle, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val border by animateColorAsState(if (selected) SC.Primary else SC.OutlineVariant, label = "dsBorder")
+    Column(
+        modifier.clip(SS.Lg).background(SC.Surface).border(if (selected) 2.dp else 1.dp, border, SS.Lg).tap(onClick, 0.95f, desc = ds.label).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(54.dp).clip(SS.Md).background(SC.Graphite)) {
+            when (ds) {
+                DynamicStyle.Classic -> Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(SC.Primary.copy(alpha = 0.42f), SC.Graphite))))
+                DynamicStyle.Gradient -> androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(SC.Primary.copy(alpha = 0.7f), androidx.compose.ui.graphics.Color.Transparent), androidx.compose.ui.geometry.Offset(size.width * 0.25f, size.height * 0.3f), size.width * 0.7f))
+                    drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(androidx.compose.ui.graphics.Color(0xFF7B61FF).copy(alpha = 0.6f), androidx.compose.ui.graphics.Color.Transparent), androidx.compose.ui.geometry.Offset(size.width * 0.8f, size.height * 0.7f), size.width * 0.7f))
+                }
+                DynamicStyle.Blurred -> Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(SC.Primary.copy(alpha = 0.45f), androidx.compose.ui.graphics.Color(0xFF2B2233), SC.Graphite))))
+            }
+            if (selected) MIcon("check_circle", 16.dp, SC.Primary, filled = true, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+        }
+        Txt(ds.label, ST.LabelMd, if (selected) SC.Primary else SC.OnSurface, maxLines = 1)
     }
 }
 

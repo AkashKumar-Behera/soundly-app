@@ -42,6 +42,10 @@ class Session(context: Context) {
         get() = prefs.getString("theme", "dark") ?: "dark"
         set(v) = prefs.edit().putString("theme", v).apply()
 
+    var dynamicStyle: String
+        get() = prefs.getString("dynamic_style", "classic") ?: "classic"
+        set(v) = prefs.edit().putString("dynamic_style", v).apply()
+
     /** Library layout, remembered: true = 2-column grid. */
     var libGrid: Boolean
         get() = prefs.getBoolean("lib_grid", true)
