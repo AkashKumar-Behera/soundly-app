@@ -1,6 +1,7 @@
 package com.zemx.soundly.ui.screens
 
 import com.zemx.soundly.SoundlyApp
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -91,7 +92,7 @@ fun ProfileContent(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(playlists.toString(), "Playlists", Modifier.weight(1f), onClick = onPlaylists)
                     Stat(likes.toString(), "Liked", Modifier.weight(1f), onClick = onLiked)
-                    Stat(if (live && user.dailyLimit > 0) "${user.requestsToday}/${user.dailyLimit}" else history.size.toString(), if (live && user.dailyLimit > 0) "Requested today" else "Requested", Modifier.weight(1f), highlight = true, onClick = onRequests)
+                    Stat(if (live && user.dailyLimit > 0) "${user.requestsToday}/${user.dailyLimit}" else history.size.toString(), "Requested", Modifier.weight(1f), highlight = true, onClick = onRequests)
                 }
                 Column {
                     SettingRow("download_for_offline", "Song requests", "Track what you asked for", onRequests)
@@ -169,7 +170,10 @@ fun SettingsContent(
                     Divider()
                     SettingRow("cloud_off", "Offline mode", "Only show songs saved on this device", trailing = { SoundlySwitch(offline, onOffline, "Offline mode") })
                     Divider()
-                    SettingRow("group", "Share my listening activity", "Friends are not available yet; this stays off", trailing = { var on by remember { mutableStateOf(com.zemx.soundly.SoundlyApp.instance.session.shareActivity) }; SoundlySwitch(on, { on = it; com.zemx.soundly.SoundlyApp.instance.session.shareActivity = it }, "Share my listening activity") })
+                    SettingRow("group", "Share my listening activity", "Friends are not available yet; this stays off", trailing = {
+                        var on by remember { mutableStateOf(if (com.zemx.soundly.data.Friends.ENABLED) com.zemx.soundly.SoundlyApp.instance.session.shareActivity else false) }
+                        SoundlySwitch(on, { if (com.zemx.soundly.data.Friends.ENABLED) { on = it; com.zemx.soundly.SoundlyApp.instance.session.shareActivity = it } }, "Share my listening activity")
+                    })
                     Divider()
                     SettingRow("alarm", "Alarm", "Wake up to a song", onAlarm)
                     Divider()
@@ -489,8 +493,9 @@ fun AboutScreen(vm: AppVm, onBack: () -> Unit) {
                     SettingRow("dns", "Server", vm.api.base.removePrefix("https://"))
                     Divider()
                     var crashesOpen by remember { mutableStateOf(false) }
-                    SettingRow("bug_report", "Crash reports", "${com.zemx.soundly.util.CrashReporter.files().size} saved on this phone", { crashesOpen = true })
-                    if (crashesOpen) CrashReportsDialog { crashesOpen = false }
+                    val pendingCount = com.zemx.soundly.util.CrashReporter.files().size
+                    SettingRow("bug_report", "Crash reports", if (pendingCount == 0) "Sent automatically · none pending" else "$pendingCount pending upload", { crashesOpen = true })
+                    if (crashesOpen) CrashReportsDialog(vm) { crashesOpen = false }
                     Divider()
                     val h = health
                     SettingRow(
@@ -531,42 +536,33 @@ internal fun DownloadsPreview() = SoundlyTheme { DownloadsContent(listOf(Demo.ve
 internal fun RequestsPreview() = SoundlyTheme { RequestsContent(Demo.requests, null, {}, {}, {}) }
 
 // ---------- Crash reports ----------
-private fun shareText(ctx: android.content.Context, text: String) {
-    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Soundly crash report").putExtra(Intent.EXTRA_TEXT, text)
-    ctx.startActivity(Intent.createChooser(i, "Send crash report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-}
-
-/** Asks once after a crash: send the report (as text, through the share sheet) or not. */
 @Composable
-fun CrashPrompt() {
-    val ctx = LocalContext.current
-    var files by remember { mutableStateOf(com.zemx.soundly.util.CrashReporter.unseen(ctx)) }
-    if (files.isEmpty()) return
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = { com.zemx.soundly.util.CrashReporter.markSeen(ctx); files = emptyList() }, containerColor = SC.SurfaceHigh, shape = SS.Xl,
-        title = { Txt("Soundly crashed last time", ST.HeadlineMd, maxLines = 2) },
-        text = { Txt("Send the report so it can be fixed? It has the error, app and phone model, and the screen. No account, token or song details.", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 5) },
-        confirmButton = { Txt("Send", ST.LabelLg, SC.Primary, Modifier.tap({ shareText(ctx, com.zemx.soundly.util.CrashReporter.text(files.first())); com.zemx.soundly.util.CrashReporter.markSeen(ctx); files = emptyList() }, 0.95f).padding(12.dp)) },
-        dismissButton = { Txt("Not now", ST.LabelLg, SC.OnSurface, Modifier.tap({ com.zemx.soundly.util.CrashReporter.markSeen(ctx); files = emptyList() }, 0.95f).padding(12.dp)) },
-    )
-}
-
-@Composable
-fun CrashReportsDialog(onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
+fun CrashReportsDialog(vm: AppVm, onDismiss: () -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var files by remember { mutableStateOf(com.zemx.soundly.util.CrashReporter.files()) }
+    var sending by remember { mutableStateOf(false) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss, containerColor = SC.SurfaceHigh, shape = SS.Xl,
         title = { Txt("Crash reports", ST.HeadlineMd) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (files.isEmpty()) Txt("Nothing saved. Good.", ST.BodyMd, SC.OnSurfaceVariant)
+                Txt("Crash reports are sent automatically to your Soundly server on launch and deleted once uploaded.", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 3)
+                if (files.isEmpty()) Txt("No pending reports.", ST.BodyMd, SC.OnSurfaceVariant)
                 files.take(10).forEach { f ->
-                    val first = com.zemx.soundly.util.CrashReporter.text(f).lines().getOrElse(1) { "" }.removePrefix("Time: ")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Txt(first.ifBlank { f.name }, ST.BodyMd, modifier = Modifier.weight(1f), maxLines = 1)
-                        IconBtn("share", "Share report", { shareText(ctx, com.zemx.soundly.util.CrashReporter.text(f)) }, box = 40.dp, tint = SC.Primary)
-                    }
+                    val ts = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(f.lastModified()))
+                    Txt(ts, ST.BodyMd, maxLines = 1)
+                }
+                if (files.isNotEmpty()) {
+                    Pill(if (sending) "Sending…" else "Send now", {
+                        if (sending) return@Pill
+                        sending = true
+                        scope.launch {
+                            val sent = com.zemx.soundly.util.CrashReporter.uploadPending(vm.api)
+                            files = com.zemx.soundly.util.CrashReporter.files()
+                            sending = false
+                            vm.say(if (sent > 0) "Sent $sent crash report(s)" else "Could not send right now; will retry on next launch")
+                        }
+                    }, Modifier.fillMaxWidth(), kind = 0, height = 40.dp, textStyle = ST.LabelMd)
                 }
             }
         },

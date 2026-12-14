@@ -68,7 +68,7 @@ dependencies {
     implementation(libs.coil.svg)
     implementation(libs.okhttp)
     implementation("androidx.glance:glance-appwidget:1.1.1")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.24.6")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)

@@ -201,6 +201,14 @@ class PlayerController(private val context: Context, private val api: Api, priva
                 if (state == Player.STATE_READY) _ui.update { it.copy(durationMs = if (exo.duration > 0) exo.duration else durationOf(it, it.index)) }
                 if (state == Player.STATE_ENDED) { _ui.update { it.copy(playing = false) }; onUserAction?.invoke("ended", 0) }
             }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (sim) return
+                _ui.update { it.copy(playing = false, loading = false) }
+                val cur = _ui.value.song
+                val msg = if (cur != null && YtEngine.isYt(cur.id)) "Could not play this YouTube track" else "Playback failed"
+                onNotice?.invoke(msg)
+            }
         })
     }
 

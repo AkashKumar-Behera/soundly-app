@@ -43,7 +43,7 @@ fun PlaybackSheet(vm: AppVm, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = SC.Surface, shape = SS.SheetTop, scrimColor = SC.Scrim.copy(alpha = 0.6f), dragHandle = null, contentWindowInsets = { WindowInsets(0) },
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
             Txt("Playback and sound", ST.HeadlineMd)
 
@@ -108,8 +108,10 @@ fun SleepSheet(vm: AppVm, onDismiss: () -> Unit) {
             }
             Pill("End of song", { vm.player.setSleepEndOfSong(); onDismiss() }, Modifier.fillMaxWidth(), kind = 1)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.text.BasicTextField(custom, { custom = it.filter(Char::isDigit).take(3) }, singleLine = true, textStyle = ST.BodyLg.copy(color = SC.OnSurface), cursorBrush = androidx.compose.ui.graphics.SolidColor(SC.Primary),
-                    modifier = Modifier.weight(1f).height(48.dp).androidx_bg())
+                Box(Modifier.weight(1f).height(48.dp).androidx_bg(), contentAlignment = Alignment.CenterStart) {
+                    if (custom.isEmpty()) Txt("Minutes", ST.BodyLg, SC.OnSurfaceVariant)
+                    androidx.compose.foundation.text.BasicTextField(custom, { custom = it.filter(Char::isDigit).take(3) }, singleLine = true, textStyle = ST.BodyLg.copy(color = SC.OnSurface), cursorBrush = androidx.compose.ui.graphics.SolidColor(SC.Primary), modifier = Modifier.fillMaxWidth())
+                }
                 Pill("Set custom minutes", { custom.toIntOrNull()?.takeIf { it > 0 }?.let { vm.player.setSleep(it); onDismiss() } }, kind = 0)
             }
             if (ui.sleep != null) Pill("Turn off timer", { vm.player.cancelSleep(); onDismiss() }, Modifier.fillMaxWidth(), kind = 1)
@@ -151,7 +153,7 @@ fun AlarmSheet(vm: AppVm, onDismiss: () -> Unit) {
         onDismissRequest = { save(); onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = SC.Surface, shape = SS.SheetTop, scrimColor = SC.Scrim.copy(alpha = 0.6f), dragHandle = null, contentWindowInsets = { WindowInsets(0) },
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
             Txt("Alarm", ST.HeadlineMd)
             SettingRow("alarm", "Wake-up alarm", com.zemx.soundly.alarm.Alarm.nextTrigger(minutes, days)?.let { "Next: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(it)) } ?: "Pick a day", trailing = { SoundlySwitch(on, { on = it; save() }, "Alarm") })

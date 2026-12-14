@@ -29,6 +29,10 @@ class SoundlyApp : Application(), ImageLoaderFactory {
         offline = com.zemx.soundly.data.OfflineStore(this, api, session)
         songCache = com.zemx.soundly.data.SongCache(this, session)
         player = PlayerController(this, api, session, offline, songCache)
+        // Automatically upload any saved crash reports on launch (retries next launch if offline).
+        kotlinx.coroutines.MainScope().launch {
+            session.token.collect { t -> if (t != null) runCatching { com.zemx.soundly.util.CrashReporter.uploadPending(api) } }
+        }
         // Keep the widget in step with what plays (only when the song or play state changes).
         kotlinx.coroutines.MainScope().launch {
             var last = ""

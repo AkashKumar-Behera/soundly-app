@@ -50,7 +50,7 @@ import com.zemx.soundly.ui.theme.SoundlyTheme
 import com.zemx.soundly.ui.theme.Tint
 
 private fun tintName(tint: Tint): String = when {
-    tint.color == SC.Primary -> "Soundly green"
+    tint.color == com.zemx.soundly.ui.theme.DarkPal.primary -> "Soundly green"
     else -> {
         val hsv = FloatArray(3)
         android.graphics.Color.RGBToHSV((tint.color.red * 255).toInt(), (tint.color.green * 255).toInt(), (tint.color.blue * 255).toInt(), hsv)
@@ -114,8 +114,8 @@ fun NowPlayingContent(
     val song = ui.song
     CompositionLocalProvider(LocalTint provides tint) {
         Box(Modifier.fillMaxSize().background(SC.Graphite)) {
-            // Dynamic album-art wash: h-80, tint at 20%
-            Box(Modifier.fillMaxWidth().height(320.dp).background(tint.color.copy(alpha = 0.2f)))
+            // Dynamic album-art wash: smooth vertical gradient so there is no hard edge across the cover
+            Box(Modifier.fillMaxWidth().height(420.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint.color.copy(alpha = 0.28f), Color.Transparent))))
             com.zemx.soundly.ui.components.PlayerBackdrop(visualMode, tint.color, ui.playing, audioSessionId)
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp)) {
                 TopRow(

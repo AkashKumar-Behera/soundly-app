@@ -226,8 +226,8 @@ fun MiniPlayer(
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).tap(onToggle, 0.9f, desc = if (ui.playing) "Pause" else "Play"), contentAlignment = Alignment.Center) {
                     WavyProgressRing(pos, ui.durationMs, ui.playing, ui.loading, Modifier.size(48.dp))
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(SC.Primary), contentAlignment = Alignment.Center) {
-                        MIcon(if (ui.playing) "pause" else "play_arrow", 20.dp, SC.OnPrimary, filled = true)
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(SC.Primary), contentAlignment = Alignment.Center) {
+                        MIcon(if (ui.playing) "pause" else "play_arrow", 18.dp, SC.OnPrimary, filled = true)
                     }
                 }
                 IconBtn("skip_next", "Next track", onNext, box = 40.dp, tint = SC.OnSurfaceVariant)
@@ -255,7 +255,7 @@ fun WavyProgressRing(pos: () -> Long, durationMs: Long, playing: Boolean, loadin
     val spin by t.animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "spin")
     val track = SC.SurfaceHighest; val color = SC.Primary
     androidx.compose.foundation.Canvas(modifier) {
-        val stroke = 3.dp.toPx(); val r = size.minDimension / 2 - stroke * 1.6f; val c = center
+        val stroke = 2.5.dp.toPx(); val r = size.minDimension / 2 - stroke * 1.15f; val c = center
         if (loading) {
             drawCircle(track, r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
             drawArc(color, spin, 100f, false, androidx.compose.ui.geometry.Offset(c.x - r, c.y - r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
@@ -268,7 +268,7 @@ fun WavyProgressRing(pos: () -> Long, durationMs: Long, playing: Boolean, loadin
             for (i in 0..steps) {
                 val f = from + (to - from) * i / steps
                 val a = f * 2 * Math.PI.toFloat() - Math.PI.toFloat() / 2
-                val rr = r + amp * 1.6.dp.toPx() * kotlin.math.sin(f * waves * 2 * Math.PI.toFloat() + phase)
+                val rr = r + amp * 1.1.dp.toPx() * kotlin.math.sin(f * waves * 2 * Math.PI.toFloat() + phase)
                 val x = c.x + rr * kotlin.math.cos(a); val y = c.y + rr * kotlin.math.sin(a)
                 if (first) { p.moveTo(x, y); first = false } else p.lineTo(x, y)
             }
@@ -307,8 +307,9 @@ fun BottomNav(current: String?, onSelect: (String) -> Unit) {
                 val pill by androidx.compose.animation.animateColorAsState(if (active) SC.Primary.copy(alpha = 0.2f) else Color.Transparent, tween(220), label = "pill")
                 val fg by androidx.compose.animation.animateColorAsState(if (active) SC.Primary else SC.OnSurfaceVariant, tween(220), label = "fg")
                 val src = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val weight by androidx.compose.animation.core.animateFloatAsState(if (active) 1.55f else 1f, tween(240), label = "tabWeight")
                 Column(
-                    Modifier.weight(1f).fillMaxHeight()
+                    Modifier.weight(weight).fillMaxHeight()
                         .clickable(interactionSource = src, indication = null, role = androidx.compose.ui.semantics.Role.Tab) { onSelect(item.route) }
                         .semantics { contentDescription = item.label },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
@@ -318,11 +319,11 @@ fun BottomNav(current: String?, onSelect: (String) -> Unit) {
                     Row(
                         Modifier.height(36.dp).clip(CircleShape).background(pill)
                             .indication(src, androidx.compose.material3.ripple(bounded = true, color = SC.Primary))
-                            .padding(horizontal = 16.dp).animateContentSize(tween(240)),
+                            .padding(horizontal = 12.dp).animateContentSize(tween(240)),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
                     ) {
-                        MIcon(item.icon, 26.dp, fg, filled = active)
-                        if (active) Txt(item.label, ST.LabelLg, fg, Modifier.padding(start = 8.dp), maxLines = 1)
+                        MIcon(item.icon, 22.dp, fg, filled = active)
+                        if (active) Txt(item.label, ST.LabelLg, fg, Modifier.padding(start = 6.dp), maxLines = 1)
                     }
                 }
             }

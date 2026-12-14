@@ -111,7 +111,6 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
         vm.playSongId(id)
     }
     LaunchedEffect(route) { com.zemx.soundly.util.CrashReporter.screen = route ?: "start" }
-    CrashPrompt()
     LaunchedEffect(vm.snack?.id) { if (vm.snack != null) { delay(3200); vm.snack = null } }
     LaunchedEffect(route) { vm.requestsScreenOpen = route == Routes.Requests }
 
