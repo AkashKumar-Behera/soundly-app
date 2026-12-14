@@ -425,42 +425,89 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private var socket: WebSocket? = null
     private var jamClockOffset = 0L
 
+    /** A join link (https .../room/CODE or soundly://jam/CODE) that arrived before we could act on it (sign-in first). */
+    var pendingJoin by mutableStateOf<String?>(null)
+    private var jamSeed = false
+    private var jamAttempts = 0
+    private var jamIntentional = false
+    private var jamRetry: kotlinx.coroutines.Job? = null
+
     fun createJam() = viewModelScope.launch {
         if (!live) { jam = JamState("SND482", listOf(JamMember("1", "Akash"), JamMember("2", "Maya")), listOf(Demo.nocturne, Demo.velvet, Demo.midnight), 0, true, true); return@launch }
-        try { connectJam(api.newRoomCode()) } catch (e: Exception) { jamError = "Could not start a Jam" }
+        try {
+            val code = api.newRoomCode()
+            if (code.isBlank()) throw IllegalStateException()
+            jamSeed = true
+            connectJam(code)
+        } catch (e: ApiException) {
+            jamError = if (e.message == "forbidden") "Your account can't start a Jam" else "Could not start a Jam"
+        } catch (e: Exception) { jamError = "Could not reach the server" }
     }
 
     fun joinJam(code: String) {
         val c = code.trim().uppercase().removePrefix("SND-").replace("-", "")
         if (!live) { jam = JamState(c.ifEmpty { "SND482" }, listOf(JamMember("1", "Akash"), JamMember("2", "Maya")), listOf(Demo.nocturne, Demo.velvet, Demo.midnight), 0, true, true); return }
         if (!Regex("^[A-HJ-NP-Z2-9]{6}$").matches(c)) { jamError = "That code does not look right"; return }
+        if (jam?.code == c) return
+        jamSeed = false
         connectJam(c)
     }
 
+    /** Entry for deep links. Joins now when signed in, otherwise remembers the code until sign-in finishes. */
+    fun openJamLink(code: String) { pendingJoin = code.trim().uppercase() }
+
     private fun connectJam(code: String) {
+        val seed = jamSeed
         leaveJam()
+        jamSeed = seed
+        jamIntentional = false
+        jamAttempts = 0
         jamError = null
         jam = JamState(code, emptyList(), emptyList(), -1, false, false)
+        openSocket(code)
+        player.onUserAction = { action, pos -> jamSend(action, pos) }
+    }
+
+    private fun openSocket(code: String) {
         socket = api.client.newWebSocket(api.roomSocketRequest(code), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                viewModelScope.launch { jam = jam?.copy(connected = true) }
-                webSocket.send(buildJsonObject { put("type", "ping"); put("t", System.currentTimeMillis()) }.toString())
+                viewModelScope.launch { if (socket === webSocket) { jamAttempts = 0; jamError = null; jam = jam?.copy(connected = true) } }
+                // A few pings settle on the lowest-latency estimate of the server clock, like the web.
+                viewModelScope.launch { repeat(4) { webSocket.send(buildJsonObject { put("type", "ping"); put("t", System.currentTimeMillis()) }.toString()); kotlinx.coroutines.delay(400) } }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val o = api.parseJson(text) ?: return
-                viewModelScope.launch { onJamMessage(o) }
+                viewModelScope.launch { if (socket === webSocket) onJamMessage(o) }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                viewModelScope.launch { if (socket === webSocket) { jam = jam?.copy(connected = false); jamError = "Lost the Jam connection" } }
+                viewModelScope.launch {
+                    if (socket !== webSocket) return@launch
+                    when (response?.code) {
+                        429 -> { jamError = "That Jam is full"; leaveJam(); return@launch }
+                        400, 403 -> { jamError = "Could not join that Jam"; leaveJam(); return@launch }
+                    }
+                    scheduleJamReconnect(code)
+                }
             }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                viewModelScope.launch { if (socket === webSocket) jam = jam?.copy(connected = false) }
+            override fun onClosed(webSocket: WebSocket, code0: Int, reason: String) {
+                viewModelScope.launch { if (socket === webSocket && !jamIntentional) scheduleJamReconnect(code) }
             }
         })
-        player.onUserAction = { action, pos -> jamSend(action, pos) }
+    }
+
+    /** Same policy as the web: up to six tries with a growing pause, then leave with a message. */
+    private fun scheduleJamReconnect(code: String) {
+        jam = jam?.copy(connected = false)
+        if (jamAttempts >= 6) { jamError = "Lost connection to the Jam"; leaveJam(); return }
+        jamAttempts++
+        jamRetry?.cancel()
+        jamRetry = viewModelScope.launch {
+            kotlinx.coroutines.delay(minOf(1000L * jamAttempts, 5000L))
+            if (!jamIntentional && jam?.code == code) openSocket(code)
+        }
     }
 
     private fun onJamMessage(o: kotlinx.serialization.json.JsonObject) {
@@ -484,6 +531,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 val queue = api.jsonArr(st["queue"]).orEmpty().mapNotNull { api.jsonObj(it) }.map(api::jamTrack)
                 val index = api.jsonInt(st, "index") ?: -1
                 val playing = api.jsonBool(st, "playing")
+                // A room this phone just started comes up empty: begin with whatever is playing here (as the web does).
+                if (jamSeed && queue.isEmpty()) {
+                    jamSeed = false
+                    val local = player.ui.value
+                    if (local.queue.isNotEmpty() && local.song?.demo != true) { jamSendPlay(local.queue, local.index); return }
+                }
+                jamSeed = false
                 jam = jam?.copy(queue = queue, index = index, playing = playing)
                 applyJamToPlayer(queue, index, playing, (st["pos"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0, (st["at"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0)
             }
@@ -515,7 +569,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             action == "pause" -> buildJsonObject { put("type", "toggle"); put("playing", false); put("position", pos / 1000.0) }
             action == "resume" -> buildJsonObject { put("type", "toggle"); put("playing", true); put("position", pos / 1000.0) }
             action == "seek" -> buildJsonObject { put("type", "seek"); put("position", pos / 1000.0) }
-            action == "next" -> buildJsonObject { put("type", "jump"); put("index", (j.index + 1).coerceAtMost(j.queue.lastIndex.coerceAtLeast(0))) }
+            action == "play" -> { val u = player.ui.value; jamSendPlay(u.queue, u.index); return }
+            action == "next" || action == "ended" -> buildJsonObject { put("type", "next"); put("from", j.index) }
             action.startsWith("jump:") -> buildJsonObject { put("type", "jump"); put("index", action.removePrefix("jump:").toIntOrNull() ?: 0) }
             else -> return
         }
@@ -533,6 +588,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         }.toString())
     }
 
+    private fun jamTrackJson(s: Song) = buildJsonObject { put("id", s.id); put("title", s.title); put("artist", s.artist); put("album", s.album); put("duration", s.durationSec); put("hue", s.hue); put("hue2", (s.hue + 40) % 360); put("thumb", s.hasThumb) }
+
+    private fun jamSendPlay(queue: List<Song>, index: Int) {
+        val real = queue.filter { !it.demo }
+        if (real.isEmpty() || index !in queue.indices) return
+        val i = real.indexOfFirst { it.id == queue[index].id }.coerceAtLeast(0)
+        socket?.send(buildJsonObject { put("type", "play"); put("index", i); put("queue", buildJsonArray { real.take(300).forEach { add(jamTrackJson(it)) } }) }.toString())
+    }
+
     fun jamPlayQueue(index: Int) {
         val j = jam ?: return
         if (socket != null && j.connected) {
@@ -544,6 +608,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun leaveJam() {
+        jamIntentional = true; jamSeed = false; jamRetry?.cancel()
         socket?.close(1000, "bye"); socket = null
         player.onUserAction = null
         jam = null

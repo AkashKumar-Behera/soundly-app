@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.zemx.soundly",
+      "sha256_cert_fingerprints": [
+        "95:B5:B0:F0:DB:FF:C5:C6:D4:29:DC:20:CB:78:C7:D2:D5:BC:16:33:98:42:5A:AE:0E:BE:68:BF:25:D1:6C:81"
+      ]
+    }
+  }
+]

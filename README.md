@@ -73,6 +73,20 @@ Nothing secret is in the repo. "Preview as guest" uses the read-only guest sessi
 - Tests: `./gradlew testDebugUnitTest -Dshots=<dir>` renders every screen and the themes headlessly and launches the
   real activity (SmokeTest). Build: `./gradlew assembleDebug`.
 
+## Jam (matches the web)
+
+- Same server rooms as the web: `POST /api/rooms` returns the 6 character code (letters without 0/O/1/I), then the app
+  opens `wss://soundly.zemx.in/api/rooms/<CODE>/ws` with your token and the web's Origin. Messages are the web's:
+  `play`, `jump`, `toggle`, `seek`, `next {from}`, `enqueue`, with `state` and `members` coming back. The participant
+  list is exactly what the server sends; alone you see "Just you for now". Reconnects up to six times like the web.
+- Share text and link are the web's: `https://soundly.zemx.in/room/<CODE>`.
+- Opening that link (or `soundly://jam/<CODE>`) joins the room in the app, signing in first if needed; it also works
+  while the app is open.
+- **One-tap opening needs `deploy/assetlinks.json`** (package `com.zemx.soundly`, SHA-256 of this machine's debug
+  keystore) to be served at `https://soundly.zemx.in/.well-known/assetlinks.json`. It is not deployed from here. Until
+  it is, Android shows "Open with Soundly" or you can enable "Open supported links" in the app's info. A release
+  build signed with another key needs its own fingerprint added to that file.
+
 ## Still demo or not verified
 
 - Without a session every screen shows demo data from the Stitch designs (generated covers, simulated playback).

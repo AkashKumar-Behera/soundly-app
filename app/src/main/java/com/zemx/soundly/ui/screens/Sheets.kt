@@ -68,7 +68,7 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
         SongOptionsContent(
             song, downloaded = song.demo || saved.any { it.id == song.id }, saving = busy[song.id], liked = liked,
             onAddPlaylist = { onDismiss(); vm.playlistPickerSong = song },
-            onQueue = { vm.player.enqueue(song); vm.say("Added to queue"); onDismiss() },
+            onQueue = { if (vm.jam != null && vm.live) vm.jamEnqueue(song) else vm.player.enqueue(song); vm.say(if (vm.jam != null) "Added to the Jam" else "Added to queue"); onDismiss() },
             onRadio = { onDismiss(); vm.playRadio(song) },
             onLike = { vm.toggleLike(song); onDismiss() },
             onArtist = { onDismiss(); go(Routes.artist(song.artist)) },

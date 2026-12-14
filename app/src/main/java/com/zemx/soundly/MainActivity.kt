@@ -30,6 +30,22 @@ class MainActivity : ComponentActivity() {
 
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    private fun handleLink(i: android.content.Intent?) {
+        val u = i?.data ?: return
+        val code = when {
+            u.scheme == "soundly" && u.host == "jam" -> u.pathSegments.firstOrNull()
+            u.pathSegments.firstOrNull() == "room" -> u.pathSegments.getOrNull(1)
+            else -> null
+        }
+        if (!code.isNullOrBlank()) { vm.openJamLink(code); i.data = null }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLink(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -39,6 +55,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         val prefs = getSharedPreferences("soundly_ui", MODE_PRIVATE)
         val firstRun = !prefs.getBoolean("welcome_seen", false) && vm.session.tokenValue == null
+        handleLink(intent)
         setContent {
             val song = vm.player.ui.collectAsState().value.song
             val tint = rememberTint(song, vm.themeMode == ThemeMode.Dynamic)

@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,14 +61,21 @@ private val tabSet = Routes.Tabs.toSet()
 /** Material "fade through" between tabs, "shared axis X" for push and pop. */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.enter(pop: Boolean): EnterTransition {
     val from = base(initialState); val to = base(targetState)
-    return if (from in tabSet && to in tabSet) fadeIn(tween(220, 90)) + androidx.compose.animation.scaleIn(tween(220, 90), 0.96f)
+    return if (from in tabSet && to in tabSet) {
+        // The whole page slides in the direction of the tab: a tab to the right comes in from the right.
+        val dir = if (Routes.Tabs.indexOf(to) > Routes.Tabs.indexOf(from)) 1 else -1
+        slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it * dir } + fadeIn(tween(220))
+    }
     else if (pop) slideInHorizontally(tween(300)) { -it / 10 } + fadeIn(tween(240))
     else slideInHorizontally(tween(300)) { it / 6 } + fadeIn(tween(240))
 }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.exit(pop: Boolean): ExitTransition {
     val from = base(initialState); val to = base(targetState)
-    return if (from in tabSet && to in tabSet) fadeOut(tween(90))
+    return if (from in tabSet && to in tabSet) {
+        val dir = if (Routes.Tabs.indexOf(to) > Routes.Tabs.indexOf(from)) 1 else -1
+        slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it * dir } + fadeOut(tween(220))
+    }
     else if (pop) slideOutHorizontally(tween(300)) { it / 6 } + fadeOut(tween(200))
     else slideOutHorizontally(tween(300)) { -it / 10 } + fadeOut(tween(160))
 }
@@ -82,6 +92,15 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
     if (route in tabSet && route != null && lastTab != route) lastTab = route
 
     LaunchedEffect(token) { if (token != null && showSignIn) showSignIn = false }
+    // A join link: sign in first if needed, then land on the Jam tab and join that room.
+    LaunchedEffect(vm.pendingJoin, token) {
+        val code = vm.pendingJoin ?: return@LaunchedEffect
+        if (token == null) { showSignIn = true; return@LaunchedEffect }
+        vm.pendingJoin = null
+        vm.playerOpen = false
+        if (route != Routes.Jam) nav.navigate(Routes.Jam) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
+        vm.joinJam(code)
+    }
     LaunchedEffect(vm.snack?.id) { if (vm.snack != null) { delay(3200); vm.snack = null } }
     LaunchedEffect(route) { vm.requestsScreenOpen = route == Routes.Requests }
 
@@ -108,7 +127,23 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
                 BottomChrome(ui, vm.player, if (route in tabSet) route else lastTab.takeIf { route in tabSet }, true, { vm.playerOpen = true }, vm.player::toggle, vm.player::next, onNav = go)
             },
         ) { inner ->
-            Box(Modifier.fillMaxSize().padding(bottom = inner.calculateBottomPadding())) {
+            Box(
+                Modifier.fillMaxSize().padding(bottom = inner.calculateBottomPadding()).pointerInput(route) {
+                    // Swipe sideways to the neighbouring tab. Carousels consume their own drags first, so they keep working.
+                    if (route !in tabSet) return@pointerInput
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragEnd = {
+                            val i = Routes.Tabs.indexOf(route)
+                            if (total < -110.dp.toPx() && i < Routes.Tabs.lastIndex) go(Routes.Tabs[i + 1])
+                            else if (total > 110.dp.toPx() && i > 0) go(Routes.Tabs[i - 1])
+                        },
+                        onDragCancel = { total = 0f },
+                        onHorizontalDrag = { _, d -> total += d },
+                    )
+                },
+            ) {
                 NavHost(
                     nav, startDestination = Routes.Home, modifier = Modifier.fillMaxSize(),
                     enterTransition = { enter(false) }, exitTransition = { exit(false) },

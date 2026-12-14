@@ -113,13 +113,14 @@ class PlayerController(private val context: Context, private val api: Api, priva
                 _pos.value = 0
                 stopKaraoke()
                 _ui.update { it.copy(index = exo.currentMediaItemIndex.coerceAtLeast(0), positionMs = 0, durationMs = durationOf(it, exo.currentMediaItemIndex)) }
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) onUserAction?.invoke("ended", 0)
                 extendQueue()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (sim) return
                 if (state == Player.STATE_READY) _ui.update { it.copy(durationMs = if (exo.duration > 0) exo.duration else durationOf(it, it.index)) }
-                if (state == Player.STATE_ENDED) _ui.update { it.copy(playing = false) }
+                if (state == Player.STATE_ENDED) { _ui.update { it.copy(playing = false) }; onUserAction?.invoke("ended", 0) }
             }
         })
     }
@@ -160,6 +161,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
         }
         startTicker()
         extendQueue()
+        onUserAction?.invoke("play", 0)
     }
 
     fun toggle() = setPlaying(!_ui.value.playing)
@@ -178,7 +180,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
     private fun extendQueue() {
         val s = _ui.value
         val cur = s.song ?: return
-        if (!autoplay || cur.demo || sim || s.index < s.queue.size - 1 || extendedFor == cur.id || session.tokenValue == null) return
+        if (!autoplay || onUserAction != null || cur.demo || sim || s.index < s.queue.size - 1 || extendedFor == cur.id || session.tokenValue == null) return
         if (s.source == "Jam") return
         extendedFor = cur.id
         scope.launch {
@@ -212,7 +214,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
         val s = _ui.value
         if (_pos.value > 3000 || s.index <= 0) seekTo(0)
         else if (sim) { _pos.value = 0; _ui.update { it.copy(index = it.index - 1, positionMs = 0, durationMs = durationOf(it, it.index - 1)) } }
-        else exo.seekToPreviousMediaItem()
+        else { exo.seekToPreviousMediaItem(); onUserAction?.invoke("jump:${(s.index - 1).coerceAtLeast(0)}", 0) }
     }
 
     fun seekTo(ms: Long) {

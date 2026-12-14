@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -238,13 +239,19 @@ fun BottomNav(current: String?, onSelect: (String) -> Unit) {
                 val active = current == item.route
                 val pill by androidx.compose.animation.animateColorAsState(if (active) SC.Primary.copy(alpha = 0.2f) else Color.Transparent, tween(220), label = "pill")
                 val fg by androidx.compose.animation.animateColorAsState(if (active) SC.Primary else SC.OnSurfaceVariant, tween(220), label = "fg")
+                val src = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Column(
                     Modifier.weight(1f).fillMaxHeight()
-                        .clickable(interactionSource = null, indication = androidx.compose.material3.ripple(bounded = true), role = androidx.compose.ui.semantics.Role.Tab) { onSelect(item.route) }
+                        .clickable(interactionSource = src, indication = null, role = androidx.compose.ui.semantics.Role.Tab) { onSelect(item.route) }
                         .semantics { contentDescription = item.label },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    Box(Modifier.size(64.dp, 32.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) { MIcon(item.icon, 26.dp, fg, filled = active) }
+                    // The press ripple lives on the pill only, clipped to it and tinted with the theme accent: no square, no white flash.
+                    Box(
+                        Modifier.size(64.dp, 32.dp).clip(CircleShape).background(pill)
+                            .indication(src, androidx.compose.material3.ripple(bounded = true, color = SC.Primary)),
+                        contentAlignment = Alignment.Center,
+                    ) { MIcon(item.icon, 26.dp, fg, filled = active) }
                     Txt(item.label, ST.LabelSm, fg)
                 }
             }

@@ -70,8 +70,8 @@ fun JamScreen(vm: AppVm, go: (String) -> Unit) {
         MenuEntry("Start a Jam", "play_circle", vm::createJam),
         MenuEntry("Jam notifications", "notifications", { go(Routes.Notifications) }),
     ) else listOf(
-        MenuEntry("Copy code", "tag", { copy("Code", "SND-${jam.code}") }),
-        MenuEntry("Copy link", "link", { copy("Link", link) }),
+        MenuEntry("Copy code", "tag", { copy("Code", jam.code) }),
+        MenuEntry("Copy invite", "link", { copy("Invite", "Join my Soundly room, let's listen together \uD83C\uDFA7\n$link") }),
         MenuEntry("Share invite", "share", { inviteOpen = true }),
         MenuEntry("Members (${jam.members.size.coerceAtLeast(1)})", "group", { membersOpen = true }),
         MenuEntry("Jam notifications", "notifications", { go(Routes.Notifications) }),
@@ -189,8 +189,8 @@ private fun JoinField(onJoin: (String) -> Unit) {
 @Composable
 private fun CodeInput(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     Box(modifier.height(48.dp).clip(SS.Full).background(SC.Surface).border(1.dp, SC.OutlineVariant, SS.Full).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-        if (value.isEmpty()) Txt("Enter code (e.g. SND-4829)", ST.BodyMd.copy(fontFamily = JetBrainsMono), SC.OnSurfaceVariant)
-        BasicTextField(value, onChange, singleLine = true, textStyle = ST.BodyMd.copy(fontFamily = JetBrainsMono, color = SC.OnSurface), cursorBrush = SolidColor(SC.Primary), modifier = Modifier.fillMaxWidth())
+        if (value.isEmpty()) Txt("Enter code (e.g. ABC234)", ST.BodyMd.copy(fontFamily = JetBrainsMono), SC.OnSurfaceVariant)
+        BasicTextField(value, { onChange(it.uppercase().take(6)) }, singleLine = true, textStyle = ST.BodyMd.copy(fontFamily = JetBrainsMono, color = SC.OnSurface), cursorBrush = SolidColor(SC.Primary), modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -204,19 +204,18 @@ private fun InviteSheet(vm: AppVm, code: String, onDismiss: () -> Unit) {
     ) {
         InviteContent(code, vm.jam?.members.orEmpty(), vm.user.name, onClose = onDismiss, onJoin = { vm.joinJam(it); onDismiss() }, onShare = {
             val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(android.content.Intent.EXTRA_TEXT, "Join my Soundly Jam: ${vm.api.base}/room/${code}")
+                .putExtra(android.content.Intent.EXTRA_TEXT, "Join my Soundly room, let's listen together \uD83C\uDFA7\n${vm.api.base}/room/${code}")
             ctx.startActivity(android.content.Intent.createChooser(send, "Share Jam"))
         }, onCopy = {
             val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("Jam link", "${vm.api.base}/room/${code}"))
-            vm.toast = "Link copied"
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Jam invite", "Join my Soundly room, let's listen together \uD83C\uDFA7\n${vm.api.base}/room/${code}"))
+            vm.say("Invite copied")
         })
     }
 }
 
 @Composable
 fun InviteContent(code: String, members: List<JamMember>, me: String, onClose: () -> Unit, onJoin: (String) -> Unit, onShare: () -> Unit, onCopy: () -> Unit) {
-    var join by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
         Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), contentAlignment = Alignment.Center) { SheetHandle(36.dp) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -232,7 +231,7 @@ fun InviteContent(code: String, members: List<JamMember>, me: String, onClose: (
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Txt("Session code", ST.LabelMd, SC.OnSurfaceVariant)
-                    Txt(if (code.length == 6) "SND-$code" else code.ifEmpty { "SND-4829" }, ST.DisplayLgMobile.copy(fontFamily = JetBrainsMono, letterSpacing = androidx.compose.ui.unit.TextUnit(0.1f, androidx.compose.ui.unit.TextUnitType.Em)), SC.Primary)
+                    Txt(code, ST.DisplayLgMobile.copy(fontFamily = JetBrainsMono, letterSpacing = androidx.compose.ui.unit.TextUnit(0.1f, androidx.compose.ui.unit.TextUnitType.Em)), SC.Primary)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("Copy link", onCopy, Modifier.weight(1f), kind = 1, icon = "content_copy", hPad = 8.dp)
@@ -240,28 +239,16 @@ fun InviteContent(code: String, members: List<JamMember>, me: String, onClose: (
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt("Join a friend's Jam", ST.TitleLg)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CodeInput(join, { join = it }, Modifier.weight(1f))
-                    Box(Modifier.height(48.dp).clip(SS.Full).background(SC.Primary).tap({ onJoin(join) }, 0.95f).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { Txt("Join", ST.LabelLg, SC.OnPrimary) }
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt("Friends", ST.TitleLg)
-                val people = if (members.size > 1) members.drop(1).map { Triple(it.name, "In this Jam", true) } else Demo.friends
-                people.forEachIndexed { i, (name, sub, connected) ->
+                Txt(if (members.size > 1) "In this Jam (${members.size})" else "In this Jam", ST.TitleLg)
+                if (members.size <= 1) Txt("Just you for now. Share the code or link and people appear here as they join.", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3)
+                members.ifEmpty { listOf(JamMember("me", me)) }.forEachIndexed { i, m ->
                     if (i > 0) Divider()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (connected) Avatar(name, null, Modifier.size(44.dp), hue = 300)
-                            else Box(Modifier.size(44.dp).clip(CircleShape).background(SC.SurfaceHigh), contentAlignment = Alignment.Center) { Txt(name.take(1), ST.TitleMd) }
-                            Column {
-                                Txt(name, ST.TitleMd)
-                                Txt(sub, ST.LabelMd, if (connected) SC.Primary else SC.OnSurfaceVariant)
-                            }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(m.name, null, Modifier.size(44.dp), hue = 150 + i * 90)
+                        Column(Modifier.weight(1f)) {
+                            Txt(if (m.name == me) "${m.name} (you)" else m.name, ST.TitleMd)
+                            Txt("Listening now", ST.LabelMd, SC.Primary)
                         }
-                        if (connected) Box(Modifier.clip(CircleShape).background(SC.Primary.copy(alpha = 0.2f)).padding(horizontal = 12.dp, vertical = 6.dp)) { Txt("Connected", ST.LabelMd, SC.Primary) }
-                        else Box(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(SC.SurfaceHigh).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) { Txt("Invite", ST.LabelMd) }
                     }
                 }
             }
@@ -295,4 +282,4 @@ internal fun JamPreview() = SoundlyTheme {
 
 @Preview(showBackground = true, backgroundColor = 0xFF161619, widthDp = 412, heightDp = 884)
 @Composable
-internal fun InvitePreview() = SoundlyTheme { InviteContent("SND-4829", emptyList(), "Akash", {}, {}, {}, {}) }
+internal fun InvitePreview() = SoundlyTheme { InviteContent("K7M2QX", listOf(JamMember("1", "Akash")), "Akash", {}, {}, {}, {}) }
