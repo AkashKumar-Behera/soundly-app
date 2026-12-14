@@ -55,16 +55,28 @@ Nothing secret is in the repo. "Preview as guest" uses the read-only guest sessi
 - Jam: create a room code, join by code, WebSocket sync of play/pause/seek/next/enqueue (`/api/rooms/{code}/ws`),
   invite sheet with copy/share link.
 
-## Demo or not done yet
+## Round 2 (fix list FIXES-1.md)
 
-- Without a session every screen shows demo data from the Stitch designs (generated gradient covers, simulated playback
-  clock instead of audio).
-- Downloads / offline mode: the screen and settings exist, but nothing is stored offline yet (the real list is empty).
-- Artist photos, follower counts and "monthly listeners" are demo only; real artist pages show library songs.
-- Song info, Cast, Audio quality and Notifications rows are informational. Light/System theme buttons answer
-  "dark only". Playlist covers can't be chosen (covers come from the first songs).
-- Notification artwork: `/api/thumb` needs the token, so the media notification may not show a cover.
-- Jam: remote control of the room from the full player is partly mirrored (toggle, seek, next, jump); reordering the
-  shared queue is not supported by the server.
-- Not tested on a device: the APK was never installed anywhere. Playback and the Jam socket were only exercised
-  against the API source, not live.
+- Themes: Dark, Dynamic (colours of the playing song across the whole app), Amoled, Halloween, Batman, Christmas
+  (graphite, gold and pine with falling snow and a string of lights). Halloween and Batman use the web SVG decor
+  (`app/src/main/assets/decor`). Pick one in Settings, the choice is remembered.
+- Offline: "Save for offline" streams the file (with your token) into app storage; playback uses the local file,
+  Settings > Downloads shows real sizes and free space, delete one or all, Wi-Fi-only switch.
+- Requests screen with live status and progress, admin approve/reject; Notifications page (local notifications for
+  request approved/ready/failed, Jam joins, finished downloads); About page with the live `/api/health` check.
+- Admin panel (admins only): overview and analytics, request queue, songs (edit, delete), users (role, limits, Pro,
+  disable), invites and access requests, artist requests, categories, lyrics review, karaoke, limits, activity log.
+- Karaoke: from the full player, request stems, then mix vocals and instrumental with a slider.
+- Library defaults to a 2-column grid with 2x2 mosaic covers, playlist rename, public/private, reorder, remove, delete,
+  YouTube playlist import. Wrapped (story style), History, Artists, Category pages, autoplay of similar songs.
+- Player: swipe down to minimise (follows the finger), Back also works; the bottom bar and mini player stay visible.
+- Tests: `./gradlew testDebugUnitTest -Dshots=<dir>` renders every screen and the themes headlessly and launches the
+  real activity (SmokeTest). Build: `./gradlew assembleDebug`.
+
+## Still demo or not verified
+
+- Without a session every screen shows demo data from the Stitch designs (generated covers, simulated playback).
+- Never installed on a device: media notification artwork and buttons, offline playback, karaoke stems, notifications
+  and gesture feel are built from the API and Media3 docs but not seen on hardware.
+- Games are not built (out of scope). The Cast button opens Android's cast/Bluetooth settings.
+- Jam: reordering the shared queue is not supported by the server.

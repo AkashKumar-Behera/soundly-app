@@ -51,6 +51,7 @@ fun PlayerOverlay(vm: AppVm, go: (String) -> Unit) {
             if (open) offset.animateTo(0f, spring(0.86f, Spring.StiffnessMediumLow), initialVelocity = v)
             else offset.animateTo(hPx, spring(0.95f, Spring.StiffnessMedium), initialVelocity = v)
         }
+        androidx.compose.runtime.LaunchedEffect(open) { if (!open) { kotlinx.coroutines.delay(450); vm.playerPanel = null } }
         BackHandler(open) { if (vm.playerPanel != null) vm.playerPanel = null else vm.playerOpen = false }
         if (offset.value < hPx - 1f) {
             val progress = (1f - offset.value / hPx).coerceIn(0f, 1f)

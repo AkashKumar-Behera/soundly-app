@@ -169,6 +169,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
         if (s.song == null || s.playing == target) return
         _ui.update { it.copy(positionMs = _pos.value) }
         if (sim) _ui.update { it.copy(playing = target) } else if (target) exo.play() else exo.pause()
+        vocals?.playWhenReady = target; music?.playWhenReady = target
         onUserAction?.invoke(if (target) "resume" else "pause", _pos.value)
         startTicker()
     }
