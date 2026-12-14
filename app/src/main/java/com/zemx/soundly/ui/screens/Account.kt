@@ -482,6 +482,10 @@ fun AboutScreen(vm: AppVm, onBack: () -> Unit) {
                     Divider()
                     SettingRow("dns", "Server", vm.api.base.removePrefix("https://"))
                     Divider()
+                    var crashesOpen by remember { mutableStateOf(false) }
+                    SettingRow("bug_report", "Crash reports", "${com.zemx.soundly.util.CrashReporter.files().size} saved on this phone", { crashesOpen = true })
+                    if (crashesOpen) CrashReportsDialog { crashesOpen = false }
+                    Divider()
                     val h = health
                     SettingRow(
                         if (h == null) "sync" else if (h.getOrNull()?.ok == true) "check_circle" else "error", "Server status",
@@ -519,3 +523,48 @@ internal fun DownloadsPreview() = SoundlyTheme { DownloadsContent(listOf(Demo.ve
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable
 internal fun RequestsPreview() = SoundlyTheme { RequestsContent(Demo.requests, null, {}, {}, {}) }
+
+// ---------- Crash reports ----------
+private fun shareText(ctx: android.content.Context, text: String) {
+    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Soundly crash report").putExtra(Intent.EXTRA_TEXT, text)
+    ctx.startActivity(Intent.createChooser(i, "Send crash report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Asks once after a crash: send the report (as text, through the share sheet) or not. */
+@Composable
+fun CrashPrompt() {
+    val ctx = LocalContext.current
+    var files by remember { mutableStateOf(com.zemx.soundly.util.CrashReporter.unseen(ctx)) }
+    if (files.isEmpty()) return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { com.zemx.soundly.util.CrashReporter.markSeen(ctx); files = emptyList() }, containerColor = SC.SurfaceHigh, shape = SS.Xl,
+        title = { Txt("Soundly crashed last time", ST.HeadlineMd, maxLines = 2) },
+        text = { Txt("Send the report so it can be fixed? It has the error, app and phone model, and the screen. No account, token or song details.", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 5) },
+        confirmButton = { Txt("Send", ST.LabelLg, SC.Primary, Modifier.tap({ shareText(ctx, com.zemx.soundly.util.CrashReporter.text(files.first())); com.zemx.soundly.util.CrashReporter.markSeen(ctx); files = emptyList() }, 0.95f).padding(12.dp)) },
+        dismissButton = { Txt("Not now", ST.LabelLg, SC.OnSurface, Modifier.tap({ com.zemx.soundly.util.CrashReporter.markSeen(ctx); files = emptyList() }, 0.95f).padding(12.dp)) },
+    )
+}
+
+@Composable
+fun CrashReportsDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var files by remember { mutableStateOf(com.zemx.soundly.util.CrashReporter.files()) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss, containerColor = SC.SurfaceHigh, shape = SS.Xl,
+        title = { Txt("Crash reports", ST.HeadlineMd) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (files.isEmpty()) Txt("Nothing saved. Good.", ST.BodyMd, SC.OnSurfaceVariant)
+                files.take(10).forEach { f ->
+                    val first = com.zemx.soundly.util.CrashReporter.text(f).lines().getOrElse(1) { "" }.removePrefix("Time: ")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(first.ifBlank { f.name }, ST.BodyMd, modifier = Modifier.weight(1f), maxLines = 1)
+                        IconBtn("share", "Share report", { shareText(ctx, com.zemx.soundly.util.CrashReporter.text(f)) }, box = 40.dp, tint = SC.Primary)
+                    }
+                }
+            }
+        },
+        confirmButton = { Txt("Close", ST.LabelLg, SC.Primary, Modifier.tap(onDismiss, 0.95f).padding(12.dp)) },
+        dismissButton = if (files.isNotEmpty()) ({ Txt("Clear all", ST.LabelLg, SC.Error, Modifier.tap({ com.zemx.soundly.util.CrashReporter.clear(); files = emptyList() }, 0.95f).padding(12.dp)) }) else null,
+    )
+}

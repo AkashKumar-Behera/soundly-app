@@ -74,7 +74,7 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
             onArtist = { onDismiss(); go(Routes.artist(song.artist)) },
             onAlbum = { onDismiss(); go(Routes.album(song.album, song.artist)) },
             onShare = {
-                val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${song.title} · ${song.artist} on Soundly")
+                val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${song.title} · ${song.artist} on Soundly" + (if (song.demo) "" else "\n${vm.api.base}/song/${song.id}"))
                 ctx.startActivity(android.content.Intent.createChooser(i, "Share")); onDismiss()
             },
             onDownload = { if (!song.demo) vm.saveOffline(song) else vm.say("Demo songs have no audio to save"); onDismiss() },

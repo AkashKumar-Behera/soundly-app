@@ -21,6 +21,7 @@ class SoundlyApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.zemx.soundly.util.CrashReporter.install(this)
         com.zemx.soundly.util.Notifier.createChannels(this)
         session = Session(this)
         api = Api(session)

@@ -103,6 +103,8 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
         if (route != Routes.Jam) nav.navigate(Routes.Jam) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
         vm.joinJam(code)
     }
+    LaunchedEffect(route) { com.zemx.soundly.util.CrashReporter.screen = route ?: "start" }
+    CrashPrompt()
     LaunchedEffect(vm.snack?.id) { if (vm.snack != null) { delay(3200); vm.snack = null } }
     LaunchedEffect(route) { vm.requestsScreenOpen = route == Routes.Requests }
 

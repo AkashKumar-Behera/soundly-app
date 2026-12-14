@@ -37,6 +37,19 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/room/" />
             </intent-filter>
+            <!-- Shared songs: https://soundly.zemx.in/song/ID (the web has no such page yet: deploy/README-share.md) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/song/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="soundly" android:host="song" />
+            </intent-filter>
             <!-- Fallback: soundly://jam/ABC234 -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

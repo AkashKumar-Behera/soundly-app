@@ -38,6 +38,12 @@ class MainActivity : ComponentActivity() {
             "com.zemx.soundly.JAM" -> { vm.shortcut = Routes.Jam; i.action = null }
         }
         val u = i?.data ?: return
+        val songId = when {
+            u.scheme == "soundly" && u.host == "song" -> u.pathSegments.firstOrNull()
+            u.pathSegments.firstOrNull() == "song" -> u.pathSegments.getOrNull(1)
+            else -> null
+        }
+        if (!songId.isNullOrBlank()) { vm.playSongId(songId); i.data = null; return }
         val code = when {
             u.scheme == "soundly" && u.host == "jam" -> u.pathSegments.firstOrNull()
             u.pathSegments.firstOrNull() == "room" -> u.pathSegments.getOrNull(1)
