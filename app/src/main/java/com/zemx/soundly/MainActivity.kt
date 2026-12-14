@@ -36,20 +36,45 @@ class MainActivity : ComponentActivity() {
             "com.zemx.soundly.LIKED" -> { vm.shortcut = Routes.playlist("liked"); i.action = null }
             "com.zemx.soundly.SEARCH" -> { vm.shortcut = Routes.Search; i.action = null }
             "com.zemx.soundly.JAM" -> { vm.shortcut = Routes.Jam; i.action = null }
+            android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> {
+                val q = i.getStringExtra(android.app.SearchManager.QUERY)
+                    ?: i.getStringExtra("query")
+                    ?: i.getStringExtra(android.provider.MediaStore.EXTRA_MEDIA_TITLE)
+                vm.playFromVoiceSearch(q)
+                i.action = null
+                return
+            }
         }
         if (i?.getBooleanExtra(com.zemx.soundly.alarm.Alarm.EXTRA_RINGING, false) == true) {
             if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         }
         val u = i?.data ?: return
+        val segs = u.pathSegments
+        // /s/<type>/<id> App Links
+        if (segs.size >= 3 && segs[0] == "s") {
+            val type = segs[1]
+            val id = android.net.Uri.decode(segs[2])
+            when (type) {
+                "song" -> { vm.openSongLink(id); i.data = null; return }
+                "playlist" -> { vm.shortcut = Routes.playlist(id); i.data = null; return }
+                "artist" -> { vm.shortcut = Routes.artist(id); i.data = null; return }
+                "album" -> {
+                    val parts = id.split("::", limit = 2)
+                    vm.shortcut = Routes.album(parts[0], parts.getOrElse(1) { "" })
+                    i.data = null
+                    return
+                }
+            }
+        }
         val songId = when {
-            u.scheme == "soundly" && u.host == "song" -> u.pathSegments.firstOrNull()
-            u.pathSegments.firstOrNull() == "song" -> u.pathSegments.getOrNull(1)
+            u.scheme == "soundly" && u.host == "song" -> segs.firstOrNull()
+            segs.firstOrNull() == "song" -> segs.getOrNull(1)
             else -> null
         }
         if (!songId.isNullOrBlank()) { vm.openSongLink(songId); i.data = null; return }
         val code = when {
-            u.scheme == "soundly" && u.host == "jam" -> u.pathSegments.firstOrNull()
-            u.pathSegments.firstOrNull() == "room" -> u.pathSegments.getOrNull(1)
+            u.scheme == "soundly" && u.host == "jam" -> segs.firstOrNull()
+            segs.firstOrNull() == "room" -> segs.getOrNull(1)
             else -> null
         }
         if (!code.isNullOrBlank()) { vm.openJamLink(code); i.data = null }

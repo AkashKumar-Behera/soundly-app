@@ -40,12 +40,21 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/room/" />
             </intent-filter>
-            <!-- Shared songs: https://soundly.zemx.in/song/ID (the web has no such page yet: deploy/README-share.md) -->
+            <!-- Shared deep links (App Links): https://soundly.zemx.in/s/{song,playlist,album,artist}/ID -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/s/song/" />
+                <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/s/playlist/" />
+                <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/s/album/" />
+                <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/s/artist/" />
                 <data android:scheme="https" android:host="soundly.zemx.in" android:pathPrefix="/song/" />
+            </intent-filter>
+            <!-- Google Assistant: "Play <song> on Soundly" -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

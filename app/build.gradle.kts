@@ -8,6 +8,8 @@ plugins {
 
 // Optional Spotify Web API keys live only in the git-ignored local.properties (spotify.clientId / spotify.clientSecret). Empty by default.
 val localProps = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+val keystorePropsFile = file("C:/Development/soundly-keys/keystore.properties")
+val keystoreProps = Properties().apply { if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) } }
 
 android {
     namespace = "com.zemx.soundly"
@@ -17,20 +19,30 @@ android {
         applicationId = "com.zemx.soundly"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         buildConfigField("String", "API_BASE", "\"https://soundly.zemx.in\"")
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${localProps.getProperty("spotify.clientId", "")}\"")
         buildConfigField("String", "SPOTIFY_CLIENT_SECRET", "\"${localProps.getProperty("spotify.clientSecret", "")}\"")
         buildConfigField("String", "UPDATE_URL", "\"https://soundly.zemx.in/app/version.json\"")
     }
 
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            create("release") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // A release-speed build the owner can install: minified, and signed with the debug key so it installs without a keystore.
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keystorePropsFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

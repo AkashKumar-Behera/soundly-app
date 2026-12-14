@@ -96,7 +96,7 @@ fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueu
         onShuffle = { vm.player.setShuffle(!ui.shuffle) }, onRepeat = { vm.player.cycleRepeat() },
         onShare = {
             ui.song?.let { s ->
-                val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${s.title} · ${s.artist} on Soundly\n${vm.api.base}/song/${s.id}")
+                val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${s.title} · ${s.artist} on Soundly\n${vm.api.base}/s/song/${s.id}")
                 ctx.startActivity(android.content.Intent.createChooser(i, "Share"))
             }
         },

@@ -65,6 +65,7 @@ private fun TopBarBack(onBack: () -> Unit, menu: List<MenuEntry>?) {
 // ---------- Artist ----------
 @Composable
 fun ArtistScreen(vm: AppVm, name: String, go: (String) -> Unit, onBack: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val songs by produceState<List<Song>?>(null, name) { value = vm.artistSongs(name) }
     val info = vm.artists.firstOrNull { it.name.equals(name, true) }
     val canAsk = vm.live && vm.user.role != "listener" && info?.browseId != null
@@ -76,18 +77,23 @@ fun ArtistScreen(vm: AppVm, name: String, go: (String) -> Unit, onBack: () -> Un
         onRequestAll = { vm.requestArtist(info?.browseId ?: "", name, info?.imageUrl) },
         onPlayYt = { vm.player.play(listOf(com.zemx.soundly.player.YtEngine.song(it)), 0, name) },
         onShuffle = { songs?.let { vm.player.setShuffle(true); vm.player.play(it.shuffled(), 0, name) } },
+        onShare = {
+            val url = "${vm.api.base}/s/artist/${android.net.Uri.encode(name)}"
+            val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "$name on Soundly\n$url")
+            ctx.startActivity(android.content.Intent.createChooser(i, "Share artist"))
+        },
     )
 }
 
 @Composable
 fun ArtistContent(
     name: String, imageUrl: String?, songs: List<Song>?, live: Boolean, canRequest: Boolean, ytMore: List<YtResult>, onBack: () -> Unit,
-    onPlay: (Int) -> Unit, onMenu: (Song) -> Unit, onAlbum: (String, String) -> Unit, onRequestAll: () -> Unit = {}, onPlayYt: (YtResult) -> Unit = {}, onShuffle: () -> Unit = {},
+    onPlay: (Int) -> Unit, onMenu: (Song) -> Unit, onAlbum: (String, String) -> Unit, onRequestAll: () -> Unit = {}, onPlayYt: (YtResult) -> Unit = {}, onShuffle: () -> Unit = {}, onShare: () -> Unit = {},
 ) {
     val list = songs.orEmpty()
     val albums = list.filter { it.album.isNotBlank() }.distinctBy { it.album }
     DetailFrame {
-        item { TopBarBack(onBack, null) }
+        item { TopBarBack(onBack, listOf(MenuEntry("Share artist", "share", onShare))) }
         item {
             Column(Modifier.padding(horizontal = 24.dp).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -161,6 +167,7 @@ private fun <T> LazyListScope.items2(list: List<T>, content: @Composable (T) -> 
 // ---------- Album ----------
 @Composable
 fun AlbumScreen(vm: AppVm, album: String, artist: String, go: (String) -> Unit, onBack: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val songs by produceState<List<Song>?>(null, album, artist) { value = vm.albumSongs(album, artist) }
     val playing = vm.player.ui.collectAsStateCompat().song?.id
     var shuffle by remember { mutableStateOf(false) }
@@ -170,14 +177,20 @@ fun AlbumScreen(vm: AppVm, album: String, artist: String, go: (String) -> Unit, 
         onShuffle = { shuffle = !shuffle },
         onDownload = { songs?.let(vm::saveAllOffline) },
         onArtist = { go(Routes.artist(artist)) },
+        onShare = {
+            val slug = if (artist.isNotBlank()) "$album::$artist" else album
+            val url = "${vm.api.base}/s/album/${android.net.Uri.encode(slug)}"
+            val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "$album · $artist on Soundly\n$url")
+            ctx.startActivity(android.content.Intent.createChooser(i, "Share album"))
+        },
     )
 }
 
 @Composable
-fun AlbumContent(album: String, artist: String, songs: List<Song>?, playingId: String?, shuffle: Boolean, onBack: () -> Unit, onMenu: (Song) -> Unit, onPlay: (Int) -> Unit, onShuffle: () -> Unit, onDownload: () -> Unit, onArtist: () -> Unit) {
+fun AlbumContent(album: String, artist: String, songs: List<Song>?, playingId: String?, shuffle: Boolean, onBack: () -> Unit, onMenu: (Song) -> Unit, onPlay: (Int) -> Unit, onShuffle: () -> Unit, onDownload: () -> Unit, onArtist: () -> Unit, onShare: () -> Unit = {}) {
     val list = songs.orEmpty()
     DetailFrame {
-        item { TopBarBack(onBack, listOf(MenuEntry("Go to artist", "person", onArtist), MenuEntry("Save all offline", "download", onDownload))) }
+        item { TopBarBack(onBack, listOf(MenuEntry("Share album", "share", onShare), MenuEntry("Go to artist", "person", onArtist), MenuEntry("Save all offline", "download", onDownload))) }
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Cover(list.firstOrNull(), Modifier.size(224.dp), SS.Expressive)
@@ -228,8 +241,14 @@ fun PlaylistScreen(vm: AppVm, id: String, go: (String) -> Unit, onBack: () -> Un
     var reorder by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val mine = (p.isOwner || vm.user.isAdmin) && id != "liked"
     val menu = buildList {
+        add(MenuEntry("Share playlist", "share", {
+            val url = "${vm.api.base}/s/playlist/${android.net.Uri.encode(p.id)}"
+            val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${p.title} on Soundly\n$url")
+            ctx.startActivity(android.content.Intent.createChooser(i, "Share playlist"))
+        }))
         add(MenuEntry("Save all offline", "download", { vm.saveAllOffline(songs.toList()) }))
         add(MenuEntry("Add songs", "add", { go(Routes.Search) }))
         if (mine) {

@@ -137,12 +137,41 @@ class PlaybackService : MediaLibraryService() {
             LibraryResult.ofItemList(ImmutableList.copyOf(found.drop(page * pageSize).take(pageSize.coerceAtLeast(1)).map(::songItem)), params)
         }
 
+        /** Google Assistant / Android Auto "Play <query> on Soundly" (and empty query -> recent/mix). */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = future {
+            val query = mediaItems.firstOrNull()?.requestMetadata?.searchQuery?.trim()
+            if (query != null || mediaItems.isEmpty()) {
+                val chosen: List<Song> = if (query.isNullOrEmpty()) {
+                    if (signedIn()) runCatching { api.recent() }.getOrDefault(emptyList()) else SoundlyApp.instance.offline.songs.value
+                } else {
+                    val lib = if (signedIn()) runCatching { api.search(query) }.getOrDefault(emptyList()) else emptyList()
+                    if (lib.isNotEmpty()) listOf(lib.first())
+                    else runCatching { api.ytSearch(query) }.getOrDefault(emptyList()).firstOrNull()?.let { listOf(YtEngine.song(it)) }.orEmpty()
+                }
+                if (chosen.isNotEmpty()) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        SoundlyApp.instance.player.play(chosen, 0, if (query.isNullOrEmpty()) "Recent" else "Assistant")
+                    }
+                    return@future MediaSession.MediaItemsWithStartPosition(chosen.map(::songItem), 0, 0L)
+                }
+            }
+            MediaSession.MediaItemsWithStartPosition(mediaItems, startIndex.coerceAtLeast(0), startPositionMs)
+        }
+
         /** Browser, voice and Auto send ids only; the stream address and the "play this song" text search are filled in here. */
         override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> = future {
             mediaItems.map { item ->
-                if (item.requestMetadata.searchQuery != null && true) {
-                    // "Ok Google, play <title>": resolve the first library match
-                    api.search(item.requestMetadata.searchQuery!!).firstOrNull()?.let(::songItem) ?: item
+                val q = item.requestMetadata.searchQuery?.trim()
+                if (!q.isNullOrEmpty()) {
+                    val found = (if (signedIn()) runCatching { api.search(q) }.getOrDefault(emptyList()).firstOrNull() else null)
+                        ?: runCatching { api.ytSearch(q) }.getOrDefault(emptyList()).firstOrNull()?.let { YtEngine.song(it) }
+                    found?.let(::songItem) ?: item
                 } else item
             }.toMutableList()
         }

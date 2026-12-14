@@ -372,10 +372,42 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun songById(id: String): Song? = player.ui.value.queue.firstOrNull { it.id == id }
         ?: (Demo.songs + recent + madeForYou + searchSongs + likes + recentlyAdded).firstOrNull { it.id == id }
 
-    /** Plays one song by id (e.g. a finished request). */
+    /** Plays one song by id (e.g. a finished request or shared /s/song/<id> link, including yt-<videoId>). */
     fun playSongId(id: String) = viewModelScope.launch {
+        if (com.zemx.soundly.player.YtEngine.isYt(id)) {
+            val vid = com.zemx.soundly.player.YtEngine.videoId(id)
+            val s = songById(id) ?: run {
+                val res = safe { api.ytSearch(vid) }.orEmpty().firstOrNull { it.youtubeId == vid }
+                if (res != null) com.zemx.soundly.player.YtEngine.song(res)
+                else Song(id, "YouTube track", "YouTube", "", 0, hasThumb = true, hue = (vid.hashCode() and 0xffff) % 360)
+            }
+            player.play(listOf(s), 0, "Shared link")
+            return@launch
+        }
         val s = songById(id) ?: safe { api.songDetail(id) } ?: run { say("That song is not available"); return@launch }
-        player.play(listOf(s), 0, "Request")
+        player.play(listOf(s), 0, "Shared link")
+    }
+
+    /** Google Assistant "Play <query> on Soundly": server library first, then YouTube; empty query plays recent/mix. */
+    fun playFromVoiceSearch(query: String?) = viewModelScope.launch {
+        val q = query?.trim().orEmpty()
+        if (q.isEmpty()) {
+            val pool = recent.ifEmpty { madeForYou }.ifEmpty { recentlyAdded }.ifEmpty { safe { api.recent() }.orEmpty() }
+            if (pool.isNotEmpty()) player.play(pool, 0, "Recent")
+            else say("No recent songs to play yet")
+            return@launch
+        }
+        val lib = if (live) safe { api.search(q) }.orEmpty() else emptyList()
+        if (lib.isNotEmpty()) {
+            player.play(listOf(lib.first()), 0, "Assistant")
+            return@launch
+        }
+        val yt = safe { api.ytSearch(q) }.orEmpty()
+        if (yt.isNotEmpty()) {
+            player.play(listOf(com.zemx.soundly.player.YtEngine.song(yt.first())), 0, "Assistant")
+            return@launch
+        }
+        say("Could not find \"$q\"")
     }
 
     // ---------- admin quick actions ----------
