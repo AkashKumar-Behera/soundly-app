@@ -45,7 +45,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var libSort by mutableStateOf(session.libSort)
     var visualMode by mutableStateOf(session.visualMode)
     var dataSaver by mutableStateOf(session.dataSaver)
+    var shareActivity by mutableStateOf(session.shareActivity)
     var friendsNow by mutableStateOf<List<FriendNow>>(emptyList())
+    var friendsOpen by mutableStateOf(false)
 
     /** Scroll-to-top requests for the tab whose bar item was tapped again. */
     val scrollTop = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -227,6 +229,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun updateLibSort(v: String) { libSort = v; session.libSort = v }
     fun updateVisualMode(v: String) { visualMode = v; session.visualMode = v }
     fun updateDataSaver(v: Boolean) { dataSaver = v; session.dataSaver = v }
+    fun updateShareActivity(v: Boolean) {
+        shareActivity = v; session.shareActivity = v
+        if (live) viewModelScope.launch { safe { api.setShareActivity(v) } }
+    }
+    fun refreshFriendsNow() = viewModelScope.launch { if (live && Friends.ENABLED) safe { api.friendsNow() }?.let { friendsNow = it } }
 
     // ---------- search ----------
     var suggestions by mutableStateOf<List<String>>(emptyList())
@@ -472,7 +479,16 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     val devices = com.zemx.soundly.player.DeviceLink(viewModelScope, api, session, player)
     var devicesOpen by mutableStateOf(false)
-    init { viewModelScope.launch { token.collect { if (it != null) devices.start() else devices.stop() } } }
+    init {
+        devices.onFriendState = { uid, name, st ->
+            val song = st?.takeIf { it.songId.isNotBlank() && it.title.isNotBlank() }?.let {
+                Song(it.songId, it.title, it.artist, hasThumb = !it.thumbUrl.isNullOrBlank(), hue = api.hueOf(it.songId + it.title))
+            }
+            val rest = friendsNow.filter { it.userId != uid }
+            friendsNow = if (song != null) listOf(FriendNow(uid, name, null, song, st.playing, st.at)) + rest else rest
+        }
+        viewModelScope.launch { token.collect { if (it != null) devices.start() else devices.stop() } }
+    }
 
     /** What the players show: when the music is on another device, that device's song, state and name. */
     fun shownPlayer(ui: com.zemx.soundly.player.PlayerUi): com.zemx.soundly.player.PlayerUi {

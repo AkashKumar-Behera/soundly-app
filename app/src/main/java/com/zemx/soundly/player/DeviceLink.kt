@@ -46,6 +46,9 @@ class DeviceLink(private val scope: CoroutineScope, private val api: Api, privat
         private set
     val remote: Device? get() = devices.firstOrNull { it.id == remoteId }
 
+    /** Optional callback when a followed friend's live playback state arrives over /api/live. */
+    var onFriendState: ((userId: String, name: String, state: RemoteState?) -> Unit)? = null
+
     private var socket: WebSocket? = null
     private var wanted = false
     private var attempts = 0
@@ -154,6 +157,12 @@ class DeviceLink(private val scope: CoroutineScope, private val api: Api, privat
                 Device(id, s(x, "name") ?: "Device", s(x, "kind") ?: "web", st, (x["away"] as? JsonPrimitive)?.booleanOrNull ?: false)
             }
             "cmd" -> onCommand(s(o, "from") ?: "", s(o, "cmd") ?: return, o["payload"])
+            "friend" -> {
+                val uid = s(o, "userId") ?: return
+                val name = s(o, "name") ?: "Friend"
+                val st = (o["state"] as? JsonObject)?.let { RemoteState((it["playing"] as? JsonPrimitive)?.booleanOrNull ?: false, s(it, "title") ?: "", s(it, "artist") ?: "", s(it, "songId") ?: "", d(it, "position") ?: 0.0, d(it, "duration") ?: 0.0, d(it, "at")?.toLong() ?: System.currentTimeMillis(), s(it, "thumbUrl")) }
+                onFriendState?.invoke(uid, name, st)
+            }
         }
     }
 

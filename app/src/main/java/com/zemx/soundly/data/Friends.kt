@@ -1,46 +1,102 @@
 package com.zemx.soundly.data
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
+import com.zemx.soundly.AppVm
 import com.zemx.soundly.ui.components.Avatar
 import com.zemx.soundly.ui.components.MIcon
+import com.zemx.soundly.ui.components.Pill
 import com.zemx.soundly.ui.components.SectionTitle
+import com.zemx.soundly.ui.components.SheetHandle
 import com.zemx.soundly.ui.components.Txt
 import com.zemx.soundly.ui.components.tap
 import com.zemx.soundly.ui.theme.SC
 import com.zemx.soundly.ui.theme.SS
 import com.zemx.soundly.ui.theme.ST
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
 
-/**
- * Friend activity. The backend has no follows or presence yet (deploy/README-friends.md), so the app side is built and switched off.
- * [ENABLED] turns on the "Friends listening now" panel and the calls below.
- */
+/** Friend activity and follow graph, backed by /api/friends and /api/me/privacy. */
 object Friends {
-    const val ENABLED = false
+    const val ENABLED = true
 }
 
+data class FriendUser(val id: String, val name: String, val avatarUrl: String?, val following: Boolean)
 data class FriendNow(val userId: String, val name: String, val avatarUrl: String?, val song: Song?, val playing: Boolean, val at: Long)
 
-/** GET /api/friends/now (spec): who you follow and what they play, only for people who share their activity. */
-suspend fun Api.friendsNow(): List<FriendNow> = if (!Friends.ENABLED) emptyList() else emptyList()
+/** GET /api/friends (optional ?q= search): followed users or matching people to follow. */
+suspend fun Api.friends(q: String = ""): List<FriendUser> {
+    if (!Friends.ENABLED) return emptyList()
+    val path = if (q.isBlank()) "/api/friends" else "/api/friends?q=${enc(q.trim())}"
+    return call("GET", path).obj()?.get("friends").arr().orEmpty().mapNotNull { e ->
+        val o = e.obj() ?: return@mapNotNull null
+        FriendUser(o.str("id") ?: return@mapNotNull null, o.str("name") ?: "", o.str("avatarUrl"), o.bool("following"))
+    }
+}
 
-/** POST /api/friends/:userId (spec): follow a user once the backend endpoint exists. */
+/** GET /api/friends/now: who you follow and what they play (only users with share_activity = 1). */
+suspend fun Api.friendsNow(): List<FriendNow> {
+    if (!Friends.ENABLED) return emptyList()
+    return call("GET", "/api/friends/now").obj()?.get("friends").arr().orEmpty().mapNotNull { e ->
+        val o = e.obj() ?: return@mapNotNull null
+        val uid = o.str("userId") ?: return@mapNotNull null
+        val sObj = o["song"].obj()
+        val s = sObj?.let {
+            val sid = it.str("id") ?: return@let null
+            val title = it.str("title") ?: ""
+            Song(sid, title, it.str("artist") ?: "", hasThumb = it.bool("hasThumb"), hue = hueOf(sid + title))
+        }
+        val at = (o["at"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: System.currentTimeMillis()
+        FriendNow(uid, o.str("name") ?: "", o.str("avatarUrl"), s, o.bool("playing"), at)
+    }
+}
+
+/** POST /api/friends/:userId: follow a user. */
 suspend fun Api.followUser(userId: String) { if (Friends.ENABLED) call("POST", "/api/friends/$userId") }
 
-/** DELETE /api/friends/:userId (spec): unfollow a user once the backend endpoint exists. */
+/** DELETE /api/friends/:userId: unfollow a user. */
 suspend fun Api.unfollowUser(userId: String) { if (Friends.ENABLED) call("DELETE", "/api/friends/$userId") }
 
-/** "Friends listening now" panel for Home and Profile; hidden while [Friends.ENABLED] is false. */
+/** PUT /api/me/privacy { shareActivity }: sync listening activity privacy toggle to server. */
+suspend fun Api.setShareActivity(on: Boolean) {
+    if (Friends.ENABLED) call("PUT", "/api/me/privacy", buildJsonObject { put("shareActivity", on) })
+}
+
+/** "Friends listening now" panel for Home and Profile. */
 @Composable
 fun FriendsListeningPanel(friends: List<FriendNow>, onPlay: (Song) -> Unit, modifier: Modifier = Modifier) {
     if (!Friends.ENABLED || friends.isEmpty()) return
@@ -57,6 +113,55 @@ fun FriendsListeningPanel(friends: List<FriendNow>, onPlay: (Song) -> Unit, modi
                     Txt(f.song?.let { "${it.title} · ${it.artist}" } ?: "Online", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1)
                 }
                 if (f.playing) MIcon("graphic_eq", 18.dp, SC.Primary)
+            }
+        }
+    }
+}
+
+/** Follow / unfollow people on your Soundly server. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FriendsSheet(vm: AppVm, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var q by remember { mutableStateOf("") }
+    var list by remember { mutableStateOf<List<FriendUser>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(q) {
+        if (q.isNotBlank()) delay(220)
+        loading = true
+        list = runCatching { vm.api.friends(q) }.getOrDefault(emptyList())
+        loading = false
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = SC.Surface, shape = SS.SheetTop, scrimColor = SC.Scrim.copy(alpha = 0.6f), dragHandle = null, contentWindowInsets = { WindowInsets(0) },
+    ) {
+        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
+            Txt("Friends", ST.HeadlineMd)
+            Box(Modifier.fillMaxWidth().height(48.dp).clip(SS.Full).background(SC.SurfaceHigh).border(1.dp, SC.OutlineVariant, SS.Full).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                if (q.isEmpty()) Txt("Search people on Soundly...", ST.BodyLg, SC.OnSurfaceVariant)
+                BasicTextField(q, { q = it }, singleLine = true, textStyle = ST.BodyLg.copy(color = SC.OnSurface), cursorBrush = SolidColor(SC.Primary), modifier = Modifier.fillMaxWidth())
+            }
+            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!loading && list.isEmpty()) {
+                    Txt(if (q.isBlank()) "You are not following anyone yet. Search by name to find friends." else "No people match \"$q\".", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3)
+                }
+                list.forEach { u ->
+                    Row(Modifier.fillMaxWidth().clip(SS.Lg).background(SC.SurfaceHigh).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(u.name, u.avatarUrl, Modifier.size(40.dp), hue = (u.name.hashCode() and 0xffff) % 360)
+                        Txt(u.name, ST.TitleMd, modifier = Modifier.weight(1f), maxLines = 1)
+                        Pill(if (u.following) "Following" else "Follow", {
+                            val next = !u.following
+                            list = list.map { if (it.id == u.id) it.copy(following = next) else it }
+                            scope.launch {
+                                val ok = runCatching { if (next) vm.api.followUser(u.id) else vm.api.unfollowUser(u.id); true }.getOrDefault(false)
+                                if (!ok) list = list.map { if (it.id == u.id) it.copy(following = !next) else it }
+                                else vm.refreshFriendsNow()
+                            }
+                        }, kind = if (u.following) 1 else 0, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd)
+                    }
+                }
             }
         }
     }

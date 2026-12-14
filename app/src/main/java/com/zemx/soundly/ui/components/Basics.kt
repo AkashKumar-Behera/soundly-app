@@ -1,5 +1,7 @@
 package com.zemx.soundly.ui.components
 
+import androidx.compose.foundation.layout.offset
+
 import com.zemx.soundly.ui.theme.symbolsFamily
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -243,7 +245,7 @@ fun SoundlySwitch(checked: Boolean, onChange: (Boolean) -> Unit, desc: String) {
             .padding(4.dp),
     ) {
         Box(
-            Modifier.padding(start = (20.dp * pos)).size(24.dp).clip(CircleShape).background(if (checked) SC.OnPrimary else SC.OnSurfaceVariant),
+            Modifier.offset(x = 20.dp * pos).size(24.dp).clip(CircleShape).background(if (checked) SC.OnPrimary else SC.OnSurfaceVariant),
             contentAlignment = Alignment.Center,
         ) { if (checked) MIcon("check", 14.dp, SC.Primary) }
     }

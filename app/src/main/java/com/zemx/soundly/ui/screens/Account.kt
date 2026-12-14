@@ -68,6 +68,7 @@ fun ProfileScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         onRequests = { go(Routes.Requests) }, onHistory = { go(Routes.History) }, onWrapped = { go(Routes.Wrapped) }, onAdmin = if (vm.user.isAdmin) ({ go(Routes.Admin) }) else null,
         showWrapped = vm.user.isAdmin || com.zemx.soundly.util.WrappedWindow.openYear() != null,
         onPlaylists = { go(Routes.Library) }, onLiked = { go(Routes.playlist("liked")) },
+        onFriends = { vm.friendsOpen = true },
         friends = vm.friendsNow,
     )
 }
@@ -76,7 +77,7 @@ fun ProfileScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
 fun ProfileContent(
     user: UserInfo, playlists: Int, likes: Int, history: List<HistoryItem>, onBack: () -> Unit, onSettings: () -> Unit, onPlay: (Song) -> Unit, onMenu: (Song) -> Unit, live: Boolean,
     onRequests: () -> Unit = {}, onHistory: () -> Unit = {}, onWrapped: () -> Unit = {}, onAdmin: (() -> Unit)? = null, showWrapped: Boolean = false,
-    onPlaylists: () -> Unit = {}, onLiked: () -> Unit = {}, friends: List<com.zemx.soundly.data.FriendNow> = emptyList(),
+    onPlaylists: () -> Unit = {}, onLiked: () -> Unit = {}, onFriends: () -> Unit = {}, friends: List<com.zemx.soundly.data.FriendNow> = emptyList(),
 ) {
     Frame {
         item { TopRow(Modifier.statusBarsPadding().padding(top = 16.dp), start = { BackBtn(onBack) }, end = { IconBtn("settings", "Settings", onSettings) }) }
@@ -99,6 +100,7 @@ fun ProfileContent(
                     Divider()
                     if (showWrapped) { SettingRow("auto_awesome", "Wrapped", "Your year, story style", onWrapped); Divider() }
                     SettingRow("history", "Listening history", "Everything you played", onHistory)
+                    if (com.zemx.soundly.data.Friends.ENABLED && live) { Divider(); SettingRow("group", "Friends", "Follow people and see what they listen to", onFriends) }
                     if (onAdmin != null) { Divider(); SettingRow("admin_panel_settings", "Admin panel", "Queue, users, songs and settings", onAdmin) }
                 }
                 com.zemx.soundly.data.FriendsListeningPanel(friends, onPlay)
@@ -134,6 +136,7 @@ fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         storage = if (saved.isEmpty()) "Nothing saved · ${if (vm.wifiOnly) "Wi-Fi only" else "any network"}" else "${formatBytes(bytes)} used · ${saved.size} songs",
         signedIn = vm.live, autoplay = vm.autoplay, onAutoplay = vm::updateAutoplay, wifiOnly = vm.wifiOnly, onWifiOnly = vm::updateWifiOnly,
         offline = vm.offlineMode, onOffline = vm::updateOffline,
+        shareActivity = vm.shareActivity, onShareActivity = vm::updateShareActivity,
         onAccount = { if (!vm.live) go(Routes.SignIn) else go(Routes.Profile) },
         onSignOut = { if (vm.live) vm.signOut() else go(Routes.SignIn) },
         onSpotify = { vm.spotifyOpen = true; go(Routes.Library) }, onPlayback = { vm.playbackOpen = true }, onAlarm = { vm.alarmOpen = true },
@@ -149,6 +152,7 @@ fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
 fun SettingsContent(
     mode: ThemeMode, onMode: (ThemeMode) -> Unit, onBack: () -> Unit, account: String, storage: String, signedIn: Boolean,
     autoplay: Boolean = true, onAutoplay: (Boolean) -> Unit = {}, wifiOnly: Boolean = false, onWifiOnly: (Boolean) -> Unit = {}, offline: Boolean = false, onOffline: (Boolean) -> Unit = {},
+    shareActivity: Boolean = false, onShareActivity: (Boolean) -> Unit = {},
     onAccount: () -> Unit, onSignOut: () -> Unit, onStorage: () -> Unit, onNotifications: () -> Unit, onAbout: () -> Unit, onSpotify: () -> Unit = {}, onPlayback: () -> Unit = {}, onAlarm: () -> Unit = {},
     onRequests: () -> Unit = {}, onWrapped: () -> Unit = {}, onHistory: () -> Unit = {}, onAdmin: (() -> Unit)? = null, showWrapped: Boolean = false, version: String,
 ) {
@@ -170,9 +174,8 @@ fun SettingsContent(
                     Divider()
                     SettingRow("cloud_off", "Offline mode", "Only show songs saved on this device", trailing = { SoundlySwitch(offline, onOffline, "Offline mode") })
                     Divider()
-                    SettingRow("group", "Share my listening activity", "Friends are not available yet; this stays off", trailing = {
-                        var on by remember { mutableStateOf(if (com.zemx.soundly.data.Friends.ENABLED) com.zemx.soundly.SoundlyApp.instance.session.shareActivity else false) }
-                        SoundlySwitch(on, { if (com.zemx.soundly.data.Friends.ENABLED) { on = it; com.zemx.soundly.SoundlyApp.instance.session.shareActivity = it } }, "Share my listening activity")
+                    SettingRow("group", "Share my listening activity", "Let followers see what you are listening to", trailing = {
+                        SoundlySwitch(shareActivity, onShareActivity, "Share my listening activity")
                     })
                     Divider()
                     SettingRow("alarm", "Alarm", "Wake up to a song", onAlarm)

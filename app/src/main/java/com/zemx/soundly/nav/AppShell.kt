@@ -212,6 +212,7 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
         if (vm.playbackOpen) PlaybackSheet(vm) { vm.playbackOpen = false }
         if (vm.sleepOpen) SleepSheet(vm) { vm.sleepOpen = false }
         if (vm.devicesOpen) DevicesSheet(vm) { vm.devicesOpen = false }
+        if (vm.friendsOpen) com.zemx.soundly.data.FriendsSheet(vm) { vm.friendsOpen = false }
         // Sheets
         vm.optionsSong?.let { s ->
             SongOptionsSheet(s, vm, onDismiss = { vm.optionsSong = null; vm.optionsFromPlayer = false }, go = go)
