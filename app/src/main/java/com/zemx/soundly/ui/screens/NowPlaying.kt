@@ -92,14 +92,14 @@ fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueu
         onLike = { ui.song?.let(vm::toggleLike) },
         onSeek = { f -> vm.player.seekTo((f * ui.durationMs).toLong()) },
         onPrev = vm.player::previous, onToggle = vm.player::toggle, onNext = vm.player::next,
-        onShuffle = { vm.player.setShuffle(!ui.shuffle) }, onRepeat = { vm.player.setRepeat(!ui.repeat) },
+        onShuffle = { vm.player.setShuffle(!ui.shuffle) }, onRepeat = { vm.player.cycleRepeat() },
         onShare = {
             ui.song?.let { s ->
                 val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${s.title} · ${s.artist} on Soundly")
                 ctx.startActivity(android.content.Intent.createChooser(i, "Share"))
             }
         },
-        onCast = { vm.devicesOpen = true },
+        onCast = { vm.devicesOpen = true }, onSleep = { vm.sleepOpen = true },
     )
 }
 
@@ -107,7 +107,7 @@ fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueu
 fun NowPlayingContent(
     ui: PlayerUi, pos: () -> Long, tint: Tint, dynamic: Boolean, karaoke: KaraokeUi?,
     onBack: () -> Unit, onMenu: () -> Unit, onLyrics: () -> Unit, onQueue: () -> Unit, onLike: () -> Unit, onSeek: (Float) -> Unit,
-    onPrev: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onShuffle: () -> Unit, onRepeat: () -> Unit, onShare: () -> Unit, onCast: () -> Unit,
+    onPrev: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onShuffle: () -> Unit, onRepeat: () -> Unit, onShare: () -> Unit, onCast: () -> Unit, onSleep: () -> Unit = {},
 ) {
     val song = ui.song
     CompositionLocalProvider(LocalTint provides tint) {
@@ -145,7 +145,7 @@ fun NowPlayingContent(
                         TransportGroup(ui, tint, onPrev, onToggle, onNext)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             ToggleHalf("shuffle", "Shuffle", ui.shuffle, tint, SS.GroupStartSm, onShuffle)
-                            ToggleHalf("repeat", "Repeat", ui.repeat, tint, SS.GroupEndSm, onRepeat)
+                            ToggleHalf(if (ui.repeatMode == 2) "repeat_one" else "repeat", if (ui.repeatMode == 2) "Repeat one" else "Repeat", ui.repeat, tint, SS.GroupEndSm, onRepeat)
                         }
                         androidx.compose.animation.AnimatedVisibility(karaoke?.on == true) { if (karaoke != null) KaraokeMix(karaoke, tint) }
                     }
@@ -160,6 +160,7 @@ fun NowPlayingContent(
                                 MIcon("mic", 20.dp, if (on) tint.on else if (karaoke.status == "done") SC.OnSurface else SC.OnSurfaceVariant, filled = on)
                             }
                         }
+                        ToolbarBtn("bedtime", "Sleep timer", onSleep)
                         ToolbarBtn("share", "Share", onShare)
                         ToolbarBtn("cast", "Cast", onCast)
                     }
@@ -215,7 +216,7 @@ private fun ToolbarBtn(icon: String, desc: String, onClick: () -> Unit) {
 @Composable
 internal fun NowPlayingPreview() = SoundlyTheme {
     NowPlayingContent(
-        PlayerUi(listOf(Demo.velvet), 0, true, 114_000, 228_000, false, true, "Velvet Hours"), { 114_000 },
+        PlayerUi(listOf(Demo.velvet), 0, true, 114_000, 228_000, false, 1, source = "Velvet Hours"), { 114_000 },
         Tint(SC.TintCrimson, SC.OnTintCrimson), true, null, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
     )
 }
@@ -224,7 +225,7 @@ internal fun NowPlayingPreview() = SoundlyTheme {
 @Composable
 internal fun NowPlayingAmberPreview() = SoundlyTheme {
     NowPlayingContent(
-        PlayerUi(listOf(Demo.nocturne), 0, true, 204_000, 312_000, false, true, "Analog Warmth"), { 204_000 },
+        PlayerUi(listOf(Demo.nocturne), 0, true, 204_000, 312_000, false, 1, source = "Analog Warmth"), { 204_000 },
         Tint(SC.TintAmber, SC.OnTintAmber), true, null, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
     )
 }

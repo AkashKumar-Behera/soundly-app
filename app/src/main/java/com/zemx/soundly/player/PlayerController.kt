@@ -36,13 +36,17 @@ data class PlayerUi(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val shuffle: Boolean = false,
-    val repeat: Boolean = false,
+    /** 0 off, 1 all, 2 one. */
+    val repeatMode: Int = 0,
+    /** What the sleep timer is doing, e.g. "12 min" or "End of song", or null. */
+    val sleep: String? = null,
     val source: String = "",
     /** Buffering or fetching the stream: the mini player shows a spinner. */
     val loading: Boolean = false,
     /** Name of the other device the music is on (this phone is its remote), or null. */
     val device: String? = null,
 ) {
+    val repeat: Boolean get() = repeatMode != 0
     val song: Song? get() = queue.getOrNull(index)
     val upNext: List<Song> get() = if (index in queue.indices) queue.drop(index + 1) else emptyList()
 }
@@ -102,7 +106,43 @@ class PlayerController(private val context: Context, private val api: Api, priva
     var autoplay = true
     private var extendedFor: String? = null
 
-    private val _ui = MutableStateFlow(PlayerUi())
+    private val _ui = MutableStateFlow(PlayerUi(shuffle = session.shuffle, repeatMode = session.repeatMode))
+
+    val eq = Eq(exo, session)
+
+    // ---------- sleep timer, fade between songs ----------
+    private var sleepAtMs = 0L
+    private var sleepEndOfSong = false
+    private var userVolume = 1f
+    private var lastVolume = -1f
+
+    /** Stop after [minutes]; the last 10 seconds fade out. */
+    fun setSleep(minutes: Int) { sleepAtMs = System.currentTimeMillis() + minutes * 60_000L; sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false; _ui.update { it.copy(sleep = sleepLabel()) } }
+    /** Stop when the current song ends. */
+    fun setSleepEndOfSong() { sleepAtMs = 0; sleepEndOfSong = true; exo.pauseAtEndOfMediaItems = true; _ui.update { it.copy(sleep = "End of song") } }
+    fun cancelSleep() { sleepAtMs = 0; sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false; _ui.update { it.copy(sleep = null) }; applyVolume(1f) }
+    private fun sleepLabel(): String? = when {
+        sleepEndOfSong -> "End of song"
+        sleepAtMs > 0 -> "${(((sleepAtMs - System.currentTimeMillis()) / 60000) + 1).coerceAtLeast(1)} min"
+        else -> null
+    }
+    private fun applyVolume(factor: Float) {
+        val v = userVolume * factor.coerceIn(0f, 1f)
+        if (kotlin.math.abs(v - lastVolume) > 0.01f) { lastVolume = v; exo.volume = v }
+    }
+    /** Runs on every ticker beat: sleep timer countdown and fade at the song edges. */
+    private fun tickVolume(posMs: Long, durMs: Long) {
+        var f = 1f
+        if (sleepAtMs > 0) {
+            val left = sleepAtMs - System.currentTimeMillis()
+            if (left <= 0) { sleepAtMs = 0; _ui.update { it.copy(sleep = null) }; setPlaying(false); applyVolume(1f); return }
+            if (left < 10_000) f = left / 10_000f
+            val label = sleepLabel(); if (label != _ui.value.sleep) _ui.update { it.copy(sleep = label) }
+        }
+        val fade = session.fadeSec * 1000L
+        if (fade > 0 && durMs > fade * 2) f = minOf(f, (posMs / fade.toFloat()).coerceIn(0f, 1f), ((durMs - posMs) / fade.toFloat()).coerceIn(0f, 1f))
+        applyVolume(f)
+    }
     val ui: StateFlow<PlayerUi> = _ui
 
     /**
@@ -135,6 +175,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
                 stopKaraoke()
                 _ui.update { it.copy(index = exo.currentMediaItemIndex.coerceAtLeast(0), positionMs = 0, durationMs = durationOf(it, exo.currentMediaItemIndex)) }
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) onUserAction?.invoke("ended", 0)
+                if (sleepEndOfSong) { sleepEndOfSong = false; exo.pauseAtEndOfMediaItems = false; _ui.update { it.copy(sleep = null) } }
                 extendQueue()
             }
 
@@ -165,8 +206,19 @@ class PlayerController(private val context: Context, private val api: Api, priva
         f.addListener({ controller = runCatching { f.get() }.getOrNull() }, ContextCompat.getMainExecutor(context))
     }
 
+    /** A short message for the user (the app shows it as a snackbar). */
+    var onNotice: ((String) -> Unit)? = null
+
+    private fun onWifi(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
+        return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
     fun play(songs: List<Song>, index: Int = 0, source: String = "") {
         if (songs.isEmpty()) return
+        val want = songs[index.coerceIn(songs.indices)]
+        if (session.streamWifiOnly && !want.demo && offline.localFile(want.id) == null && !songCache.isCached(want.id) && !onWifi()) { onNotice?.invoke("Stream on Wi-Fi only is on. Save the song or connect to Wi-Fi."); return }
         flushPlay()
         val i = index.coerceIn(songs.indices)
         sim = songs[i].demo
@@ -178,7 +230,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
         } else {
             exo.setMediaItems(songs.map(::mediaItem), i, 0)
             exo.shuffleModeEnabled = _ui.value.shuffle
-            exo.repeatMode = if (_ui.value.repeat) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+            exo.repeatMode = exoRepeat(_ui.value.repeatMode)
             exo.prepare(); exo.play()
             connectService()
         }
@@ -191,12 +243,14 @@ class PlayerController(private val context: Context, private val api: Api, priva
     interface RemoteHook { fun intercept(cmd: String, arg: Long): Boolean }
     var remote: RemoteHook? = null
 
+    init { exo.shuffleModeEnabled = session.shuffle; exo.repeatMode = exoRepeat(session.repeatMode) }
+
     fun toggle() { if (remote?.intercept("toggle", 0) == true) return; setPlaying(!_ui.value.playing) }
     fun setPlayingLocal(target: Boolean) = setPlaying(target)
     fun nextLocal() = nextImpl()
     fun previousLocal() = previousImpl()
     fun seekLocal(ms: Long) = seekImpl(ms)
-    fun setVolume(v: Float) { exo.volume = v }
+    fun setVolume(v: Float) { userVolume = v; lastVolume = -1f; exo.volume = v }
 
     fun setPlaying(target: Boolean) {
         val s = _ui.value
@@ -268,8 +322,12 @@ class PlayerController(private val context: Context, private val api: Api, priva
         onUserAction?.invoke("jump:$index", 0)
     }
 
-    fun setShuffle(on: Boolean) { _ui.update { it.copy(shuffle = on) }; exo.shuffleModeEnabled = on }
-    fun setRepeat(on: Boolean) { _ui.update { it.copy(repeat = on) }; exo.repeatMode = if (on) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF }
+    fun setShuffle(on: Boolean) { session.shuffle = on; _ui.update { it.copy(shuffle = on) }; exo.shuffleModeEnabled = on }
+    private fun exoRepeat(m: Int) = when (m) { 1 -> Player.REPEAT_MODE_ALL; 2 -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
+    fun setRepeat(on: Boolean) = setRepeatMode(if (on) 1 else 0)
+    fun setRepeatMode(m: Int) { val mode = m.coerceIn(0, 2); session.repeatMode = mode; _ui.update { it.copy(repeatMode = mode) }; exo.repeatMode = exoRepeat(mode) }
+    /** off -> all -> one -> off */
+    fun cycleRepeat() = setRepeatMode((_ui.value.repeatMode + 1) % 3)
 
     fun enqueue(song: Song) {
         val s = _ui.value
@@ -375,6 +433,7 @@ class PlayerController(private val context: Context, private val api: Api, priva
                     val d = exo.duration
                     if (d > 0 && d != s.durationMs) _ui.update { it.copy(durationMs = d) }
                     followKaraoke()
+                    tickVolume(_pos.value, d)
                     if (d > 0 && _pos.value * 10 >= d * 9 && cachedFor != cur.id) { cachedFor = cur.id; val song = cur; scope.launch { runCatching { val url = if (YtEngine.isYt(song.id)) kotlinx.coroutines.withContext(Dispatchers.IO) { YtEngine.audioUrl(YtEngine.videoId(song.id)) } else api.streamUrl(song.id); songCache.keep(song, api.client as okhttp3.OkHttpClient, url) } } }
                 }
             }

@@ -165,7 +165,7 @@ fun QueueContent(ui: PlayerUi, onBack: () -> Unit, onClear: () -> Unit, onJump: 
     }
 }
 
-private val previewUi = PlayerUi(listOf(Demo.afterglow, Demo.nocturne, Demo.velvet, Demo.midnight), 0, true, 20_000, 252_000, false, false, "Night Drive")
+private val previewUi = PlayerUi(listOf(Demo.afterglow, Demo.nocturne, Demo.velvet, Demo.midnight), 0, true, 20_000, 252_000, false, 0, source = "Night Drive")
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)
 @Composable

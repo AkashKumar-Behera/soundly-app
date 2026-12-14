@@ -55,6 +55,46 @@ class Session(context: Context) {
         get() = prefs.getInt("song_cache_mb", CacheLimits.SONG_DEFAULT)
         set(v) = prefs.edit().putInt("song_cache_mb", CacheLimits.clampSong(v)).apply()
 
+    var shuffle: Boolean
+        get() = prefs.getBoolean("shuffle", false)
+        set(v) = prefs.edit().putBoolean("shuffle", v).apply()
+
+    /** 0 off, 1 all, 2 one. */
+    var repeatMode: Int
+        get() = prefs.getInt("repeat_mode", 0)
+        set(v) = prefs.edit().putInt("repeat_mode", v).apply()
+
+    /** Fade between songs in seconds (0 = plain gapless). */
+    var fadeSec: Int
+        get() = prefs.getInt("fade_sec", 0)
+        set(v) = prefs.edit().putInt("fade_sec", v.coerceIn(0, 12)).apply()
+
+    /** Equalizer: "off" or a preset name; band levels as comma-separated millibels; bass and loudness 0..1000. */
+    var eqPreset: String
+        get() = prefs.getString("eq_preset", "off") ?: "off"
+        set(v) = prefs.edit().putString("eq_preset", v).apply()
+    var eqLevels: String
+        get() = prefs.getString("eq_levels", "") ?: ""
+        set(v) = prefs.edit().putString("eq_levels", v).apply()
+    var eqBass: Int
+        get() = prefs.getInt("eq_bass", 0)
+        set(v) = prefs.edit().putInt("eq_bass", v).apply()
+    var eqLoud: Int
+        get() = prefs.getInt("eq_loud", 0)
+        set(v) = prefs.edit().putInt("eq_loud", v).apply()
+
+    /** "auto", "normal" or "high": used where the source offers it (the Soundly server serves one file per song today). */
+    var quality: String
+        get() = prefs.getString("quality", "auto") ?: "auto"
+        set(v) = prefs.edit().putString("quality", v).apply()
+    var streamWifiOnly: Boolean
+        get() = prefs.getBoolean("stream_wifi_only", false)
+        set(v) = prefs.edit().putBoolean("stream_wifi_only", v).apply()
+    /** On mobile data: lower quality, no visualizer, no prefetch. */
+    var dataSaver: Boolean
+        get() = prefs.getBoolean("data_saver", false)
+        set(v) = prefs.edit().putBoolean("data_saver", v).apply()
+
     var libSort: String
         get() = prefs.getString("lib_sort", "recent") ?: "recent"
         set(v) = prefs.edit().putString("lib_sort", v).apply()

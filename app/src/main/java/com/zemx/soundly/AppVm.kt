@@ -454,6 +454,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         return ui.copy(queue = listOf(Song(st.songId, st.title, st.artist, durationSec = st.duration.toInt(), hasThumb = st.thumbUrl != null)), index = 0, playing = st.playing, durationMs = (st.duration * 1000).toLong(), positionMs = (st.position * 1000).toLong(), device = r.name)
     }
 
+    init { player.onNotice = { say(it) } }
+    var playbackOpen by mutableStateOf(false)
+    var sleepOpen by mutableStateOf(false)
     var spotifyOpen by mutableStateOf(false)
 
     // ---------- Jam chat (needs the server relay: see deploy/README-jam-chat.md) ----------
