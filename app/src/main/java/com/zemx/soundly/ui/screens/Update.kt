@@ -45,6 +45,14 @@ fun UpdateOverlay(info: UpdateInfo, required: Boolean, onDismiss: () -> Unit) {
             Txt(if (required) "Update required" else "Update available", ST.HeadlineMd)
             Txt("Soundly ${info.versionName}" + if (required) " is needed to keep going." else " is ready.", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3)
             if (info.notes.isNotBlank()) Txt(info.notes, ST.BodyMd, maxLines = 6)
+            if (info.changes.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Txt("Kya naya hai", ST.TitleMd, SC.Primary)
+                    info.changes.forEach { item ->
+                        Txt("• $item", ST.BodyMd, SC.OnSurface, maxLines = 3)
+                    }
+                }
+            }
             if (state == "downloading") Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(SC.Surface)) { Box(Modifier.fillMaxWidth(progress.coerceIn(0.02f, 1f)).height(8.dp).clip(CircleShape).background(SC.Primary)) }
             if (state == "ready" && !Updater.canInstall(ctx)) Txt("Android will ask you to allow Soundly to install apps once. Tap Install, switch it on, then come back and tap Install again.", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 4)
             error?.let { Txt(it, ST.LabelMd, SC.Error, maxLines = 3) }

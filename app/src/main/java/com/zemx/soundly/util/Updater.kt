@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -18,7 +19,7 @@ import java.io.RandomAccessFile
 import java.security.MessageDigest
 
 /** What version.json says. Hosted by hand (see deploy/README-update.md); the app never talks to the web repo. */
-data class UpdateInfo(val versionCode: Int, val versionName: String, val minVersionCode: Int, val apkUrl: String, val sha256: String, val notes: String) {
+data class UpdateInfo(val versionCode: Int, val versionName: String, val minVersionCode: Int, val apkUrl: String, val sha256: String, val notes: String, val changes: List<String> = emptyList()) {
     fun required(current: Int) = current < minVersionCode
     fun available(current: Int) = current < versionCode
 }
@@ -29,9 +30,11 @@ object Updater {
 
     fun parse(text: String): UpdateInfo? = runCatching {
         val o = Json.parseToJsonElement(text).jsonObject
+        val changes = runCatching { o["changes"]?.jsonArray?.mapNotNull { it.jsonPrimitive.content.takeIf(String::isNotBlank) } }.getOrNull().orEmpty()
         UpdateInfo(
             o["versionCode"]!!.jsonPrimitive.int, o["versionName"]?.jsonPrimitive?.content ?: "", o["minVersionCode"]?.jsonPrimitive?.int ?: 0,
             o["apkUrl"]!!.jsonPrimitive.content, o["sha256"]?.jsonPrimitive?.content?.lowercase() ?: "", o["notes"]?.jsonPrimitive?.content ?: "",
+            changes,
         )
     }.getOrNull()
 
