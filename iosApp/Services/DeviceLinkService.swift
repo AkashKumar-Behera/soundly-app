@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 
 /// Ports Android's DeviceLink.kt: connects to `/api/live` over WebSocket for
-/// multi-device playback control and friends' live listening updates.
+/// multi-device playback control, friends' live listening updates, and real-time DM/follow events.
 @MainActor
 final class DeviceLinkService: ObservableObject {
     static let shared = DeviceLinkService()
@@ -11,14 +11,24 @@ final class DeviceLinkService: ObservableObject {
     @Published var remoteId: String? = nil
     @Published private(set) var friendsNow: [FriendActivity] = []
 
+    /// Real-time event hooks routed from `/api/live` (dm, dm_read, followed).
+    var onDirectMessage: (([String: Any], [String: Any]?) -> Void)?
+    var onDirectMessageRead: ((String, Int64) -> Void)?
+    var onFollowed: ((String, String, String?) -> Void)?
+
     var remoteDevice: LinkedDevice? {
         devices.first { $0.id == remoteId }
     }
 
     private var socket: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
+    private var beatTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var publishDebounceTask: Task<Void, Never>?
+    private var lastPublishKey: String = ""
     private var wanted = false
-    private let myName: String = UIDevice.current.name
+    private var attempts = 0
+    private let myName: String = String(UIDevice.current.name.prefix(40))
 
     private init() {
         AudioPlayerService.shared.remoteIntercept = { [weak self] cmd, arg in
@@ -30,6 +40,9 @@ final class DeviceLinkService: ObservableObject {
             }
             return true
         }
+        AudioPlayerService.shared.onStateChanged = { [weak self] in
+            self?.publishSoon()
+        }
     }
 
     func start() {
@@ -40,7 +53,11 @@ final class DeviceLinkService: ObservableObject {
 
     func stop() {
         wanted = false
+        attempts = 0
+        reconnectTask?.cancel()
+        beatTask?.cancel()
         receiveTask?.cancel()
+        publishDebounceTask?.cancel()
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
         devices = []
@@ -50,12 +67,50 @@ final class DeviceLinkService: ObservableObject {
 
     private func openSocket() {
         guard wanted, let req = APIClient.shared.liveWebSocketRequest() else { return }
+        receiveTask?.cancel()
+        beatTask?.cancel()
+        socket?.cancel(with: .goingAway, reason: nil)
+
         let task = URLSession.shared.webSocketTask(with: req)
         socket = task
         task.resume()
         sendHello()
+        startBeat()
+
         receiveTask = Task { [weak self] in
             await self?.receiveLoop(task: task)
+        }
+    }
+
+    private func scheduleReconnect(for task: URLSessionWebSocketTask) {
+        guard socket === task, wanted else { return }
+        socket = nil
+        beatTask?.cancel()
+        attempts += 1
+        let delaySec = min(30.0, 2.0 * Double(attempts))
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delaySec * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self?.openSocket()
+            }
+        }
+    }
+
+    private func startBeat() {
+        beatTask?.cancel()
+        beatTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard let self else { return }
+                    if AudioPlayerService.shared.isPlaying && self.remoteId == nil {
+                        self.publishState()
+                    }
+                }
+            }
         }
     }
 
@@ -67,6 +122,21 @@ final class DeviceLinkService: ObservableObject {
             "kind": "phone"
         ])
         publishState()
+    }
+
+    private func publishSoon() {
+        let player = AudioPlayerService.shared
+        let key = "\(player.currentSong?.id ?? "")|\(player.isPlaying)|\(remoteId ?? "")"
+        if key == lastPublishKey { return }
+        lastPublishKey = key
+        publishDebounceTask?.cancel()
+        publishDebounceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self?.publishState()
+            }
+        }
     }
 
     func publishState() {
@@ -90,28 +160,37 @@ final class DeviceLinkService: ObservableObject {
         sendJSON(["type": "state", "state": st])
     }
 
+    private func wireSong(_ s: Song) -> [String: Any] {
+        var d: [String: Any] = [
+            "id": s.id,
+            "title": s.title,
+            "artist": s.artist,
+            "album": s.album.isEmpty ? "Single" : s.album,
+            "hue": s.hue,
+            "hue2": (s.hue + 55) % 360,
+            "src": APIClient.shared.streamURL(songId: s.id)?.absoluteString ?? "",
+            "duration": s.durationSec
+        ]
+        if s.hasThumb, let u = APIClient.shared.thumbURL(for: s) {
+            d["thumbUrl"] = u.absoluteString
+        }
+        return d
+    }
+
     func playOn(deviceId: String) {
         let player = AudioPlayerService.shared
-        guard !player.queue.isEmpty else { return }
-        let from = max(0, player.currentIndex - 1)
-        let slice = Array(player.queue.filter { !$0.demo }.dropFirst(from).prefix(40))
-        let wired: [[String: Any]] = slice.map { s in
-            var d: [String: Any] = [
-                "id": s.id,
-                "title": s.title,
-                "artist": s.artist,
-                "album": s.album.isEmpty ? "Single" : s.album,
-                "hue": s.hue,
-                "hue2": (s.hue + 55) % 360,
-                "src": APIClient.shared.streamURL(songId: s.id)?.absoluteString ?? "",
-                "duration": s.durationSec
-            ]
-            if s.hasThumb, let u = APIClient.shared.thumbURL(for: s) { d["thumbUrl"] = u.absoluteString }
-            return d
-        }
+        let nonDemo = player.queue.filter { !$0.demo }
+        guard !nonDemo.isEmpty else { return }
+        let curId = player.currentSong?.id
+        let curIdxInReal = nonDemo.firstIndex(where: { $0.id == curId }) ?? min(player.currentIndex, nonDemo.count - 1)
+        let from = max(0, curIdxInReal - 1)
+        let slice = Array(nonDemo.dropFirst(from).prefix(40))
+        let wired = slice.map(wireSong)
+        let targetIdx = min(max(0, curIdxInReal - from), max(0, slice.count - 1))
+
         control(id: deviceId, cmd: "play", payload: [
             "songs": wired,
-            "index": player.currentIndex - from,
+            "index": targetIdx,
             "position": player.currentTime,
             "playing": true
         ])
@@ -119,6 +198,26 @@ final class DeviceLinkService: ObservableObject {
         remoteId = deviceId
         AudioPlayerService.shared.remoteDeviceName = remoteDevice?.name
         publishState()
+    }
+
+    private func playOnRaw(to deviceId: String) {
+        let player = AudioPlayerService.shared
+        let nonDemo = player.queue.filter { !$0.demo }
+        guard !nonDemo.isEmpty else { return }
+        let curId = player.currentSong?.id
+        let curIdxInReal = nonDemo.firstIndex(where: { $0.id == curId }) ?? min(player.currentIndex, nonDemo.count - 1)
+        let from = max(0, curIdxInReal - 1)
+        let slice = Array(nonDemo.dropFirst(from).prefix(40))
+        let wired = slice.map(wireSong)
+        let targetIdx = min(max(0, curIdxInReal - from), max(0, slice.count - 1))
+
+        control(id: deviceId, cmd: "play", payload: [
+            "songs": wired,
+            "index": targetIdx,
+            "position": player.currentTime,
+            "playing": true
+        ])
+        player.setPlayingLocal(false)
     }
 
     func playHere(from deviceId: String) {
@@ -147,10 +246,20 @@ final class DeviceLinkService: ObservableObject {
         while !Task.isCancelled {
             do {
                 let msg = try await task.receive()
-                if case .string(let text) = msg {
+                guard socket === task else { break }
+                attempts = 0
+                switch msg {
+                case .string(let text):
                     handleMessage(text)
+                case .data(let data):
+                    if let text = String(data: data, encoding: .utf8) {
+                        handleMessage(text)
+                    }
+                @unknown default:
+                    break
                 }
             } catch {
+                scheduleReconnect(for: task)
                 break
             }
         }
@@ -174,9 +283,9 @@ final class DeviceLinkService: ObservableObject {
                         title: (s["title"] as? String) ?? "",
                         artist: (s["artist"] as? String) ?? "",
                         songId: (s["songId"] as? String) ?? "",
-                        position: (s["position"] as? Double) ?? 0,
-                        duration: (s["duration"] as? Double) ?? 0,
-                        at: Int64((s["at"] as? Double) ?? 0),
+                        position: (s["position"] as? Double) ?? (s["position"] as? Int).map(Double.init) ?? 0,
+                        duration: (s["duration"] as? Double) ?? (s["duration"] as? Int).map(Double.init) ?? 0,
+                        at: Int64((s["at"] as? Double) ?? (s["at"] as? Int).map(Double.init) ?? 0),
                         thumbUrl: s["thumbUrl"] as? String
                     )
                 }
@@ -209,15 +318,34 @@ final class DeviceLinkService: ObservableObject {
 
         case "cmd":
             guard let cmd = o["cmd"] as? String else { return }
+            let from = (o["from"] as? String) ?? ""
             let p = o["payload"] as? [String: Any]
-            handleCommand(cmd, payload: p)
+            handleCommand(from: from, cmd: cmd, payload: p)
+
+        case "dm":
+            if let msg = o["message"] as? [String: Any] {
+                onDirectMessage?(msg, o["from"] as? [String: Any])
+            }
+
+        case "dm_read":
+            if let by = o["by"] as? String {
+                let at = Int64((o["at"] as? Double) ?? (o["at"] as? Int).map(Double.init) ?? (Date().timeIntervalSince1970 * 1000))
+                onDirectMessageRead?(by, at)
+            }
+
+        case "followed":
+            if let by = o["by"] as? [String: Any], let id = by["id"] as? String {
+                let name = (by["name"] as? String) ?? "Someone"
+                let avatar = by["avatarUrl"] as? String
+                onFollowed?(id, name, avatar)
+            }
 
         default:
             break
         }
     }
 
-    private func handleCommand(_ cmd: String, payload p: [String: Any]?) {
+    private func handleCommand(from: String, cmd: String, payload p: [String: Any]?) {
         let player = AudioPlayerService.shared
         switch cmd {
         case "play":
@@ -225,24 +353,54 @@ final class DeviceLinkService: ObservableObject {
             guard !songs.isEmpty else { return }
             remoteId = nil
             AudioPlayerService.shared.remoteDeviceName = nil
-            let idx = min(max(0, (p?["index"] as? Int) ?? 0), songs.count - 1)
-            let pos = (p?["position"] as? Double) ?? 0
+            let idx = min(max(0, (p?["index"] as? Int) ?? Int((p?["index"] as? Double) ?? 0)), songs.count - 1)
+            let pos = (p?["position"] as? Double) ?? (p?["position"] as? Int).map(Double.init) ?? 0
             let playing = (p?["playing"] as? Bool) ?? true
-            player.play(songs: songs, startIndex: idx, source: "Another device")
-            if pos > 1 { player.seekLocal(to: pos) }
-            if !playing { player.setPlayingLocal(false) }
+            if player.currentSong?.id == songs[idx].id {
+                player.seekLocal(to: pos)
+                player.setPlayingLocal(playing)
+            } else {
+                player.play(songs: songs, startIndex: idx, source: "Another device")
+                if pos > 1 {
+                    Task {
+                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        player.seekLocal(to: pos)
+                    }
+                }
+                if !playing {
+                    Task {
+                        try? await Task.sleep(nanoseconds: 900_000_000)
+                        player.setPlayingLocal(false)
+                    }
+                }
+            }
         case "toggle":
             player.setPlayingLocal(!player.isPlaying)
+        case "setPlaying":
+            let playing = (p?["playing"] as? Bool) ?? true
+            player.setPlayingLocal(playing)
         case "next":
             player.nextLocal()
         case "prev":
             player.previousLocal()
         case "seek":
-            if let pos = p?["position"] as? Double { player.seekLocal(to: pos) }
+            if let pos = (p?["position"] as? Double) ?? (p?["position"] as? Int).map(Double.init) {
+                player.seekLocal(to: pos)
+            }
         case "volume":
-            if let vol = p?["volume"] as? Double { player.setVolume(Float(vol)) }
+            if let vol = (p?["volume"] as? Double) ?? (p?["volume"] as? Int).map(Double.init) {
+                player.setVolume(Float(vol))
+            }
+        case "handoff":
+            if !player.queue.isEmpty && !from.isEmpty {
+                playOnRaw(to: from)
+            }
         default:
             break
+        }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            self?.publishState()
         }
     }
 }

@@ -130,7 +130,12 @@ fun FriendsListeningPanel(friends: List<FriendNow>, onPlay: (Song) -> Unit, modi
 /** Follow / unfollow people on your Soundly server. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FriendsSheet(vm: AppVm, onDismiss: () -> Unit) {
+fun FriendsSheet(
+    vm: AppVm,
+    onDismiss: () -> Unit,
+    onOpenProfile: (String) -> Unit = {},
+    onOpenChats: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     var q by remember { mutableStateOf("") }
     var list by remember { mutableStateOf<List<FriendUser>>(emptyList()) }
@@ -147,7 +152,18 @@ fun FriendsSheet(vm: AppVm, onDismiss: () -> Unit) {
     ) {
         Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
-            Txt("Friends", ST.HeadlineMd)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Txt("Friends", ST.HeadlineMd)
+                val unread = vm.chatRepo.unreadCount
+                Pill(
+                    text = if (unread > 0) "Chats ($unread)" else "Chats",
+                    onClick = onOpenChats,
+                    kind = if (unread > 0) 0 else 1,
+                    height = 36.dp,
+                    hPad = 14.dp,
+                    textStyle = ST.LabelMd,
+                )
+            }
             Box(Modifier.fillMaxWidth().height(48.dp).clip(SS.Full).background(SC.SurfaceHigh).border(1.dp, SC.OutlineVariant, SS.Full).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
                 if (q.isEmpty()) Txt("Search people on Soundly...", ST.BodyLg, SC.OnSurfaceVariant)
                 BasicTextField(q, { q = it }, singleLine = true, textStyle = ST.BodyLg.copy(color = SC.OnSurface), cursorBrush = SolidColor(SC.Primary), modifier = Modifier.fillMaxWidth())
@@ -157,7 +173,11 @@ fun FriendsSheet(vm: AppVm, onDismiss: () -> Unit) {
                     Txt(if (q.isBlank()) "You are not following anyone yet. Search by name to find friends." else "No people match \"$q\".", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3)
                 }
                 list.forEach { u ->
-                    Row(Modifier.fillMaxWidth().clip(SS.Lg).background(SC.SurfaceHigh).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(SS.Lg).background(SC.SurfaceHigh).tap({ onOpenProfile(u.id) }).padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Avatar(u.name, u.avatarUrl, Modifier.size(40.dp), hue = (u.name.hashCode() and 0xffff) % 360)
                         Column(Modifier.weight(1f)) {
                             Txt(u.name, ST.TitleMd, maxLines = 1)

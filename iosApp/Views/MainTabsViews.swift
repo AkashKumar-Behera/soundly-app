@@ -883,7 +883,9 @@ struct JamTabView: View {
     @EnvironmentObject var theme: ThemeManager
     @ObservedObject var jam = JamService.shared
     @State private var joinCode = ""
-    @State private var showMembersAlert = false
+    @State private var activeTab = 0 // 0 = Queue, 1 = Chat, 2 = Members
+    @State private var chatDraft = ""
+    @State private var kickTarget: JamMember? = nil
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -895,27 +897,32 @@ struct JamTabView: View {
                     Spacer()
                     Button {
                         if let st = jam.state {
+                            let isHost = st.hostId != nil && st.hostId == vm.user.id
+                            var items: [GlassActionItem] = []
+                            if isHost {
+                                items.append(GlassActionItem(title: st.locked ? "Unlock room" : "Lock room", icon: st.locked ? "lock.open" : "lock") {
+                                    jam.setHostLock(!st.locked)
+                                })
+                                items.append(GlassActionItem(title: st.hostOnlySkip ? "Allow everyone to skip" : "Host-only skip", icon: "forward.end") {
+                                    jam.setHostOnlySkip(!st.hostOnlySkip)
+                                })
+                            }
+                            items.append(GlassActionItem(title: "Copy code (\(st.code))", icon: "doc.on.doc") {
+                                UIPasteboard.general.string = st.code
+                                vm.toast("Code copied")
+                            })
+                            items.append(GlassActionItem(title: "Copy invite link", icon: "link") {
+                                UIPasteboard.general.string = "\(APIClient.shared.baseURL)/room/\(st.code)"
+                                vm.toast("Invite link copied")
+                            })
+                            items.append(GlassActionItem(title: "Jam notifications", icon: "bell") { vm.navigate(to: .notifications) })
+
                             vm.presentActionSheet(GlassActionSheetConfig(
                                 title: "Jam · \(st.code)",
                                 subtitle: "\(max(1, st.members.count)) listening",
                                 artworkIcon: "person.2.wave.2.fill",
                                 sections: [
-                                    GlassActionSection(items: [
-                                        GlassActionItem(title: "Copy code (\(st.code))", icon: "doc.on.doc") {
-                                            UIPasteboard.general.string = st.code
-                                            vm.toast("Code copied")
-                                        },
-                                        GlassActionItem(title: "Copy invite link", icon: "link") {
-                                            UIPasteboard.general.string = "\(APIClient.shared.baseURL)/room/\(st.code)"
-                                            vm.toast("Invite link copied")
-                                        },
-                                        GlassActionItem(title: "Room chat (\(jam.chatUnread) new)", icon: "bubble.left.fill") {
-                                            jam.markChatRead()
-                                            vm.showJamChatSheet = true
-                                        },
-                                        GlassActionItem(title: "Members (\(st.members.count))", icon: "person.2") { showMembersAlert = true },
-                                        GlassActionItem(title: "Jam notifications", icon: "bell") { vm.navigate(to: .notifications) }
-                                    ]),
+                                    GlassActionSection(items: items),
                                     GlassActionSection(items: [
                                         GlassActionItem(title: "Leave Jam", icon: "rectangle.portrait.and.arrow.right", destructive: true, requiresConfirmation: true) {
                                             jam.leave()
@@ -940,14 +947,17 @@ struct JamTabView: View {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(theme.onSurface)
-                            .frame(width: 40, height: 40)
-                            .soundlyGlass(in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                            .soundlyGlass(in: Circle(), interactive: false)
                     }
+                    .buttonStyle(ScalePressStyle())
                 }
                 .padding(.horizontal, 22)
                 .padding(.top, 12)
 
                 if let st = jam.state {
+                    let isHost = st.hostId != nil && st.hostId == vm.user.id
                     // Active Jam Session Card
                     VStack(spacing: 16) {
                         HStack {
@@ -964,22 +974,6 @@ struct JamTabView: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
                                 .background(theme.accent.opacity(0.15), in: Capsule())
-                        }
-
-                        // Star Topology Members
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(spacing: 14) {
-                                ForEach(st.members) { m in
-                                    VStack(spacing: 6) {
-                                        AvatarView(name: m.name, urlString: m.avatarUrl, size: 48)
-                                        Text(m.name)
-                                            .font(.system(size: 11, weight: .medium))
-                                            .foregroundStyle(theme.onSurfaceMuted)
-                                            .lineLimit(1)
-                                    }
-                                    .frame(width: 60)
-                                }
-                            }
                         }
 
                         if st.queue.indices.contains(st.index) {
@@ -1007,57 +1001,226 @@ struct JamTabView: View {
                                 Label("Invite", systemImage: "person.badge.plus")
                                     .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(theme.onAccent)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 11)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
                                     .background(theme.accent, in: Capsule())
                             }
-                            Button {
-                                jam.markChatRead()
-                                vm.showJamChatSheet = true
-                            } label: {
-                                Label("Chat", systemImage: "bubble.left.fill")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(theme.onSurface)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 11)
-                                    .liquidGlass(cornerRadius: 22)
-                            }
+                            .buttonStyle(ScalePressStyle())
+
                             Button {
                                 jam.leave()
                             } label: {
                                 Text("Leave")
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(.red)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 11)
+                                    .padding(.horizontal, 20)
+                                    .frame(minHeight: 44)
                                     .liquidGlass(cornerRadius: 22)
                             }
+                            .buttonStyle(ScalePressStyle())
                         }
                     }
                     .padding(18)
                     .liquidGlass(cornerRadius: 24)
                     .padding(.horizontal, 22)
 
-                    // Shared Queue
-                    HStack {
-                        Text("Shared queue")
-                            .font(.system(size: 19, weight: .bold))
-                            .foregroundStyle(theme.onSurface)
-                        Spacer()
-                        Button("+ Add track") { vm.showAddTrackSheet = true }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(theme.accent)
+                    // Segmented Tabs: Queue | Chat | Members
+                    HStack(spacing: 4) {
+                        let tabTitles = [
+                            "Queue",
+                            (jam.chatUnread > 0 && activeTab != 1) ? "Chat (\(jam.chatUnread))" : "Chat",
+                            "Members (\(max(1, st.members.count)))"
+                        ]
+                        ForEach(0..<3, id: \.self) { idx in
+                            let selected = activeTab == idx
+                            Button {
+                                Haptics.selection()
+                                activeTab = idx
+                                jam.chatOpen = (idx == 1)
+                                if idx == 1 { jam.markChatRead() }
+                            } label: {
+                                Text(tabTitles[idx])
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(selected ? theme.onAccent : theme.onSurfaceMuted)
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .background(selected ? theme.accent : Color.clear, in: Capsule())
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(ScalePressStyle())
+                        }
                     }
+                    .padding(4)
+                    .liquidGlass(cornerRadius: 24)
                     .padding(.horizontal, 22)
 
-                    VStack(spacing: 6) {
-                        ForEach(Array(st.queue.enumerated()), id: \.offset) { idx, song in
-                            SongRowView(song: song, subtitle: "\(song.artist) · \(formatTime(song.durationSec))") {
-                                jam.jump(to: idx)
-                            } onMore: {
-                                vm.openOptions(for: song)
+                    if activeTab == 0 {
+                        // Shared Queue
+                        HStack {
+                            Text("Shared queue")
+                                .font(.system(size: 19, weight: .bold))
+                                .foregroundStyle(theme.onSurface)
+                            Spacer()
+                            Button("+ Add track") { vm.showAddTrackSheet = true }
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(theme.accent)
+                                .frame(minHeight: 44)
+                        }
+                        .padding(.horizontal, 22)
+
+                        VStack(spacing: 6) {
+                            ForEach(Array(st.queue.enumerated()), id: \.offset) { idx, song in
+                                SongRowView(song: song, subtitle: "\(song.artist) · \(formatTime(song.durationSec))") {
+                                    jam.jump(to: idx)
+                                } onMore: {
+                                    vm.openOptions(for: song)
+                                }
                             }
                         }
+                    } else if activeTab == 1 {
+                        // Jam Chat
+                        VStack(alignment: .leading, spacing: 10) {
+                            if !vm.user.isPro && !vm.user.isAdmin {
+                                Text("Jam chat is a Soundly Pro perk. Upgrade to send messages in Jam rooms.")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                                    .padding(14)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .plainCard(cornerRadius: 16)
+                            }
+                            if jam.chatMessages.isEmpty {
+                                Text("No messages yet. Say hi!")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                                    .padding(.vertical, 8)
+                            } else {
+                                ForEach(jam.chatMessages) { msg in
+                                    if msg.isSystem {
+                                        Text(msg.text)
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(theme.onSurfaceMuted)
+                                            .frame(maxWidth: .infinity, alignment: .center)
+                                            .padding(.vertical, 2)
+                                    } else {
+                                        let isMine = msg.userId == vm.user.id || msg.userName == vm.user.name
+                                        HStack(alignment: .bottom, spacing: 8) {
+                                            if isMine { Spacer(minLength: 40) }
+                                            if !isMine {
+                                                AvatarView(name: msg.userName, urlString: msg.avatarUrl, size: 28)
+                                            }
+                                            VStack(alignment: isMine ? .trailing : .leading, spacing: 2) {
+                                                if !isMine {
+                                                    Text(msg.userName)
+                                                        .font(.system(size: 11, weight: .bold))
+                                                        .foregroundStyle(theme.accent)
+                                                }
+                                                Text(msg.text)
+                                                    .font(.system(size: 14))
+                                                    .foregroundStyle(isMine ? theme.onAccent : theme.onSurface)
+                                                    .padding(.horizontal, 12)
+                                                    .padding(.vertical, 8)
+                                                    .background(isMine ? theme.accent : theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                            }
+                                            if !isMine { Spacer(minLength: 40) }
+                                        }
+                                    }
+                                }
+                            }
+                            HStack(spacing: 8) {
+                                ForEach(["🔥", "❤️", "🎵", "👏", "😂"], id: \.self) { emo in
+                                    Button {
+                                        jam.sendChat(text: emo)
+                                    } label: {
+                                        Text(emo)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .background(theme.surfaceHigh, in: Capsule())
+                                    }
+                                    .buttonStyle(ScalePressStyle())
+                                }
+                            }
+                            HStack(spacing: 8) {
+                                TextField("Say something...", text: $chatDraft)
+                                    .foregroundStyle(theme.onSurface)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(theme.surfaceHigh, in: Capsule())
+                                Button {
+                                    let t = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !t.isEmpty else { return }
+                                    chatDraft = ""
+                                    jam.sendChat(text: t)
+                                } label: {
+                                    Image(systemName: "paperplane.fill")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(theme.onAccent)
+                                        .frame(width: 44, height: 44)
+                                        .background(theme.accent, in: Circle())
+                                }
+                                .buttonStyle(ScalePressStyle())
+                            }
+                        }
+                        .padding(.horizontal, 22)
+                    } else {
+                        // Members List
+                        VStack(spacing: 8) {
+                            ForEach(st.members) { m in
+                                let isMe = m.id == vm.user.id
+                                let isMemberHost = st.hostId != nil && st.hostId == m.id
+                                HStack(spacing: 12) {
+                                    Button {
+                                        if !isMe { vm.navigate(to: .friendProfile(m.id)) }
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            AvatarView(name: m.name, urlString: m.avatarUrl, size: 42)
+                                            HStack(spacing: 6) {
+                                                Text(m.name)
+                                                    .font(.system(size: 15, weight: .semibold))
+                                                    .foregroundStyle(theme.onSurface)
+                                                if isMe {
+                                                    Text("(you)").font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted)
+                                                }
+                                                if isMemberHost {
+                                                    Text("👑 Host").font(.system(size: 11, weight: .bold)).foregroundStyle(theme.accent)
+                                                }
+                                                if m.isPro {
+                                                    Text("PRO").font(.system(size: 10, weight: .bold)).foregroundStyle(theme.accent)
+                                                }
+                                            }
+                                            Spacer()
+                                        }
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if isHost && !isMe {
+                                        Button("Kick") {
+                                            kickTarget = m
+                                        }
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(.red)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 36)
+                                        .background(Color.red.opacity(0.15), in: Capsule())
+                                        .buttonStyle(ScalePressStyle())
+                                    }
+                                }
+                                .padding(12)
+                                .plainCard(cornerRadius: 16)
+                            }
+                        }
+                        .padding(.horizontal, 22)
+                    }
+                    .confirmationDialog(
+                        "Remove \(kickTarget?.name ?? "member")?",
+                        isPresented: Binding(get: { kickTarget != nil }, set: { if !$0 { kickTarget = nil } }),
+                        titleVisibility: .visible
+                    ) {
+                        Button("Kick", role: .destructive) {
+                            if let target = kickTarget {
+                                jam.kickMember(userId: target.id)
+                            }
+                            kickTarget = nil
+                        }
+                        Button("Cancel", role: .cancel) { kickTarget = nil }
                     }
                     .padding(.horizontal, 22)
                 } else {
@@ -1108,11 +1271,6 @@ struct JamTabView: View {
                 }
             }
             .padding(.bottom, 165)
-        }
-        .alert("Jam Members", isPresented: $showMembersAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(jam.state?.members.map(\.name).joined(separator: "\n") ?? "No members")
         }
     }
 }

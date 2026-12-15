@@ -20,8 +20,8 @@ targets:
       properties:
         CFBundleDisplayName: Soundly
         CFBundleIdentifier: com.zemx.soundly
-        CFBundleShortVersionString: "1.4"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "1.5"
+        CFBundleVersion: "6"
         UILaunchScreen:
           UIColorName: ""
           UIImageName: ""

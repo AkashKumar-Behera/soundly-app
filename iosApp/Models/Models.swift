@@ -149,6 +149,7 @@ struct JamMember: Identifiable, Hashable, Codable {
     let id: String
     let name: String
     var avatarUrl: String? = nil
+    var isPro: Bool = false
 }
 
 struct JamChatMessage: Identifiable, Hashable {
@@ -159,6 +160,7 @@ struct JamChatMessage: Identifiable, Hashable {
     let text: String
     let song: Song?
     let at: Date
+    var isSystem: Bool = false
 }
 
 struct JamState: Equatable {
@@ -166,8 +168,12 @@ struct JamState: Equatable {
     var members: [JamMember]
     var queue: [Song]
     var index: Int
-    var playing: BooleanLiteralType
+    var playing: Bool
     var connected: Bool
+    var hostId: String? = nil
+    var locked: Bool = false
+    var hostOnlySkip: Bool = false
+    var maxMembers: Int = 5
 }
 
 // MARK: - History, Artists, Categories, Wrapped, Health
@@ -299,6 +305,54 @@ struct LinkedDevice: Identifiable, Hashable {
     let away: Bool
 }
 
+struct FriendPlaylist: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let coverUrl: String?
+    let songCount: Int
+}
+
+struct FriendProfile: Hashable {
+    let id: String
+    let name: String
+    let avatarUrl: String?
+    let isPro: Bool
+    var followers: Int
+    var following: Int
+    var isFollowing: Bool
+    let followsYou: Bool
+    var canChat: Bool
+    let playlists: [FriendPlaylist]
+    let topSongs: [Song]
+    let nowPlaying: FriendActivity?
+}
+
+struct DirectMessage: Identifiable, Hashable {
+    let id: String
+    let from: String
+    let to: String
+    let text: String
+    let at: Int64
+    var readAt: Int64?
+    var pending: Bool = false
+}
+
+struct ChatThread: Identifiable, Hashable {
+    var id: String { userId }
+    let userId: String
+    let userName: String
+    let avatarUrl: String?
+    let lastText: String
+    let lastAt: Int64
+    let lastFromMe: Bool
+    var unread: Int
+}
+
+enum SocialBanner: Equatable {
+    case dm(userId: String, name: String, avatarUrl: String?, text: String)
+    case followed(userId: String, name: String, avatarUrl: String?)
+}
+
 // MARK: - Karaoke & Auth Pairing
 
 struct KaraokeState: Equatable {
@@ -381,6 +435,9 @@ enum AppRoute: Hashable {
     case about
     case pro
     case admin
+    case friendProfile(String)
+    case chats
+    case chat(userId: String, name: String, avatarUrl: String?)
 }
 
 // MARK: - Helpers

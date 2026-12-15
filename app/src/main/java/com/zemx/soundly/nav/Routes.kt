@@ -29,6 +29,9 @@ object Routes {
     fun album(album: String, artist: String) = "album/${e(album.ifBlank { artist })}/${e(artist)}"
     fun playlist(id: String) = "playlist/${e(id)}"
     fun category(label: String) = "category/${e(label)}"
+    const val Chats = "chats"
+    fun friendProfile(userId: String) = "friend/${e(userId)}"
+    fun directChat(userId: String, name: String, avatarUrl: String?) = "chat/${e(userId)}/${e(name)}/${e(avatarUrl ?: "")}"
     const val Back = "back"
     /** Opens the full-screen player. */
     const val Player = "player"

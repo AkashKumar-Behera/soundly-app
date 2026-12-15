@@ -201,6 +201,33 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
                         composable(Routes.Requests) { RequestsScreen(vm, go, back) }
                         composable(Routes.Admin) { AdminScreen(vm, back) }
                         composable("pro") { ProScreen(vm, back) }
+                        composable(Routes.Chats) {
+                            ChatsListScreen(
+                                vm = vm,
+                                onBack = back,
+                                onOpenChat = { uid, name, av -> go(Routes.directChat(uid, name, av)) },
+                            )
+                        }
+                        composable("friend/{userId}") { e ->
+                            FriendProfileScreen(
+                                vm = vm,
+                                userId = Routes.d(e.arguments?.getString("userId")),
+                                onBack = back,
+                                onOpenProfile = { uid -> go(Routes.friendProfile(uid)) },
+                                onOpenChat = { uid, name, av -> go(Routes.directChat(uid, name, av)) },
+                                onOpenPlaylist = { pid -> go(Routes.playlist(pid)) },
+                            )
+                        }
+                        composable("chat/{userId}/{name}/{avatar}") { e ->
+                            DirectChatScreen(
+                                vm = vm,
+                                peerId = Routes.d(e.arguments?.getString("userId")),
+                                peerName = Routes.d(e.arguments?.getString("name")),
+                                peerAvatar = Routes.d(e.arguments?.getString("avatar")).ifBlank { null },
+                                onBack = back,
+                                onOpenProfile = { uid -> go(Routes.friendProfile(uid)) },
+                            )
+                        }
                     }
                 }
                 // Floating Mini Player + translucent Bottom Nav overlaid above scrolling content (no hard clipping strip)
@@ -229,7 +256,12 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
         if (vm.playbackOpen) PlaybackSheet(vm) { vm.playbackOpen = false }
         if (vm.sleepOpen) SleepSheet(vm) { vm.sleepOpen = false }
         if (vm.devicesOpen) DevicesSheet(vm) { vm.devicesOpen = false }
-        if (vm.friendsOpen) com.zemx.soundly.data.FriendsSheet(vm) { vm.friendsOpen = false }
+        if (vm.friendsOpen) com.zemx.soundly.data.FriendsSheet(
+            vm = vm,
+            onDismiss = { vm.friendsOpen = false },
+            onOpenProfile = { uid -> vm.friendsOpen = false; go(Routes.friendProfile(uid)) },
+            onOpenChats = { vm.friendsOpen = false; go(Routes.Chats) },
+        )
         // Sheets
         vm.optionsSong?.let { s ->
             SongOptionsSheet(s, vm, onDismiss = { vm.optionsSong = null; vm.optionsFromPlayer = false }, go = go)
@@ -239,6 +271,15 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
         if (vm.createPlaylistOpen) CreatePlaylistSheet(vm, vm.playlistPickerSong, onDismiss = { vm.createPlaylistOpen = false })
         val alarmRinging by com.zemx.soundly.alarm.Alarm.ringing.collectAsState()
         if (alarmRinging) AlarmRingingOverlay(vm)
+
+        // In-app social banner (DM / followed)
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+            SocialBannerOverlay(
+                vm = vm,
+                onOpenChat = { uid, name, av -> go(Routes.directChat(uid, name, av)) },
+                onOpenProfile = { uid -> go(Routes.friendProfile(uid)) },
+            )
+        }
 
         // Snackbar
         val snack = vm.snack

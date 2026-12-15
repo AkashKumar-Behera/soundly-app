@@ -48,6 +48,10 @@ class DeviceLink(private val scope: CoroutineScope, private val api: Api, privat
 
     /** Optional callback when a followed friend's live playback state arrives over /api/live. */
     var onFriendState: ((userId: String, name: String, state: RemoteState?) -> Unit)? = null
+    /** Optional callbacks for real-time direct messages, read receipts, and follow notifications. */
+    var onDirectMessage: ((message: JsonObject, from: JsonObject?) -> Unit)? = null
+    var onDirectMessageRead: ((byUserId: String, atMs: Long) -> Unit)? = null
+    var onFollowed: ((byUserId: String, name: String, avatarUrl: String?) -> Unit)? = null
 
     private var socket: WebSocket? = null
     private var wanted = false
@@ -162,6 +166,21 @@ class DeviceLink(private val scope: CoroutineScope, private val api: Api, privat
                 val name = s(o, "name") ?: "Friend"
                 val st = (o["state"] as? JsonObject)?.let { RemoteState((it["playing"] as? JsonPrimitive)?.booleanOrNull ?: false, s(it, "title") ?: "", s(it, "artist") ?: "", s(it, "songId") ?: "", d(it, "position") ?: 0.0, d(it, "duration") ?: 0.0, d(it, "at")?.toLong() ?: System.currentTimeMillis(), s(it, "thumbUrl")) }
                 onFriendState?.invoke(uid, name, st)
+            }
+            "dm" -> {
+                val msgObj = o["message"] as? JsonObject ?: return
+                val fromObj = o["from"] as? JsonObject
+                onDirectMessage?.invoke(msgObj, fromObj)
+            }
+            "dm_read" -> {
+                val by = s(o, "by") ?: return
+                val at = d(o, "at")?.toLong() ?: System.currentTimeMillis()
+                onDirectMessageRead?.invoke(by, at)
+            }
+            "followed" -> {
+                val by = o["by"] as? JsonObject ?: return
+                val id = s(by, "id") ?: return
+                onFollowed?.invoke(id, s(by, "name") ?: "Someone", s(by, "avatarUrl"))
             }
         }
     }

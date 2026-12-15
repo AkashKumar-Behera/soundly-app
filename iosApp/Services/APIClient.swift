@@ -562,23 +562,184 @@ final class APIClient {
         )
     }
 
-    func searchFriends(q: String) async throws -> [FriendUser] {
-        let o = try await callDict(method: "GET", path: "/api/friends/search?q=\(enc(q))")
-        let arr = (o["users"] as? [[String: Any]]) ?? []
+    func friends() async throws -> [FriendUser] {
+        let o = try await callDict(method: "GET", path: "/api/friends/")
+        let arr = (o["friends"] as? [[String: Any]]) ?? (o["users"] as? [[String: Any]]) ?? []
         return arr.compactMap { u in
             guard let id = str(u, "id") else { return nil }
             return FriendUser(
                 id: id,
                 name: str(u, "name") ?? "",
                 username: str(u, "username") ?? str(u, "handle") ?? "",
-                avatarUrl: str(u, "avatarUrl"),
-                following: boolVal(u, "following")
+                avatarUrl: str(u, "avatarUrl") ?? str(u, "avatar_url"),
+                following: boolVal(u, "following") || boolVal(u, "isFollowing")
+            )
+        }
+    }
+
+    func friendsNow() async throws -> [FriendActivity] {
+        let o = try await callDict(method: "GET", path: "/api/friends/now")
+        let arr = (o["friends"] as? [[String: Any]]) ?? []
+        return arr.compactMap { item in
+            guard let uid = str(item, "userId") else { return nil }
+            let sObj = item["song"] as? [String: Any]
+            let atMs = (item["at"] as? Double) ?? (item["at"] as? Int).map(Double.init)
+            return FriendActivity(
+                userId: uid,
+                name: str(item, "name") ?? "Friend",
+                avatarUrl: str(item, "avatarUrl") ?? str(item, "avatar_url"),
+                playing: boolVal(item, "playing"),
+                songTitle: sObj.flatMap { str($0, "title") },
+                songArtist: sObj.flatMap { str($0, "artist") },
+                songId: sObj.flatMap { str($0, "id") },
+                updatedAt: atMs != nil ? Date(timeIntervalSince1970: atMs! / 1000.0) : Date()
+            )
+        }
+    }
+
+    func searchFriends(q: String) async throws -> [FriendUser] {
+        let trimmed = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.count < 2 {
+            return try await friends()
+        }
+        let o = try await callDict(method: "GET", path: "/api/friends/search?q=\(enc(trimmed))")
+        let arr = (o["users"] as? [[String: Any]]) ?? (o["friends"] as? [[String: Any]]) ?? []
+        return arr.compactMap { u in
+            guard let id = str(u, "id") else { return nil }
+            return FriendUser(
+                id: id,
+                name: str(u, "name") ?? "",
+                username: str(u, "username") ?? str(u, "handle") ?? "",
+                avatarUrl: str(u, "avatarUrl") ?? str(u, "avatar_url"),
+                following: boolVal(u, "isFollowing") || boolVal(u, "following")
             )
         }
     }
 
     func setFollow(userId: String, follow: Bool) async throws {
-        _ = try await callDict(method: follow ? "PUT" : "DELETE", path: "/api/friends/\(userId)")
+        _ = try await callDict(method: follow ? "POST" : "DELETE", path: "/api/friends/\(userId)")
+    }
+
+    func friendProfile(userId: String) async throws -> FriendProfile? {
+        let root = try await callDict(method: "GET", path: "/api/friends/\(userId)/profile")
+        guard let u = root["user"] as? [String: Any] else { return nil }
+        let uid = str(u, "id") ?? userId
+        let uname = str(u, "name") ?? "Listener"
+        let uavatar = str(u, "avatarUrl") ?? str(u, "avatar_url")
+        let playlists: [FriendPlaylist] = ((root["playlists"] as? [[String: Any]]) ?? []).compactMap { p in
+            guard let pid = str(p, "id") else { return nil }
+            return FriendPlaylist(
+                id: pid,
+                name: str(p, "name") ?? "Playlist",
+                coverUrl: str(p, "coverUrl"),
+                songCount: intVal(p, "songCount") ?? 0
+            )
+        }
+        let topSongs = ((root["topSongs"] as? [[String: Any]]) ?? []).map(parseSong)
+        var nowPlaying: FriendActivity? = nil
+        if let np = root["nowPlaying"] as? [String: Any] {
+            let sObj = np["song"] as? [String: Any]
+            let atMs = (np["at"] as? Double) ?? (np["at"] as? Int).map(Double.init)
+            nowPlaying = FriendActivity(
+                userId: uid,
+                name: uname,
+                avatarUrl: uavatar,
+                playing: boolVal(np, "playing"),
+                songTitle: sObj.flatMap { str($0, "title") },
+                songArtist: sObj.flatMap { str($0, "artist") },
+                songId: sObj.flatMap { str($0, "id") },
+                updatedAt: atMs != nil ? Date(timeIntervalSince1970: atMs! / 1000.0) : Date()
+            )
+        }
+        return FriendProfile(
+            id: uid,
+            name: uname,
+            avatarUrl: uavatar,
+            isPro: boolVal(u, "pro") || boolVal(u, "isPro"),
+            followers: intVal(root, "followers") ?? 0,
+            following: intVal(root, "following") ?? 0,
+            isFollowing: boolVal(root, "isFollowing"),
+            followsYou: boolVal(root, "followsYou"),
+            canChat: boolVal(root, "canChat"),
+            playlists: playlists,
+            topSongs: topSongs,
+            nowPlaying: nowPlaying
+        )
+    }
+
+    func friendFollowList(userId: String, kind: String) async throws -> [FriendUser] {
+        let root = try await callDict(method: "GET", path: "/api/friends/\(userId)/\(kind)")
+        let arr = (root["users"] as? [[String: Any]]) ?? (root["friends"] as? [[String: Any]]) ?? []
+        return arr.compactMap { u in
+            guard let id = str(u, "id") else { return nil }
+            return FriendUser(
+                id: id,
+                name: str(u, "name") ?? "",
+                username: str(u, "username") ?? "",
+                avatarUrl: str(u, "avatarUrl") ?? str(u, "avatar_url"),
+                following: boolVal(u, "following") || boolVal(u, "isFollowing")
+            )
+        }
+    }
+
+    func parseDirectMessage(_ o: [String: Any]) -> DirectMessage? {
+        guard let id = str(o, "id") else { return nil }
+        let atMs = Int64((o["at"] as? Double) ?? (o["at"] as? Int).map(Double.init) ?? (Date().timeIntervalSince1970 * 1000))
+        let readAtVal: Int64?
+        if let d = o["readAt"] as? Double { readAtVal = Int64(d) }
+        else if let i = o["readAt"] as? Int { readAtVal = Int64(i) }
+        else { readAtVal = nil }
+        return DirectMessage(
+            id: id,
+            from: str(o, "from") ?? "",
+            to: str(o, "to") ?? "",
+            text: str(o, "text") ?? "",
+            at: atMs,
+            readAt: readAtVal
+        )
+    }
+
+    func chatsList() async throws -> [ChatThread] {
+        let root = try await callDict(method: "GET", path: "/api/chats")
+        let arr = (root["chats"] as? [[String: Any]]) ?? []
+        return arr.compactMap { item in
+            guard let u = item["user"] as? [String: Any], let uid = str(u, "id") else { return nil }
+            let last = item["last"] as? [String: Any]
+            let atMs = Int64((last?["at"] as? Double) ?? (last?["at"] as? Int).map(Double.init) ?? 0)
+            return ChatThread(
+                userId: uid,
+                userName: str(u, "name") ?? "Listener",
+                avatarUrl: str(u, "avatarUrl") ?? str(u, "avatar_url"),
+                lastText: last.flatMap { str($0, "text") } ?? "",
+                lastAt: atMs,
+                lastFromMe: last.map { boolVal($0, "fromMe") } ?? false,
+                unread: intVal(item, "unread") ?? 0
+            )
+        }
+    }
+
+    func chatsUnread() async throws -> Int {
+        let root = try await callDict(method: "GET", path: "/api/chats/unread")
+        return intVal(root, "count") ?? 0
+    }
+
+    func chatMessages(userId: String, before: Int64? = nil, limit: Int = 50) async throws -> [DirectMessage] {
+        var path = "/api/chats/\(userId)?limit=\(limit)"
+        if let before { path += "&before=\(before)" }
+        let root = try await callDict(method: "GET", path: path)
+        return ((root["messages"] as? [[String: Any]]) ?? []).compactMap(parseDirectMessage)
+    }
+
+    func sendDirectMessage(userId: String, text: String) async throws -> DirectMessage {
+        let root = try await callDict(method: "POST", path: "/api/chats/\(userId)", body: ["text": text])
+        guard let msgObj = root["message"] as? [String: Any], let msg = parseDirectMessage(msgObj) else {
+            throw APIError(code: -1, message: "Invalid message response")
+        }
+        return msg
+    }
+
+    func markChatRead(userId: String) async throws {
+        _ = try await callDict(method: "POST", path: "/api/chats/\(userId)/read")
     }
 
     // MARK: - Admin & Crash Reports

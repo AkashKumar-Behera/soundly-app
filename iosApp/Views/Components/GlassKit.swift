@@ -32,7 +32,7 @@ struct SoundlyGlassContainer<Content: View>: View {
 
 extension View {
     @ViewBuilder
-    func soundlyGlass<S: Shape>(in shape: S, interactive: Bool = true) -> some View {
+    func soundlyGlass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             if interactive {
                 self.glassEffect(.regular.interactive(), in: shape)
@@ -42,12 +42,12 @@ extension View {
         } else {
             self
                 .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(Color.white.opacity(0.10), lineWidth: 0.75))
+                .overlay(shape.stroke(Color.white.opacity(0.10), lineWidth: 0.75).allowsHitTesting(false))
         }
     }
 
     @ViewBuilder
-    func soundlyTintedGlass<S: Shape>(tint: Color, in shape: S, interactive: Bool = true) -> some View {
+    func soundlyTintedGlass<S: Shape>(tint: Color, in shape: S, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             if interactive {
                 self.glassEffect(.regular.tint(tint).interactive(), in: shape)
@@ -58,7 +58,7 @@ extension View {
             self
                 .background(.ultraThinMaterial, in: shape)
                 .background(tint, in: shape)
-                .overlay(shape.stroke(Color.white.opacity(0.12), lineWidth: 0.75))
+                .overlay(shape.stroke(Color.white.opacity(0.12), lineWidth: 0.75).allowsHitTesting(false))
         }
     }
 

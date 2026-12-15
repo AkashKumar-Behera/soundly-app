@@ -10,7 +10,14 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     }
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        return viewControllers.count > 1
+        guard gestureRecognizer === interactivePopGestureRecognizer else { return true }
+        guard viewControllers.count > 1 else { return false }
+        let location = gestureRecognizer.location(in: view)
+        return location.x < 36
+    }
+
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return false
     }
 }
 
@@ -68,21 +75,26 @@ struct RootShellView: View {
                 }
             }
 
-            // Floating Mini Player + Liquid Glass Tab Bar (sits right above home indicator)
+            // Floating Mini Player + Liquid Glass Tab Bar (sits above NavigationStack in z-order)
             if vm.navPath.isEmpty && !vm.showSignIn {
                 VStack(spacing: 8) {
-                    if let song = player.currentSong, !vm.showPlayer {
+                    if let song = player.currentSong {
                         MiniPlayerBar(song: song, namespace: playerNamespace, isSource: !vm.showPlayer)
-                            .transition(.opacity)
+                            .opacity(vm.showPlayer ? 0 : 1)
+                            .allowsHitTesting(!vm.showPlayer)
                     }
                     FloatingTabBar(namespace: tabNamespace)
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 2)
-            } else if let song = player.currentSong, !vm.showPlayer, !vm.showSignIn {
+                .zIndex(10)
+            } else if let song = player.currentSong, !vm.showSignIn {
                 MiniPlayerBar(song: song, namespace: playerNamespace, isSource: !vm.showPlayer)
+                    .opacity(vm.showPlayer ? 0 : 1)
+                    .allowsHitTesting(!vm.showPlayer)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 4)
+                    .zIndex(10)
             }
 
             // Snackbar Toast
@@ -109,6 +121,13 @@ struct RootShellView: View {
                 .padding(.bottom, vm.navPath.isEmpty ? 148 : 88)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+
+            // In-app social banner (DM / followed)
+            VStack {
+                SocialBannerOverlayView()
+                Spacer()
+            }
+            .zIndex(25)
 
             // Full-screen Now Playing Overlay
             if vm.showPlayer {
@@ -144,7 +163,7 @@ struct RootShellView: View {
                 .zIndex(60)
             }
         }
-        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: vm.showPlayer)
+        .animation(.interactiveSpring(response: 0.38, dampingFraction: 0.86), value: vm.showPlayer)
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: vm.activeActionSheet != nil)
         .animation(.easeInOut(duration: 0.25), value: vm.snack)
         // Global Sheets
@@ -250,6 +269,9 @@ struct RootShellView: View {
         case .about: AboutScreenView()
         case .pro: SoundlyProScreenView()
         case .admin: AdminPanelView()
+        case .friendProfile(let uid): FriendProfileView(userId: uid)
+        case .chats: ChatsListView()
+        case .chat(let uid, let name, let avatar): DirectChatView(peerId: uid, peerName: name, peerAvatar: avatar)
         }
     }
 }
@@ -269,13 +291,7 @@ struct FloatingTabBar: View {
                     let selected = vm.selectedTab == tab
                     Button {
                         Haptics.selection()
-                        if reduceMotion {
-                            vm.selectedTab = tab
-                        } else {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.80)) {
-                                vm.selectedTab = tab
-                            }
-                        }
+                        vm.selectedTab = tab
                         CrashReporter.shared.currentScreen = tab.rawValue
                     } label: {
                         VStack(spacing: 3) {
@@ -285,23 +301,26 @@ struct FloatingTabBar: View {
                                 .font(.system(size: 10, weight: selected ? .semibold : .medium))
                         }
                         .foregroundStyle(selected ? theme.accent : theme.onSurfaceMuted)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
                         .background {
                             if selected {
                                 Capsule()
                                     .fill(theme.accent.opacity(0.18))
                                     .matchedGeometryEffect(id: "tab_bubble", in: namespace)
                                     .soundlyGlassID("tab_bubble", in: namespace)
+                                    .allowsHitTesting(false)
                             }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ScalePressStyle())
                 }
             }
+            .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82), value: vm.selectedTab)
             .padding(.horizontal, 6)
             .padding(.vertical, 5)
-            .soundlyGlass(in: Capsule(), interactive: true)
+            .soundlyGlass(in: Capsule(), interactive: false)
         }
     }
 }
@@ -346,28 +365,47 @@ struct MiniPlayerBar: View {
     let isSource: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
-            CoverArtView(song: song, size: 46, cornerRadius: 11)
-                .matchedGeometryEffect(id: "player_cover", in: namespace, isSource: isSource)
+        HStack(spacing: 8) {
+            Button {
+                Haptics.light()
+                withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.86)) {
+                    vm.showPlayer = true
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    CoverArtView(song: song, size: 46, cornerRadius: 11)
+                        .matchedGeometryEffect(id: "player_cover", in: namespace, isSource: isSource)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(song.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(theme.onSurface)
-                    .lineLimit(1)
-                Text(player.remoteDeviceName.map { "Playing on \($0)" } ?? song.artist)
-                    .font(.system(size: 12))
-                    .foregroundStyle(player.remoteDeviceName != nil ? theme.accent : theme.onSurfaceMuted)
-                    .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(song.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .lineLimit(1)
+                            .matchedGeometryEffect(id: "player_title", in: namespace, isSource: isSource)
+                        Text(player.remoteDeviceName.map { "Playing on \($0)" } ?? song.artist)
+                            .font(.system(size: 12))
+                            .foregroundStyle(player.remoteDeviceName != nil ? theme.accent : theme.onSurfaceMuted)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
             }
-
-            Spacer(minLength: 4)
+            .buttonStyle(.plain)
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                    Haptics.medium()
+                    vm.showMiniPlayerMenu = true
+                }
+            )
 
             Button {
                 Haptics.light()
                 player.togglePlayPause()
             } label: {
                 MiniPlayerProgressRing(isLoading: player.isLoading, isPlaying: player.isPlaying)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
             }
             .buttonStyle(ScalePressStyle())
 
@@ -378,27 +416,22 @@ struct MiniPlayerBar: View {
                 Image(systemName: "forward.fill")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(theme.onSurface)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(ScalePressStyle())
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .soundlyGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            Haptics.light()
-            vm.showPlayer = true
-        }
-        .onLongPressGesture {
-            Haptics.medium()
-            vm.showMiniPlayerMenu = true
-        }
-        .gesture(
-            DragGesture(minimumDistance: 24)
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .soundlyGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18)
                 .onEnded { value in
                     if value.translation.height < -30 {
-                        vm.showPlayer = true
+                        withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.86)) {
+                            vm.showPlayer = true
+                        }
                     } else if value.translation.width < -45 {
                         player.next()
                     } else if value.translation.width > 45 {

@@ -58,42 +58,221 @@ import com.zemx.soundly.ui.theme.SoundlyTheme
 fun JamScreen(vm: AppVm, go: (String) -> Unit) {
     var inviteOpen by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
-    var membersOpen by remember { mutableStateOf(false) }
-    if (vm.chatOpen) JamChatSheet(vm) { vm.chatOpen = false }
+    var activeTab by remember { mutableStateOf(0) } // 0 = Queue, 1 = Chat, 2 = Members
+    var kickTarget by remember { mutableStateOf<JamMember?>(null) }
+    var chatDraft by remember { mutableStateOf("") }
     val ctx = LocalContext.current
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     ScrollTopEffect(vm, Routes.Jam, state)
     val jam = vm.jam
+    val isHost = jam != null && jam.hostId != null && jam.hostId == vm.user.id
     val link = "${vm.api.base}/room/${jam?.code.orEmpty()}"
+
+    androidx.compose.runtime.LaunchedEffect(activeTab, jam != null) {
+        vm.chatOpen = (jam != null && activeTab == 1)
+        if (activeTab == 1) vm.chatUnread = 0
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { vm.chatOpen = false }
+    }
+
     fun copy(label: String, text: String) {
         val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text)); vm.say("$label copied")
     }
+    val hostItems = if (jam != null && isHost) listOf(
+        MenuEntry(if (jam.locked) "Unlock room" else "Lock room", "lock", { vm.jamHostLock(!jam.locked) }),
+        MenuEntry(if (jam.hostOnlySkip) "Allow everyone to skip" else "Host-only skip", "skip_next", { vm.jamHostOnlySkip(!jam.hostOnlySkip) }),
+    ) else emptyList()
     val menu = if (jam == null) listOf(
         MenuEntry("Start a Jam", "play_circle", vm::createJam),
         MenuEntry("Jam notifications", "notifications", { go(Routes.Notifications) }),
-    ) else listOf(
+    ) else hostItems + listOf(
         MenuEntry("Copy code", "tag", { copy("Code", jam.code) }),
         MenuEntry("Copy invite", "link", { copy("Invite", "Join my Soundly room, let's listen together \uD83C\uDFA7\n$link") }),
         MenuEntry("Share invite", "share", { inviteOpen = true }),
-    ) + (if (JamChat.ENABLED) listOf(MenuEntry("Room chat" + (if (vm.chatUnread > 0) " (${vm.chatUnread} new)" else ""), "chat", { vm.chatOpen = true; vm.chatUnread = 0 })) else emptyList()) + listOf(
-        MenuEntry("Members (${jam.members.size.coerceAtLeast(1)})", "group", { membersOpen = true }),
         MenuEntry("Jam notifications", "notifications", { go(Routes.Notifications) }),
         MenuEntry("Leave Jam", "logout", vm::leaveJam),
     )
-    JamContent(
-        jam = jam, me = vm.user.name, error = vm.jamError, menu = menu, state = state,
-        onStart = vm::createJam, onInvite = { inviteOpen = true }, onLeave = vm::leaveJam, onAdd = { addOpen = true },
-        onPlay = vm::jamPlayQueue, onJoin = vm::joinJam,
-    )
+
+    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 180.dp)) {
+        item { LargeHeader("Jam", end = { MoreMenu("Jam options", menu) }) }
+        item {
+            Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                if (jam == null) {
+                    EmptyBlock(
+                        "group", "Listen together", "Start a Jam and everyone in it hears the same song at the same time. Share the code to invite friends.",
+                        "Start a Jam", vm::createJam,
+                    )
+                    if (vm.jamError != null) Txt(vm.jamError!!, ST.LabelMd, SC.Error)
+                    JoinField(onJoin = vm::joinJam)
+                } else {
+                    SessionCard(jam, vm.user.name, { inviteOpen = true }, vm::leaveJam)
+                    // Segmented Tabs: Queue | Chat | Members
+                    Row(
+                        Modifier.fillMaxWidth().clip(SS.Full).background(SC.Surface).padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val tabs = listOf(
+                            "Queue",
+                            if (vm.chatUnread > 0 && activeTab != 1) "Chat (${vm.chatUnread})" else "Chat",
+                            "Members (${jam.members.size.coerceAtLeast(1)})",
+                        )
+                        tabs.forEachIndexed { idx, label ->
+                            val selected = activeTab == idx
+                            Box(
+                                Modifier.weight(1f).heightIn(min = 40.dp).clip(SS.Full)
+                                    .background(if (selected) SC.Primary else androidx.compose.ui.graphics.Color.Transparent)
+                                    .tap({ activeTab = idx }, 0.96f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Txt(label, ST.LabelMd, if (selected) SC.OnPrimary else SC.OnSurfaceVariant, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (jam != null) {
+            when (activeTab) {
+                0 -> {
+                    item {
+                        Row(Modifier.padding(horizontal = 24.dp).padding(top = 20.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            SectionTitle("Shared queue")
+                            Box(Modifier.heightIn(min = 48.dp).tap({ addOpen = true }, 0.95f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { Txt("+ Add track", ST.LabelLg, SC.Primary) }
+                        }
+                    }
+                    items(jam.queue.size, contentType = { "song" }) { i ->
+                        val s = jam.queue[i]
+                        Column(Modifier.padding(horizontal = 24.dp)) {
+                            if (i > 0) Divider()
+                            SongRow(s, { vm.jamPlayQueue(i) }, subtitle = "${s.artist}${if (s.demo) " · Added by ${if (i % 2 == 0) "Maya" else "Akash"}" else ""}", active = i == jam.index) {
+                                Txt(formatTime(s.durationSec), ST.MonoSm, SC.OnSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                1 -> {
+                    item {
+                        Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (!vm.user.isPro && !vm.user.isAdmin) {
+                                Box(Modifier.fillMaxWidth().clip(SS.Lg).background(SC.Surface).padding(16.dp)) {
+                                    Txt("Jam chat is a Soundly Pro perk. Upgrade to send messages in Jam rooms.", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3)
+                                }
+                            }
+                            if (vm.chat.isEmpty()) {
+                                Txt("No messages yet. Say hi!", ST.BodyMd, SC.OnSurfaceVariant)
+                            } else {
+                                vm.chat.forEach { msg ->
+                                    if (msg.fromId == "system") {
+                                        Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
+                                            Txt(msg.text, ST.LabelSm, SC.OnSurfaceVariant)
+                                        }
+                                    } else {
+                                        val isMine = msg.fromId == vm.user.id || msg.fromName == vm.user.name
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+                                            verticalAlignment = Alignment.Bottom,
+                                        ) {
+                                            if (!isMine) {
+                                                Avatar(msg.fromName, msg.avatarUrl, Modifier.size(28.dp), hue = (msg.fromName.hashCode() and 0xffff) % 360)
+                                                Spacer(Modifier.width(8.dp))
+                                            }
+                                            Column(horizontalAlignment = if (isMine) Alignment.End else Alignment.Start) {
+                                                if (!isMine) Txt(msg.fromName, ST.LabelSm, SC.Primary)
+                                                Box(
+                                                    Modifier.clip(SS.Lg)
+                                                        .background(if (isMine) SC.Primary else SC.SurfaceHigh)
+                                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                ) {
+                                                    Txt(msg.text, ST.BodyMd, if (isMine) SC.OnPrimary else SC.OnSurface, maxLines = 10)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // Quick emoji reactions
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("🔥", "❤️", "🎵", "👏", "😂").forEach { emo ->
+                                    Box(
+                                        Modifier.clip(SS.Full).background(SC.Surface).tap({ vm.sendChat(emo, null) }).padding(horizontal = 12.dp, vertical = 6.dp),
+                                    ) { Txt(emo, ST.BodyMd) }
+                                }
+                            }
+                            // Input row
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier.weight(1f).heightIn(min = 46.dp).clip(SS.Full).background(SC.SurfaceHigh)
+                                        .border(1.dp, SC.OutlineVariant, SS.Full).padding(horizontal = 16.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (chatDraft.isEmpty()) Txt("Say something...", ST.BodyMd, SC.OnSurfaceVariant)
+                                    BasicTextField(chatDraft, { chatDraft = it }, singleLine = true, textStyle = ST.BodyMd.copy(color = SC.OnSurface), cursorBrush = SolidColor(SC.Primary), modifier = Modifier.fillMaxWidth())
+                                }
+                                Box(
+                                    Modifier.size(46.dp).clip(CircleShape).background(if (chatDraft.isNotBlank()) SC.Primary else SC.SurfaceHigh).tap({
+                                        val t = chatDraft.trim()
+                                        if (t.isNotEmpty()) { chatDraft = ""; vm.sendChat(t, null) }
+                                    }),
+                                    contentAlignment = Alignment.Center,
+                                ) { MIcon("send", 20.dp, if (chatDraft.isNotBlank()) SC.OnPrimary else SC.OnSurfaceVariant) }
+                            }
+                        }
+                    }
+                }
+                2 -> {
+                    val members = jam.members.ifEmpty { listOf(JamMember(vm.user.id, vm.user.name, vm.user.avatarUrl, vm.user.isPro)) }
+                    items(members.size, contentType = { "member" }) { i ->
+                        val m = members[i]
+                        val isMe = m.id == vm.user.id
+                        val isMemberHost = jam.hostId != null && jam.hostId == m.id
+                        Row(
+                            Modifier.padding(horizontal = 24.dp, vertical = 5.dp).fillMaxWidth().clip(SS.Lg).background(SC.Surface)
+                                .tap(if (!isMe && m.id.isNotBlank()) ({ go(Routes.friendProfile(m.id)) }) else null)
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(m.name, m.avatarUrl, Modifier.size(42.dp), hue = (m.name.hashCode() and 0xffff) % 360)
+                            Column(Modifier.weight(1f)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Txt(m.name, ST.TitleMd, maxLines = 1)
+                                    if (isMe) Txt("(you)", ST.LabelSm, SC.OnSurfaceVariant)
+                                    if (isMemberHost) Txt("👑 Host", ST.LabelSm, SC.Primary)
+                                    if (m.isPro) Txt("PRO", ST.LabelSm, SC.Primary)
+                                }
+                            }
+                            if (isHost && !isMe) {
+                                Pill("Kick", { kickTarget = m }, kind = 2, height = 34.dp, hPad = 12.dp, textStyle = ST.LabelSm)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (inviteOpen) InviteSheet(vm, jam?.code ?: "", onDismiss = { inviteOpen = false })
     if (addOpen) AddTrackSheet(vm, onDismiss = { addOpen = false })
-    if (membersOpen && jam != null) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { membersOpen = false }, containerColor = SC.SurfaceHigh, shape = SS.Xl,
-        title = { Txt("In this Jam", ST.HeadlineMd) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { jam.members.ifEmpty { listOf(JamMember("me", vm.user.name)) }.forEachIndexed { i, m -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Avatar(m.name, null, Modifier.size(40.dp), hue = 150 + i * 90); Txt(if (m.name == vm.user.name) "${m.name} (you)" else m.name, ST.TitleMd) } } } },
-        confirmButton = { Txt("Close", ST.LabelLg, SC.Primary, Modifier.tap({ membersOpen = false }, 0.95f).padding(12.dp)) },
-    )
+    kickTarget?.let { target ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { kickTarget = null }, containerColor = SC.SurfaceHigh, shape = SS.Xl,
+            title = { Txt("Remove ${target.name}?", ST.HeadlineMd) },
+            text = { Txt("They will be disconnected from this Jam room.", ST.BodyMd, SC.OnSurfaceVariant) },
+            confirmButton = {
+                Txt("Kick", ST.LabelLg, SC.Error, Modifier.tap({
+                    vm.jamKickMember(target.id)
+                    kickTarget = null
+                }, 0.95f).padding(12.dp))
+            },
+            dismissButton = {
+                Txt("Cancel", ST.LabelLg, SC.OnSurfaceVariant, Modifier.tap({ kickTarget = null }, 0.95f).padding(12.dp))
+            },
+        )
+    }
 }
 
 @Composable

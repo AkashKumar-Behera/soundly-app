@@ -101,8 +101,21 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var signInError by mutableStateOf<String?>(null)
     private var pairJob: Job? = null
 
+    val chatRepo = com.zemx.soundly.data.ChatRepository(api)
+    val devices = com.zemx.soundly.player.DeviceLink(viewModelScope, api, session, player)
+
     init {
         player.autoplay = session.autoplay
+        devices.onDirectMessage = { msgObj, fromObj ->
+            val shouldNotify = chatRepo.onIncomingDm(user.id, msgObj, fromObj)
+            if (shouldNotify) {
+                val sender = fromObj?.let { api.jsonStr(it, "name") } ?: "Friend"
+                val text = api.jsonStr(msgObj, "text") ?: "New message"
+                Notifier.post(getApplication(), Notifier.CH_JAM, sender.hashCode(), sender, text)
+            }
+        }
+        devices.onDirectMessageRead = { by, at -> chatRepo.onIncomingRead(by, at) }
+        devices.onFollowed = { id, name, avatar -> chatRepo.onIncomingFollowed(id, name, avatar) }
         viewModelScope.launch {
             token.collect { t ->
                 if (t != null) loadAll() else resetToDemo()
@@ -135,7 +148,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         pls?.let { playlists = it; homePlaylists = it.take(8) }
         safe { api.categoriesFull() }?.let { categories = it }
         launchMoods()
-        if (Friends.ENABLED) safe { api.friendsNow() }?.let { friendsNow = it }
+        if (Friends.ENABLED) {
+            safe { api.friendsNow() }?.let { friendsNow = it }
+            viewModelScope.launch { chatRepo.refreshUnread() }
+        }
         safe { api.history(20) }?.let { history = it }
         safe { api.artists() }?.let { artists = it }
         query = ""; searchSongs = emptyList(); ytResults = emptyList()
@@ -512,7 +528,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
     val updateRequired get() = update?.required(BuildConfig.VERSION_CODE) == true
 
-    val devices = com.zemx.soundly.player.DeviceLink(viewModelScope, api, session, player)
+
     var devicesOpen by mutableStateOf(false)
     init {
         devices.onFriendState = { uid, name, st ->
@@ -596,10 +612,34 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     private fun onChatMessage(o: kotlinx.serialization.json.JsonObject) {
-        val from = api.jsonObj(o["from"]) ?: return
-        val m = com.zemx.soundly.ui.screens.ChatMessage(api.jsonStr(o, "id") ?: return, api.jsonStr(from, "id") ?: "", api.jsonStr(from, "name") ?: "", api.jsonStr(o, "text") ?: "", api.jsonObj(o["track"])?.let(api::jamTrack), System.currentTimeMillis())
+        val from = api.jsonObj(o["from"])
+        val fromId = api.jsonStr(o, "userId") ?: from?.let { api.jsonStr(it, "id") } ?: ""
+        val fromName = api.jsonStr(o, "name") ?: from?.let { api.jsonStr(it, "name") } ?: "Listener"
+        val avatar = api.jsonStr(o, "avatarUrl") ?: from?.let { api.jsonStr(it, "avatarUrl") }
+        val atMs = (o["at"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toLong() ?: System.currentTimeMillis()
+        val m = com.zemx.soundly.ui.screens.ChatMessage(
+            id = api.jsonStr(o, "id") ?: java.util.UUID.randomUUID().toString(),
+            fromId = fromId,
+            fromName = fromName,
+            text = api.jsonStr(o, "text") ?: "",
+            song = api.jsonObj(o["track"])?.let(api::jamTrack),
+            at = atMs,
+            avatarUrl = avatar,
+        )
         chat = (chat + m).takeLast(200)
-        if (!chatOpen && m.fromName != user.name) chatUnread++
+        if (!chatOpen && m.fromId != user.id && m.fromName != user.name) chatUnread++
+    }
+
+    fun jamHostLock(locked: Boolean) {
+        socket?.send(buildJsonObject { put("type", "host_lock"); put("locked", locked) }.toString())
+    }
+
+    fun jamHostOnlySkip(enabled: Boolean) {
+        socket?.send(buildJsonObject { put("type", "host_only_skip"); put("enabled", enabled) }.toString())
+    }
+
+    fun jamKickMember(userId: String) {
+        socket?.send(buildJsonObject { put("type", "host_kick"); put("userId", userId) }.toString())
     }
 
     /** A home-screen shortcut waiting for the shell to open its page. */
@@ -734,21 +774,43 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
-            "error" -> if (api.jsonStr(o, "error") == "pro_required") say("Jam chat is for Pro members only")
+            "room_meta" -> {
+                jam = jam?.copy(
+                    hostId = api.jsonStr(o, "hostId"),
+                    locked = api.jsonBool(o, "locked"),
+                    hostOnlySkip = api.jsonBool(o, "hostOnlySkip"),
+                    maxMembers = api.jsonInt(o, "maxMembers") ?: 5,
+                )
+            }
+            "error" -> when (api.jsonStr(o, "error")) {
+                "pro_required" -> say("Pro membership required for this action")
+                "host_only_skip" -> say("Only the host can skip tracks")
+                "kicked" -> { say("You were removed from the Jam by the host"); leaveJam() }
+                else -> api.jsonStr(o, "error")?.let { say(it) }
+            }
             "pong" -> {
                 val server = (o["serverNow"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toLong() ?: return
                 jamClockOffset = server - System.currentTimeMillis()
             }
             "members" -> {
                 val m = api.jsonArr(o["members"]).orEmpty().mapNotNull { api.jsonObj(it) }.map {
-                    JamMember(api.jsonStr(it, "id") ?: "", api.jsonStr(it, "name") ?: "", api.jsonStr(it, "avatarUrl"))
+                    JamMember(api.jsonStr(it, "id") ?: "", api.jsonStr(it, "name") ?: "", api.jsonStr(it, "avatarUrl"), api.jsonBool(it, "isPro"))
                 }
                 val before = jam?.members.orEmpty()
                 jam = jam?.copy(members = m)
-                val joined = m.filter { n -> before.none { it.id == n.id } && n.name != user.name }
+                val joined = m.filter { n -> before.none { it.id == n.id } && n.id != user.id }
+                val left = before.filter { p -> m.none { it.id == p.id } && p.id != user.id }
                 if (before.isNotEmpty() && joined.isNotEmpty()) {
+                    joined.forEach { jn ->
+                        chat = (chat + com.zemx.soundly.ui.screens.ChatMessage("sys-j-${jn.id}-${System.nanoTime()}", "system", "System", "${jn.name} joined the Jam", null, System.currentTimeMillis())).takeLast(200)
+                    }
                     say("${joined.first().name} joined the Jam")
                     if (session.flag("jam_join")) Notifier.post(getApplication(), Notifier.CH_JAM, 21, "Jam", "${joined.first().name} joined your Jam")
+                }
+                if (before.isNotEmpty() && left.isNotEmpty()) {
+                    left.forEach { lf ->
+                        chat = (chat + com.zemx.soundly.ui.screens.ChatMessage("sys-l-${lf.id}-${System.nanoTime()}", "system", "System", "${lf.name} left the Jam", null, System.currentTimeMillis())).takeLast(200)
+                    }
                 }
             }
             "state" -> {

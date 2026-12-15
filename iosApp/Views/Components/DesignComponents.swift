@@ -32,6 +32,7 @@ extension View {
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(Color.white.opacity(0.06), lineWidth: 0.75)
+                    .allowsHitTesting(false)
             )
     }
 }
@@ -43,7 +44,8 @@ struct ScalePressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1.0)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1.0)
+            .opacity(configuration.isPressed ? 0.82 : 1.0)
             .animation(.spring(response: 0.22, dampingFraction: 0.75), value: configuration.isPressed)
     }
 }
@@ -75,18 +77,28 @@ final class ImageDiskCache {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    func loadImage(url: URL, targetSize: CGSize) async -> UIImage? {
+    func cachedImage(url: URL, targetSize: CGSize) -> UIImage? {
         let maxPixel = Int(max(targetSize.width, targetSize.height) * UIScreen.main.scale)
+        let memKey = "\(url.absoluteString)#\(maxPixel)" as NSString
+        return memory.object(forKey: memKey)
+    }
+
+    func loadImage(url: URL, targetSize: CGSize) async -> UIImage? {
+        let scale = await MainActor.run { UIScreen.main.scale }
+        let maxPixel = max(64, Int(max(targetSize.width, targetSize.height) * scale))
         let memKey = "\(url.absoluteString)#\(maxPixel)" as NSString
         if let hit = memory.object(forKey: memKey) {
             return hit
         }
 
         let fileURL = diskDir.appendingPathComponent(diskKey(for: url))
-        if let data = try? Data(contentsOf: fileURL),
-           let decoded = downsample(data: data, maxPixelSize: max(64, maxPixel)) {
-            memory.setObject(decoded, forKey: memKey)
-            return decoded
+        let diskDecoded: UIImage? = await Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self, let data = try? Data(contentsOf: fileURL) else { return nil }
+            return self.downsample(data: data, maxPixelSize: maxPixel)
+        }.value
+        if let diskDecoded {
+            memory.setObject(diskDecoded, forKey: memKey)
+            return diskDecoded
         }
 
         var req = URLRequest(url: url)
@@ -97,13 +109,17 @@ final class ImageDiskCache {
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let decoded = downsample(data: data, maxPixelSize: max(64, maxPixel)) else {
+              (200...299).contains(http.statusCode) else {
             return nil
         }
 
-        try? data.write(to: fileURL, options: .atomic)
-        memory.setObject(decoded, forKey: memKey)
+        let decoded: UIImage? = await Task.detached(priority: .userInitiated) { [weak self] in
+            try? data.write(to: fileURL, options: .atomic)
+            return self?.downsample(data: data, maxPixelSize: maxPixel)
+        }.value
+        if let decoded {
+            memory.setObject(decoded, forKey: memKey)
+        }
         return decoded
     }
 
@@ -124,7 +140,17 @@ final class ImageDiskCache {
 struct CachedImage: View {
     let url: URL?
     let size: CGSize
-    @State private var image: UIImage? = nil
+    @State private var image: UIImage?
+
+    init(url: URL?, size: CGSize) {
+        self.url = url
+        self.size = size
+        if let url, let cached = ImageDiskCache.shared.cachedImage(url: url, targetSize: size) {
+            _image = State(initialValue: cached)
+        } else {
+            _image = State(initialValue: nil)
+        }
+    }
 
     var body: some View {
         Group {
@@ -138,6 +164,10 @@ struct CachedImage: View {
         }
         .task(id: url) {
             guard let url else { image = nil; return }
+            if let cached = ImageDiskCache.shared.cachedImage(url: url, targetSize: size) {
+                image = cached
+                return
+            }
             image = await ImageDiskCache.shared.loadImage(url: url, targetSize: size)
         }
     }
@@ -317,19 +347,22 @@ struct SongRowView: View {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(theme.onSurfaceMuted)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ScalePressStyle())
         }
         .contentShape(Rectangle())
         .onTapGesture {
             Haptics.light()
             onTap()
         }
-        .onLongPressGesture {
-            Haptics.light()
-            onMore()
-        }
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                Haptics.light()
+                onMore()
+            }
+        )
         .padding(.vertical, 4)
     }
 }
@@ -348,8 +381,9 @@ struct PageHeaderView: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(theme.onSurface)
-                    .frame(width: 40, height: 40)
-                    .soundlyGlass(in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+                    .soundlyGlass(in: Circle(), interactive: false)
             }
             .buttonStyle(ScalePressStyle())
 
@@ -430,5 +464,6 @@ struct AmbientGlowBackdrop: View {
         }
         .drawingGroup()
         .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }

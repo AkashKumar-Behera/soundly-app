@@ -44,6 +44,8 @@ final class AudioPlayerService: ObservableObject {
     @Published var lastPlaybackError: String? = nil
 
     var remoteIntercept: ((String, Double) -> Bool)?
+    var onUserAction: ((String, Double) -> Void)?
+    var onStateChanged: (() -> Void)?
     var onSongChanged: ((Song) -> Void)?
 
     private let player = AVPlayer()
@@ -173,9 +175,11 @@ final class AudioPlayerService: ObservableObject {
                     self.isLoading = false
                     self.loadTimeoutTask?.cancel()
                     self.updateNowPlayingInfo()
+                    self.onStateChanged?()
                 case .paused:
                     self.isPlaying = false
                     self.updateNowPlayingInfo()
+                    self.onStateChanged?()
                 case .waitingToPlayAtSpecifiedRate:
                     break
                 @unknown default:
@@ -206,6 +210,8 @@ final class AudioPlayerService: ObservableObject {
         self.currentIndex = min(max(0, startIndex), songs.count - 1)
         self.sourceLabel = source
         loadCurrentTrack()
+        onUserAction?("play", 0)
+        onStateChanged?()
     }
 
     func playSingle(_ song: Song, source: String = "Soundly") {
@@ -216,6 +222,8 @@ final class AudioPlayerService: ObservableObject {
         guard queue.indices.contains(index) else { return }
         currentIndex = index
         loadCurrentTrack()
+        onUserAction?("jump:\(index)", 0)
+        onStateChanged?()
     }
 
     func playNext(_ song: Song) {
@@ -254,15 +262,21 @@ final class AudioPlayerService: ObservableObject {
         player.pause()
         isPlaying = false
         updateNowPlayingInfo()
+        onUserAction?("pause", progressState.currentTime)
+        onStateChanged?()
     }
 
     func resume() {
         if currentSong == nil, !queue.isEmpty {
             loadCurrentTrack()
+            onUserAction?("resume", progressState.currentTime)
+            onStateChanged?()
             return
         }
         player.play()
         updateNowPlayingInfo()
+        onUserAction?("resume", progressState.currentTime)
+        onStateChanged?()
     }
 
     func setPlayingLocal(_ play: Bool) {
@@ -272,6 +286,7 @@ final class AudioPlayerService: ObservableObject {
 
     func next() {
         if remoteIntercept?("next", 0) == true { return }
+        onUserAction?("next", progressState.currentTime)
         nextLocal()
     }
 
@@ -321,6 +336,7 @@ final class AudioPlayerService: ObservableObject {
     func seek(to seconds: Double) {
         if remoteIntercept?("seek", seconds) == true { return }
         seekLocal(to: seconds)
+        onUserAction?("seek", seconds)
     }
 
     func seekLocal(to seconds: Double) {

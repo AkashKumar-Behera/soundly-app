@@ -618,7 +618,9 @@ struct DevicesSheetView: View {
 // MARK: - 11. Friends Sheet
 
 struct FriendsSheetView: View {
+    @EnvironmentObject var vm: AppViewModel
     @EnvironmentObject var theme: ThemeManager
+    @ObservedObject var chat = ChatService.shared
     @State private var query = ""
     @State private var users: [FriendUser] = []
 
@@ -626,7 +628,26 @@ struct FriendsSheetView: View {
         ZStack {
             theme.background.ignoresSafeArea()
             VStack(spacing: 14) {
-                Text("Friends").font(.system(size: 20, weight: .bold)).foregroundStyle(theme.onSurface).padding(.top, 16)
+                HStack {
+                    Text("Friends")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                    Spacer()
+                    Button {
+                        vm.showFriendsSheet = false
+                        vm.navigate(to: .chats)
+                    } label: {
+                        Text(chat.unreadCount > 0 ? "Chats (\(chat.unreadCount))" : "Chats")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(chat.unreadCount > 0 ? theme.onAccent : theme.onSurface)
+                            .padding(.horizontal, 14)
+                            .frame(height: 36)
+                            .background(chat.unreadCount > 0 ? theme.accent : theme.surfaceContainerHigh, in: Capsule())
+                    }
+                    .buttonStyle(ScalePressStyle())
+                }
+                .padding(.top, 16)
+
                 TextField("Search people on Soundly...", text: $query)
                     .foregroundStyle(theme.onSurface)
                     .padding(12).liquidGlass(cornerRadius: 14)
@@ -637,21 +658,37 @@ struct FriendsSheetView: View {
                     VStack(spacing: 8) {
                         ForEach(Array(users.enumerated()), id: \.element.id) { idx, u in
                             HStack(spacing: 12) {
-                                AvatarView(name: u.name, urlString: u.avatarUrl, size: 42)
-                                VStack(alignment: .leading) {
-                                    Text(u.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.onSurface)
-                                    Text("@\(u.username)").font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted)
+                                Button {
+                                    vm.showFriendsSheet = false
+                                    vm.navigate(to: .friendProfile(u.id))
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        AvatarView(name: u.name, urlString: u.avatarUrl, size: 42)
+                                        VStack(alignment: .leading) {
+                                            Text(u.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.onSurface)
+                                            if !u.username.isEmpty {
+                                                Text("@\(u.username)").font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted)
+                                            }
+                                        }
+                                        Spacer()
+                                    }
+                                    .contentShape(Rectangle())
                                 }
-                                Spacer()
-                                Button(u.following ? "Following" : "Follow") {
+                                .buttonStyle(.plain)
+
+                                Button {
                                     let next = !u.following
                                     users[idx].following = next
                                     Task { try? await APIClient.shared.setFollow(userId: u.id, follow: next) }
+                                } label: {
+                                    Text(u.following ? "Following" : "Follow")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(u.following ? theme.onSurface : theme.onAccent)
+                                        .padding(.horizontal, 14)
+                                        .frame(height: 36)
+                                        .background(u.following ? theme.surfaceContainerHigh : theme.accent, in: Capsule())
                                 }
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(u.following ? theme.onSurface : theme.onAccent)
-                                .padding(.horizontal, 14).padding(.vertical, 7)
-                                .background(u.following ? theme.surfaceContainerHigh : theme.accent, in: Capsule())
+                                .buttonStyle(ScalePressStyle())
                             }
                             .padding(10).liquidGlass(cornerRadius: 14)
                         }
@@ -659,6 +696,10 @@ struct FriendsSheetView: View {
                 }
             }
             .padding(.horizontal, 20)
+        }
+        .task {
+            users = (try? await APIClient.shared.friends()) ?? []
+            await chat.refreshUnread()
         }
     }
 }

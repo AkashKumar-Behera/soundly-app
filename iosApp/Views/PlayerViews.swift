@@ -11,49 +11,85 @@ struct PlayerOverlayView: View {
 
     @State private var dragOffset: CGFloat = 0
 
-    var body: some View {
-        ZStack {
-            // Dynamic album-art glow backdrop
-            theme.background.ignoresSafeArea()
-            RadialGradient(
-                colors: [theme.ambientGlow.opacity(0.36), Color.clear],
-                center: .top,
-                startRadius: 30,
-                endRadius: 420
-            )
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 0.7), value: theme.activeSongHue)
-
-            if vm.showLyrics {
-                LyricsOverlayContent()
-                    .transition(.opacity)
-            } else {
-                nowPlayingContent
-            }
+    private func closePlayer() {
+        Haptics.light()
+        withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.86)) {
+            dragOffset = 0
+            vm.showPlayer = false
         }
-        .offset(y: max(0, dragOffset))
-        .gesture(
-            DragGesture(minimumDistance: 20)
-                .onChanged { value in
-                    if value.translation.height > 0 {
-                        dragOffset = value.translation.height
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let screenH = max(1, geo.size.height)
+            let progress = min(1.0, max(0.0, dragOffset / screenH))
+            let cardScale = reduceMotion ? 1.0 : (1.0 - progress * 0.08)
+            let cardRadius = reduceMotion ? 0.0 : (progress * 36.0)
+
+            ZStack {
+                Color.black
+                    .opacity(0.65 * (1.0 - progress))
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+
+                ZStack {
+                    // Dynamic album-art glow backdrop
+                    theme.background.ignoresSafeArea()
+                    RadialGradient(
+                        colors: [theme.ambientGlow.opacity(0.36), Color.clear],
+                        center: .top,
+                        startRadius: 30,
+                        endRadius: 420
+                    )
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .animation(.easeInOut(duration: 0.7), value: theme.activeSongHue)
+
+                    if vm.showLyrics {
+                        LyricsOverlayContent()
+                            .transition(.opacity)
+                    } else {
+                        nowPlayingContent
                     }
                 }
-                .onEnded { value in
-                    if value.translation.height > 120 {
-                        if vm.showLyrics {
-                            vm.showLyrics = false
+                .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
+                .scaleEffect(cardScale, anchor: .center)
+                .offset(y: max(0, dragOffset))
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 14)
+                    .onChanged { value in
+                        let dy = value.translation.height
+                        let dx = value.translation.width
+                        guard dy > 0, abs(dy) > abs(dx) else { return }
+                        dragOffset = dy
+                    }
+                    .onEnded { value in
+                        let dy = value.translation.height
+                        let dx = value.translation.width
+                        let velocityY = value.predictedEndTranslation.height - dy
+                        if dy > screenH * 0.25 || (dy > 40 && velocityY > 240) {
+                            if vm.showLyrics {
+                                withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.86)) {
+                                    vm.showLyrics = false
+                                    dragOffset = 0
+                                }
+                            } else {
+                                closePlayer()
+                            }
+                        } else if dy < -60 && abs(dy) > abs(dx) && !vm.showLyrics {
+                            withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.86)) {
+                                dragOffset = 0
+                            }
+                            vm.showQueue = true
                         } else {
-                            vm.showPlayer = false
+                            withAnimation(.interactiveSpring(response: 0.38, dampingFraction: 0.86)) {
+                                dragOffset = 0
+                            }
                         }
-                    } else if value.translation.height < -60 && !vm.showLyrics {
-                        vm.showQueue = true
                     }
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                        dragOffset = 0
-                    }
-                }
-        )
+            )
+        }
         .sheet(isPresented: $vm.showQueue) {
             QueueSheetView()
                 .presentationDetents([.medium, .large])
@@ -67,14 +103,14 @@ struct PlayerOverlayView: View {
             // Top bar
             HStack {
                 Button {
-                    Haptics.light()
-                    vm.showPlayer = false
+                    closePlayer()
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(theme.onSurface)
-                        .frame(width: 40, height: 40)
-                        .liquidGlass(cornerRadius: 20)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                        .liquidGlass(cornerRadius: 22)
                 }
                 .buttonStyle(ScalePressStyle())
 
@@ -98,8 +134,9 @@ struct PlayerOverlayView: View {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(theme.onSurface)
-                        .frame(width: 40, height: 40)
-                        .liquidGlass(cornerRadius: 20)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                        .liquidGlass(cornerRadius: 22)
                 }
                 .buttonStyle(ScalePressStyle())
             }
@@ -111,7 +148,6 @@ struct PlayerOverlayView: View {
             // Album Artwork
             CoverArtView(song: song, size: 300, cornerRadius: 28)
                 .matchedGeometryEffect(id: "player_cover", in: namespace, isSource: vm.showPlayer)
-                .shadow(color: theme.ambientGlow.opacity(0.32), radius: 28, y: 14)
 
             Spacer(minLength: 4)
 
@@ -122,6 +158,7 @@ struct PlayerOverlayView: View {
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(theme.onSurface)
                         .lineLimit(1)
+                        .matchedGeometryEffect(id: "player_title", in: namespace, isSource: vm.showPlayer)
                     Text(song?.artist ?? "")
                         .font(.system(size: 15))
                         .foregroundStyle(theme.onSurfaceMuted)

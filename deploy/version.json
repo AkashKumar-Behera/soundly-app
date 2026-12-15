@@ -1,0 +1,16 @@
+{
+  "versionCode": 6,
+  "versionName": "1.5",
+  "minVersionCode": 5,
+  "apkUrl": "https://soundly.zemx.in/app/soundly-1.5.apk",
+  "ipaUrl": "https://soundly.zemx.in/apps",
+  "sha256": "da2853e09d49edae5640bc33b05bd70d7b2c37c89d9923a716b67863c264f627",
+  "notes": "Update to get new Friend Profiles, Direct Chat, improved Jam UI & iOS-Android sync!",
+  "changes": [
+    "Friend Profiles: view followers, public playlists, top songs & live listening",
+    "Direct 1-on-1 Chat with followed friends + unread badges",
+    "Improved Jam Chat & Members sheets on Android and iOS",
+    "iOS-Android cross-device Jam, Device Link & Friends sync fixes",
+    "Smoother Now Playing exit animation & reliable bottom nav/buttons on iOS"
+  ]
+}

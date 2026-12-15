@@ -74,7 +74,7 @@ data class UserInfo(
     val canRequestDirect: Boolean = false, val dailyLimit: Int = 0, val requestsToday: Int = 0, val isPro: Boolean = false, val proUntil: String? = null,
 ) { val isAdmin get() = role == "admin" }
 
-data class JamMember(val id: String, val name: String, val avatarUrl: String? = null)
+data class JamMember(val id: String, val name: String, val avatarUrl: String? = null, val isPro: Boolean = false)
 
 data class JamState(
     val code: String,
@@ -83,6 +83,10 @@ data class JamState(
     val index: Int,
     val playing: Boolean,
     val connected: Boolean,
+    val hostId: String? = null,
+    val locked: Boolean = false,
+    val hostOnlySkip: Boolean = false,
+    val maxMembers: Int = 5,
 )
 
 @androidx.compose.runtime.Immutable
