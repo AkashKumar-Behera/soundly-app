@@ -165,6 +165,10 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    func say(_ text: String) {
+        toast(text)
+    }
+
     func navigate(to route: AppRoute) {
         navPath.append(route)
     }

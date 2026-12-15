@@ -138,6 +138,8 @@ final class ThemeManager: ObservableObject {
         }
     }
 
+    var surfaceHigh: Color { surfaceContainerHigh }
+
     var onSurface: Color { Color(hex: "#F5F1EC") }
     var onSurfaceMuted: Color { Color(hex: "#A8A29E") }
     var outline: Color { Color(hex: "#322E2A") }
