@@ -230,13 +230,15 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
                         }
                     }
                 }
-                // Floating Mini Player + translucent Bottom Nav overlaid above scrolling content (no hard clipping strip)
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                    BottomChrome(
-                        ui, vm.player, navRoute, !land,
-                        { vm.playerOpen = true }, vm.player::toggle, vm.player::next, onNav = go,
-                        onSleep = { vm.sleepOpen = true }, onDevices = { vm.devicesOpen = true },
-                    )
+                // Floating Mini Player + translucent Bottom Nav overlaid above scrolling content (hidden on DirectChat so input bar is usable)
+                if (navRoute?.startsWith("chat/") != true) {
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        BottomChrome(
+                            ui, vm.player, navRoute, !land,
+                            { vm.playerOpen = true }, vm.player::toggle, vm.player::next, onNav = go,
+                            onSleep = { vm.sleepOpen = true }, onDevices = { vm.devicesOpen = true },
+                        )
+                    }
                 }
             }
         }

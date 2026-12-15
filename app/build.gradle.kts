@@ -19,8 +19,8 @@ android {
         applicationId = "com.zemx.soundly"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.5.1"
         buildConfigField("String", "API_BASE", "\"https://soundly.zemx.in\"")
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${localProps.getProperty("spotify.clientId", "")}\"")
         buildConfigField("String", "SPOTIFY_CLIENT_SECRET", "\"${localProps.getProperty("spotify.clientSecret", "")}\"")
