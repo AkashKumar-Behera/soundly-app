@@ -1,137 +1,612 @@
 import SwiftUI
 
-struct FloatingMiniPlayer: View {
-    @ObservedObject var player: AudioPlayerService
-    let onOpen: () -> Void
+// MARK: - Full-Screen Player Overlay (Now Playing + Lyrics + Queue)
+
+struct PlayerOverlayView: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @EnvironmentObject var player: AudioPlayerService
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let namespace: Namespace.ID
+
+    @State private var dragOffset: CGFloat = 0
 
     var body: some View {
-        if let song = player.currentSong {
-            HStack(spacing: 12) {
-                AsyncImage(url: APIClient.shared.thumbURL(for: song)) { img in
-                    img.resizable().scaledToFill()
-                } placeholder: {
-                    RoundedRectangle(cornerRadius: 10).fill(Color.gray.opacity(0.25))
-                }
-                .frame(width: 46, height: 46)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+        ZStack {
+            // Dynamic album-art glow backdrop
+            theme.background.ignoresSafeArea()
+            RadialGradient(
+                colors: [theme.ambientGlow.opacity(0.36), Color.clear],
+                center: .top,
+                startRadius: 30,
+                endRadius: 420
+            )
+            .ignoresSafeArea()
+            .animation(.easeInOut(duration: 0.7), value: theme.activeSongHue)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(song.title).font(.subheadline.bold()).foregroundColor(.white).lineLimit(1)
-                    Text(song.artist).font(.caption).foregroundColor(.secondary).lineLimit(1)
+            if vm.showLyrics {
+                LyricsOverlayContent()
+                    .transition(.opacity)
+            } else {
+                nowPlayingContent
+            }
+        }
+        .offset(y: max(0, dragOffset))
+        .gesture(
+            DragGesture(minimumDistance: 20)
+                .onChanged { value in
+                    if !vm.showLyrics && value.translation.height > 0 {
+                        dragOffset = value.translation.height
+                    }
+                }
+                .onEnded { value in
+                    if value.translation.height > 120 {
+                        vm.showPlayer = false
+                    } else if value.translation.height < -60 && !vm.showLyrics {
+                        vm.showQueue = true
+                    }
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                        dragOffset = 0
+                    }
+                }
+        )
+        .sheet(isPresented: $vm.showQueue) {
+            QueueSheetView()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    private var nowPlayingContent: some View {
+        let song = player.currentSong
+        return VStack(spacing: 18) {
+            // Top bar
+            HStack {
+                Button {
+                    Haptics.light()
+                    vm.showPlayer = false
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(theme.onSurface)
+                        .frame(width: 40, height: 40)
+                        .liquidGlass(cornerRadius: 20)
+                }
+                .buttonStyle(ScalePressStyle())
+
+                Spacer()
+
+                VStack(spacing: 2) {
+                    Text(player.remoteDeviceName.map { "Playing on \($0)" } ?? "Playing from \(player.sourceLabel)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.onSurface)
+                        .lineLimit(1)
+                    Text(theme.preset == .dynamic ? "Dynamic colour · \(theme.dynamicTintName)" : "Soundly")
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.onSurfaceMuted)
+                }
+
+                Spacer()
+
+                Button {
+                    if let song { vm.openOptions(for: song, fromPlayer: true) }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(theme.onSurface)
+                        .frame(width: 40, height: 40)
+                        .liquidGlass(cornerRadius: 20)
+                }
+                .buttonStyle(ScalePressStyle())
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 8)
+
+            Spacer(minLength: 4)
+
+            // Album Artwork
+            CoverArtView(song: song, size: 300, cornerRadius: 28)
+                .matchedGeometryEffect(id: "player_cover", in: namespace)
+                .shadow(color: theme.ambientGlow.opacity(0.32), radius: 28, y: 14)
+
+            Spacer(minLength: 4)
+
+            // Track Info + Like
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(song?.title ?? "Nothing playing")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                        .lineLimit(1)
+                    Text(song?.artist ?? "")
+                        .font(.system(size: 15))
+                        .foregroundStyle(theme.onSurfaceMuted)
+                        .lineLimit(1)
                 }
                 Spacer()
-                Button(action: { player.togglePlayPause() }) {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.title3)
-                        .foregroundColor(SoundlyGreen)
-                        .frame(width: 36, height: 36)
-                        .background(SoundlyGreen.opacity(0.15))
-                        .clipShape(Circle())
-                }
-                Button(action: { player.next() }) {
-                    Image(systemName: "forward.end.fill")
-                        .foregroundColor(.white)
+                if let song {
+                    Button {
+                        vm.toggleLike(song)
+                    } label: {
+                        let liked = vm.isLiked(song)
+                        Image(systemName: liked ? "heart.fill" : "heart")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(liked ? theme.accent : theme.onSurfaceMuted)
+                            .frame(width: 46, height: 46)
+                            .liquidGlass(cornerRadius: 23)
+                    }
+                    .buttonStyle(ScalePressStyle())
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(SoundlySurface.opacity(0.96))
-            .clipShape(RoundedRectangle(cornerRadius: 22))
-            .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
-            .onTapGesture(perform: onOpen)
+            .padding(.horizontal, 26)
+
+            // Playback error banner + Request button if YouTube failed
+            if let err = player.lastPlaybackError {
+                HStack(spacing: 10) {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    if SessionStore.shared.showRequestButton, let s = song, s.isYouTube, let vid = s.ytVideoId {
+                        Button("Request") {
+                            let yt = YtResult(youtubeId: vid, title: s.title, channel: s.artist, durationSec: s.durationSec, thumbnail: "", songId: nil, requestStatus: nil)
+                            vm.requestYouTubeSong(yt)
+                        }
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(theme.onAccent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(theme.accent, in: Capsule())
+                    }
+                }
+                .padding(.horizontal, 26)
+            }
+
+            // Seek Slider & Mono Timestamps
+            VStack(spacing: 6) {
+                Slider(
+                    value: Binding(
+                        get: { player.currentTime },
+                        set: { player.seek(to: $0) }
+                    ),
+                    in: 0...max(1, player.duration)
+                )
+                .tint(theme.accent)
+
+                HStack {
+                    Text(formatTime(Int(player.currentTime)))
+                    Spacer()
+                    Text(formatTime(Int(player.duration)))
+                }
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundStyle(theme.onSurfaceMuted)
+            }
+            .padding(.horizontal, 26)
+
+            // Transport Controls (Morphing Play/Pause)
+            HStack(spacing: 22) {
+                Button {
+                    Haptics.light()
+                    player.previous()
+                } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                        .frame(width: 56, height: 56)
+                        .liquidGlass(cornerRadius: 22)
+                }
+                .buttonStyle(ScalePressStyle())
+
+                Button {
+                    Haptics.medium()
+                    player.togglePlayPause()
+                } label: {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: player.isPlaying ? 20 : 34, style: .continuous)
+                            .fill(theme.accent)
+                            .frame(width: player.isPlaying ? 72 : 84, height: 64)
+                            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.72), value: player.isPlaying)
+                        if player.isLoading {
+                            ProgressView().tint(theme.onAccent)
+                        } else {
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 26, weight: .bold))
+                                .foregroundStyle(theme.onAccent)
+                        }
+                    }
+                }
+                .buttonStyle(ScalePressStyle())
+
+                Button {
+                    Haptics.light()
+                    player.next()
+                } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                        .frame(width: 56, height: 56)
+                        .liquidGlass(cornerRadius: 22)
+                }
+                .buttonStyle(ScalePressStyle())
+            }
+
+            // Shuffle & Repeat Split Row
+            HStack(spacing: 12) {
+                Button {
+                    Haptics.light()
+                    player.shuffle.toggle()
+                } label: {
+                    Label("Shuffle", systemImage: "shuffle")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(player.shuffle ? theme.onAccent : theme.onSurface)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(player.shuffle ? theme.accent : theme.surfaceContainer.opacity(0.7), in: Capsule())
+                }
+                .buttonStyle(ScalePressStyle())
+
+                Button {
+                    Haptics.light()
+                    player.cycleRepeat()
+                } label: {
+                    let label = player.repeatMode == 2 ? "Repeat one" : "Repeat"
+                    let icon = player.repeatMode == 2 ? "repeat.1" : "repeat"
+                    Label(label, systemImage: icon)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(player.repeatMode > 0 ? theme.onAccent : theme.onSurface)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(player.repeatMode > 0 ? theme.accent : theme.surfaceContainer.opacity(0.7), in: Capsule())
+                }
+                .buttonStyle(ScalePressStyle())
+            }
+            .padding(.horizontal, 26)
+
+            // Karaoke Vocal/Music Mix Card (when active)
+            if vm.karaoke.on {
+                VStack(spacing: 6) {
+                    HStack {
+                        Text("Music")
+                        Spacer()
+                        Text(vm.karaoke.loading ? "Loading karaoke…" : "Karaoke Mix")
+                            .foregroundStyle(theme.accent)
+                        Spacer()
+                        Text("Vocals")
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.onSurfaceMuted)
+                    Slider(value: $vm.karaoke.mix, in: -1...1)
+                        .tint(theme.accent)
+                }
+                .padding(12)
+                .liquidGlass(cornerRadius: 16)
+                .padding(.horizontal, 26)
+            }
+
+            // Bottom Pill Toolbar
+            HStack(spacing: 0) {
+                toolbarBtn("quote.bubble") { vm.showLyrics = true }
+                toolbarBtn("list.bullet") { vm.showQueue = true }
+                if vm.karaoke.status == "done" || vm.karaoke.canRequest {
+                    toolbarBtn("mic.fill", active: vm.karaoke.on) { vm.toggleKaraoke() }
+                }
+                toolbarBtn("moon.zzz", active: player.sleepTimerEnd != nil || player.sleepAtEndOfSong) { vm.showSleepSheet = true }
+                if let song {
+                    ShareLink(item: "\(APIClient.shared.baseURL)/s/song/\(song.id)") {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                }
+                toolbarBtn("airplayaudio", active: player.remoteDeviceName != nil) { vm.showDevicesSheet = true }
+            }
+            .padding(.horizontal, 8)
+            .liquidGlass(cornerRadius: 24, opacity: 0.78)
+            .padding(.horizontal, 22)
+            .padding(.bottom, 14)
+        }
+    }
+
+    private func toolbarBtn(_ icon: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(active ? theme.accent : theme.onSurface)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Lyrics Screen Overlay
+
+struct LyricsOverlayContent: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @EnvironmentObject var player: AudioPlayerService
+
+    private var activeIndex: Int? {
+        guard vm.lyrics.synced else { return nil }
+        var lastMatch: Int? = nil
+        for (idx, line) in vm.lyrics.lines.enumerated() {
+            if let t = line.timeSec, t <= player.currentTime + 0.25 {
+                lastMatch = idx
+            }
+        }
+        return lastMatch
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Button {
+                    vm.showLyrics = false
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(theme.onSurface)
+                        .frame(width: 40, height: 40)
+                        .liquidGlass(cornerRadius: 20)
+                }
+
+                CoverArtView(song: player.currentSong, size: 36, cornerRadius: 8)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(player.currentSong?.title ?? "")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                        .lineLimit(1)
+                    Text(player.currentSong?.artist ?? "")
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.onSurfaceMuted)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Button {
+                    if let s = player.currentSong { vm.openOptions(for: s, fromPlayer: true) }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(theme.onSurface)
+                        .frame(width: 40, height: 40)
+                        .liquidGlass(cornerRadius: 20)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+
+            if vm.lyricsLoading {
+                Spacer()
+                ProgressView("Loading lyrics…")
+                    .tint(theme.accent)
+                    .foregroundStyle(theme.onSurfaceMuted)
+                Spacer()
+            } else if !vm.lyrics.found || vm.lyrics.lines.isEmpty {
+                Spacer()
+                EmptyStateView(icon: "quote.bubble", title: "No lyrics yet", message: "No lyrics for this song yet.")
+                Spacer()
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            ForEach(Array(vm.lyrics.lines.enumerated()), id: \.element.id) { idx, line in
+                                let isActive = activeIndex == idx
+                                Text(line.text)
+                                    .font(.system(size: isActive ? 26 : 21, weight: isActive ? .bold : .semibold))
+                                    .foregroundStyle(isActive ? theme.onSurface : theme.onSurfaceMuted.opacity(0.65))
+                                    .scaleEffect(isActive ? 1.02 : 1.0, anchor: .leading)
+                                    .animation(.easeInOut(duration: 0.25), value: isActive)
+                                    .id(idx)
+                                    .onTapGesture {
+                                        if let t = line.timeSec {
+                                            Haptics.light()
+                                            player.seek(to: t)
+                                        }
+                                    }
+                            }
+                        }
+                        .padding(.horizontal, 26)
+                        .padding(.vertical, 32)
+                    }
+                    .onChange(of: activeIndex) { newIdx in
+                        if let newIdx {
+                            withAnimation(.easeInOut(duration: 0.35)) {
+                                proxy.scrollTo(newIdx, anchor: .center)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom Controls
+            VStack(spacing: 10) {
+                Slider(
+                    value: Binding(get: { player.currentTime }, set: { player.seek(to: $0) }),
+                    in: 0...max(1, player.duration)
+                )
+                .tint(theme.accent)
+
+                HStack {
+                    let fullText = vm.lyrics.lines.map(\.text).joined(separator: "\n")
+                    ShareLink(item: fullText) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 18))
+                            .foregroundStyle(theme.onSurface)
+                            .frame(width: 44, height: 44)
+                            .liquidGlass(cornerRadius: 22)
+                    }
+                    Spacer()
+                    Button {
+                        Haptics.light()
+                        player.togglePlayPause()
+                    } label: {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(theme.onAccent)
+                            .frame(width: 64, height: 52)
+                            .background(theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    Spacer()
+                    Button {
+                        vm.showLyrics = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 18))
+                            .foregroundStyle(theme.onSurface)
+                            .frame(width: 44, height: 44)
+                            .liquidGlass(cornerRadius: 22)
+                    }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 16)
         }
     }
 }
 
-struct FullPlayerView: View {
-    @ObservedObject var vm: AppViewModel
-    @State private var showQueue = false
-    @State private var showLyrics = false
+// MARK: - Queue Sheet
+
+struct QueueSheetView: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @EnvironmentObject var player: AudioPlayerService
 
     var body: some View {
-        VStack(spacing: 22) {
-            Capsule().fill(Color.secondary.opacity(0.4)).frame(width: 40, height: 5).padding(.top, 12)
-            if let song = vm.player.currentSong {
-                AsyncImage(url: APIClient.shared.thumbURL(for: song)) { img in
-                    img.resizable().scaledToFill()
-                } placeholder: {
-                    RoundedRectangle(cornerRadius: 24).fill(SoundlySurface)
-                }
-                .frame(width: 280, height: 280)
-                .clipShape(RoundedRectangle(cornerRadius: 24))
-
-                VStack(spacing: 4) {
-                    Text(song.title).font(.title2.bold()).foregroundColor(.white).lineLimit(2).multilineTextAlignment(.center)
-                    Text(song.artist).font(.subheadline).foregroundColor(.secondary)
-                }
-
-                Slider(
-                    value: Binding(
-                        get: { vm.player.positionSec },
-                        set: { vm.player.seek(to: $0) }
-                    ),
-                    in: 0...max(vm.player.durationSec, 1)
-                )
-                .tint(SoundlyGreen)
-                .padding(.horizontal, 24)
-
-                HStack(spacing: 36) {
-                    Button(action: { vm.player.previous() }) {
-                        Image(systemName: "backward.end.fill").font(.title).foregroundColor(.white)
-                    }
-                    Button(action: { vm.player.togglePlayPause() }) {
-                        Image(systemName: vm.player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 62))
-                            .foregroundColor(SoundlyGreen)
-                    }
-                    Button(action: { vm.player.next() }) {
-                        Image(systemName: "forward.end.fill").font(.title).foregroundColor(.white)
+        ZStack {
+            theme.background.ignoresSafeArea()
+            VStack(spacing: 12) {
+                HStack {
+                    Text("Up next")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                    Spacer()
+                    if !player.upNext.isEmpty {
+                        Button("Clear") {
+                            player.clearUpNext()
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.accent)
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
 
-                HStack(spacing: 24) {
-                    Button { showLyrics = true; Task { await vm.loadLyricsForCurrent() } } label: {
-                        Label("Lyrics", systemImage: "quote.bubble")
-                    }
-                    Button { showQueue = true } label: {
-                        Label("Queue (\(vm.player.queue.count))", systemImage: "list.bullet")
-                    }
-                }
-                .foregroundColor(.white)
-            }
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(SoundlyGraphite.ignoresSafeArea())
-        .sheet(isPresented: $showQueue) {
-            NavigationStack {
-                List(Array(vm.player.queue.enumerated()), id: \.element.id) { idx, s in
-                    Button {
-                        vm.player.play(songs: vm.player.queue, startIndex: idx)
-                        showQueue = false
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(s.title).foregroundColor(idx == vm.player.currentIndex ? SoundlyGreen : .white)
-                                Text(s.artist).font(.caption).foregroundColor(.secondary)
-                            }
-                            Spacer()
+                if let cur = player.currentSong {
+                    HStack(spacing: 12) {
+                        CoverArtView(song: cur, size: 46, cornerRadius: 10)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Now playing")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(theme.accent)
+                            Text(cur.title)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(theme.onSurface)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Button {
+                            player.togglePlayPause()
+                        } label: {
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .foregroundStyle(theme.onSurface)
+                                .frame(width: 38, height: 38)
+                                .liquidGlass(cornerRadius: 19)
                         }
                     }
+                    .padding(12)
+                    .liquidGlass(cornerRadius: 16)
+                    .padding(.horizontal, 20)
                 }
-                .navigationTitle("Up Next")
+
+                if player.upNext.isEmpty {
+                    EmptyStateView(icon: "list.bullet", title: "Queue is empty", message: "Nothing queued after this song.")
+                } else {
+                    List {
+                        ForEach(Array(player.upNext.enumerated()), id: \.element.id) { idx, song in
+                            SongRowView(song: song) {
+                                player.jumpTo(index: player.currentIndex + 1 + idx)
+                            } onMore: {
+                                vm.openOptions(for: song)
+                            }
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                        }
+                        .onDelete { offsets in
+                            for o in offsets.sorted(by: >) {
+                                player.removeFromQueue(at: o)
+                            }
+                        }
+                        .onMove { from, to in
+                            player.moveInQueue(from: from, to: to)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                }
             }
         }
-        .sheet(isPresented: $showLyrics) {
-            NavigationStack {
-                ScrollView {
-                    Text(vm.lyricsText ?? "No lyrics available for this track.")
-                        .foregroundColor(.white)
-                        .padding(20)
+    }
+}
+
+// MARK: - MiniPlayer Long-Press Menu Sheet
+
+struct MiniPlayerMenuSheetView: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @EnvironmentObject var player: AudioPlayerService
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            theme.background.ignoresSafeArea()
+            VStack(spacing: 10) {
+                Text("Playback controls")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(theme.onSurface)
+                    .padding(.top, 14)
+
+                menuRow(icon: "shuffle", title: player.shuffle ? "Shuffle: On" : "Shuffle: Off") {
+                    player.shuffle.toggle()
+                    dismiss()
                 }
-                .background(SoundlyGraphite.ignoresSafeArea())
-                .navigationTitle("Lyrics")
+                menuRow(icon: player.repeatMode == 2 ? "repeat.1" : "repeat", title: "Repeat: \(player.repeatMode == 0 ? "Off" : (player.repeatMode == 1 ? "All" : "One"))") {
+                    player.cycleRepeat()
+                    dismiss()
+                }
+                menuRow(icon: "moon.zzz", title: "Sleep timer") {
+                    dismiss()
+                    vm.showSleepSheet = true
+                }
+                menuRow(icon: "airplayaudio", title: "Connect to a device") {
+                    dismiss()
+                    vm.showDevicesSheet = true
+                }
+                Spacer()
             }
+            .padding(.horizontal, 20)
         }
+    }
+
+    private func menuRow(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 18))
+                    .foregroundStyle(theme.accent)
+                    .frame(width: 28)
+                Text(title)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(theme.onSurface)
+                Spacer()
+            }
+            .padding(14)
+            .liquidGlass(cornerRadius: 16)
+        }
+        .buttonStyle(ScalePressStyle())
     }
 }

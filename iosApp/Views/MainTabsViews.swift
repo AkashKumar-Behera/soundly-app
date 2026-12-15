@@ -1,147 +1,1072 @@
 import SwiftUI
 
-struct HomeView: View {
-    @ObservedObject var vm: AppViewModel
-    let onOpenProfile: () -> Void
+// MARK: - 1. Home Tab
+
+struct HomeTabView: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @EnvironmentObject var player: AudioPlayerService
+    @ObservedObject var deviceLink = DeviceLinkService.shared
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if vm.user == nil {
-                        LoginCardView(vm: vm)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 26) {
+                // Header
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(vm.greeting)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(theme.onSurfaceMuted)
+                        Text(vm.user.firstName)
+                            .font(.system(size: 30, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
                     }
-                    if !vm.songs.isEmpty {
-                        Text("Recently Added").font(.title3.bold()).foregroundColor(.white)
-                        LazyVStack(spacing: 10) {
-                            ForEach(Array(vm.songs.enumerated()), id: \.element.id) { idx, song in
-                                SongRowView(song: song, showRequest: false, onPlay: {
-                                    vm.player.play(songs: vm.songs, startIndex: idx)
-                                }, onRequest: {})
-                            }
-                        }
+                    Spacer()
+                    Button {
+                        Haptics.light()
+                        vm.navigate(to: .profile)
+                    } label: {
+                        AvatarView(name: vm.user.name, urlString: vm.user.avatarUrl, size: 44)
                     }
+                    .buttonStyle(ScalePressStyle())
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 120)
-            }
-            .background(SoundlyGraphite.ignoresSafeArea())
-            .navigationTitle("Soundly")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: onOpenProfile) {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.title2)
-                            .foregroundColor(SoundlyGreen)
-                    }
-                }
-            }
-        }
-    }
-}
+                .padding(.horizontal, 22)
+                .padding(.top, 12)
 
-struct SearchView: View {
-    @ObservedObject var vm: AppViewModel
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 12) {
-                HStack {
-                    TextField("Search songs & YouTube", text: $vm.searchQuery)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { Task { await vm.performSearch() } }
-                    Button("Go") { Task { await vm.performSearch() } }
-                        .buttonStyle(.borderedProminent)
-                        .tint(SoundlyGreen)
-                }
-                .padding(.horizontal, 16)
-
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(Array(vm.searchResults.enumerated()), id: \.element.id) { idx, song in
-                            SongRowView(
-                                song: song,
-                                showRequest: vm.showRequestButton && song.isYouTube,
-                                onPlay: { vm.player.play(songs: vm.searchResults, startIndex: idx) },
-                                onRequest: { vm.requestSong(song) }
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 120)
-                }
-            }
-            .background(SoundlyGraphite.ignoresSafeArea())
-            .navigationTitle("Search")
-        }
-    }
-}
-
-struct LibraryView: View {
-    @ObservedObject var vm: AppViewModel
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section("Playlists") {
-                    ForEach(vm.playlists) { pl in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(pl.name).font(.headline)
-                            Text("\(pl.songCount) songs").font(.caption).foregroundColor(.secondary)
-                        }
-                    }
-                }
-                Section("Song Requests") {
-                    if vm.requests.isEmpty {
-                        Text("No requests yet").foregroundColor(.secondary)
-                    } else {
-                        ForEach(vm.requests) { r in
+                // Wrapped Banner
+                if let year = vm.wrappedYear {
+                    Button {
+                        vm.navigate(to: .wrapped)
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(theme.onAccent)
+                                .frame(width: 44, height: 44)
+                                .background(theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(r.title).font(.headline)
-                                Text("\(r.channel) · \(r.status)").font(.caption).foregroundColor(.secondary)
+                                Text("Your \(String(year)) Wrapped")
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(theme.onSurface)
+                                Text("See your top songs, artists & listening persona")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(theme.onSurfaceMuted)
                             }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(theme.onSurfaceMuted)
+                        }
+                        .padding(14)
+                        .liquidGlass(cornerRadius: 20)
+                    }
+                    .buttonStyle(ScalePressStyle())
+                    .padding(.horizontal, 22)
+                }
+
+                // Quick Access 2-Column Grid
+                quickAccessGrid
+                    .padding(.horizontal, 22)
+
+                // Because you played A
+                if let simA = vm.similarA, !simA.songs.isEmpty {
+                    songShelf(title: "Because you played \(simA.seed.title)", songs: simA.songs)
+                }
+
+                // Recently Played
+                if !vm.recent.isEmpty {
+                    songShelf(title: "Recently played", songs: vm.recent, actionTitle: "See all") {
+                        vm.navigate(to: .history)
+                    }
+                }
+
+                // Because you played B
+                if let simB = vm.similarB, !simB.songs.isEmpty {
+                    songShelf(title: "Because you played \(simB.seed.title)", songs: simB.songs)
+                }
+
+                // Mixes for now
+                if !vm.moodMixes.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Mixes for now")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
+                            .padding(.horizontal, 22)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 14) {
+                                ForEach(vm.moodMixes) { mix in
+                                    Button {
+                                        Haptics.light()
+                                        player.play(songs: mix.songs, startIndex: 0, source: mix.title)
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            PlaylistMosaicCover(
+                                                covers: mix.songs.prefix(4).filter { $0.hasThumb }.map(\.id),
+                                                hue: mix.hue,
+                                                size: 148,
+                                                cornerRadius: 20
+                                            )
+                                            Text(mix.title)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(theme.onSurface)
+                                                .lineLimit(1)
+                                            Text("\(mix.songs.count) songs")
+                                                .font(.system(size: 12, design: .monospaced))
+                                                .foregroundStyle(theme.onSurfaceMuted)
+                                        }
+                                        .frame(width: 148)
+                                    }
+                                    .buttonStyle(ScalePressStyle())
+                                }
+                            }
+                            .padding(.horizontal, 22)
                         }
                     }
                 }
+
+                // Made for you (Playlists)
+                if !vm.playlists.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("Made for you")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(theme.onSurface)
+                            Spacer()
+                            Button("See all") { vm.selectedTab = .library }
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(theme.accent)
+                        }
+                        .padding(.horizontal, 22)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 14) {
+                                ForEach(vm.playlists) { pl in
+                                    Button {
+                                        vm.navigate(to: .playlist(id: pl.id))
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            PlaylistMosaicCover(covers: pl.covers, hue: pl.hue, size: 148, cornerRadius: 20)
+                                            Text(pl.title)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(theme.onSurface)
+                                                .lineLimit(1)
+                                            Text(pl.description.isEmpty ? "\(pl.songCount) songs" : pl.description)
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(theme.onSurfaceMuted)
+                                                .lineLimit(1)
+                                        }
+                                        .frame(width: 148)
+                                    }
+                                    .buttonStyle(ScalePressStyle())
+                                }
+                            }
+                            .padding(.horizontal, 22)
+                        }
+                    }
+                }
+
+                // Friends listening now
+                if !deviceLink.friendsNow.isEmpty {
+                    FriendsListeningPanelView(friends: deviceLink.friendsNow)
+                        .padding(.horizontal, 22)
+                }
+
+                // Recently added
+                if !vm.recentlyAdded.isEmpty {
+                    songShelf(title: "Recently added", songs: vm.recentlyAdded)
+                }
+
+                if !vm.isLoadingHome && vm.recent.isEmpty && vm.recentlyAdded.isEmpty {
+                    EmptyStateView(
+                        icon: "music.note.house",
+                        title: "Your library is empty",
+                        message: "Search for songs or request tracks from YouTube to get started.",
+                        buttonTitle: "Explore Search"
+                    ) {
+                        vm.selectedTab = .search
+                    }
+                }
             }
-            .scrollContentBackground(.hidden)
-            .background(SoundlyGraphite.ignoresSafeArea())
-            .navigationTitle("Library")
+            .padding(.bottom, 165)
+        }
+        .refreshable {
+            await vm.refreshAll()
+        }
+    }
+
+    private var quickAccessGrid: some View {
+        let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+        return LazyVGrid(columns: cols, spacing: 10) {
+            Button {
+                vm.navigate(to: .playlist(id: "liked"))
+            } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        LinearGradient(colors: [Color(hex: "#FF6B4A"), Color(hex: "#D9385A")], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 52, height: 52)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                    Text("Liked Songs")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.onSurface)
+                        .lineLimit(2)
+                    Spacer(minLength: 4)
+                }
+                .padding(6)
+                .liquidGlass(cornerRadius: 16)
+            }
+            .buttonStyle(ScalePressStyle())
+
+            ForEach(vm.playlists.prefix(5)) { pl in
+                Button {
+                    vm.navigate(to: .playlist(id: pl.id))
+                } label: {
+                    HStack(spacing: 10) {
+                        PlaylistMosaicCover(covers: pl.covers, hue: pl.hue, size: 52, cornerRadius: 12)
+                        Text(pl.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .lineLimit(2)
+                        Spacer(minLength: 4)
+                    }
+                    .padding(6)
+                    .liquidGlass(cornerRadius: 16)
+                }
+                .buttonStyle(ScalePressStyle())
+            }
+        }
+    }
+
+    private func songShelf(title: String, songs: [Song], actionTitle: String? = nil, action: (() -> Void)? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(theme.onSurface)
+                    .lineLimit(1)
+                Spacer()
+                if let actionTitle, let action {
+                    Button(actionTitle, action: action)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.accent)
+                }
+            }
+            .padding(.horizontal, 22)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(Array(songs.enumerated()), id: \.element.id) { idx, song in
+                        VStack(alignment: .leading, spacing: 8) {
+                            CoverArtView(song: song, size: 144, cornerRadius: 20)
+                            Text(song.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(theme.onSurface)
+                                .lineLimit(1)
+                            Text(song.artist)
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.onSurfaceMuted)
+                                .lineLimit(1)
+                        }
+                        .frame(width: 144)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            Haptics.light()
+                            player.play(songs: songs, startIndex: idx, source: title)
+                        }
+                        .onLongPressGesture {
+                            Haptics.medium()
+                            vm.openOptions(for: song)
+                        }
+                    }
+                }
+                .padding(.horizontal, 22)
+            }
         }
     }
 }
 
-struct SongRowView: View {
-    let song: Song
-    let showRequest: Bool
-    let onPlay: () -> Void
-    let onRequest: () -> Void
+struct FriendsListeningPanelView: View {
+    @EnvironmentObject var theme: ThemeManager
+    let friends: [FriendActivity]
 
     var body: some View {
-        HStack(spacing: 12) {
-            AsyncImage(url: APIClient.shared.thumbURL(for: song)) { img in
-                img.resizable().scaledToFill()
-            } placeholder: {
-                RoundedRectangle(cornerRadius: 10).fill(SoundlySurface)
-            }
-            .frame(width: 48, height: 48)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Friends listening now")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(theme.onSurface)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(song.title).font(.subheadline.bold()).foregroundColor(.white).lineLimit(1)
-                Text(song.artist).font(.caption).foregroundColor(.secondary).lineLimit(1)
-            }
-            Spacer()
-            if showRequest {
-                Button("Request", action: onRequest)
-                    .font(.caption.bold())
-                    .buttonStyle(.bordered)
-                    .tint(SoundlyGreen)
+            VStack(spacing: 10) {
+                ForEach(friends) { f in
+                    HStack(spacing: 12) {
+                        AvatarView(name: f.name, urlString: f.avatarUrl, size: 42)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(f.name)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(theme.onSurface)
+                            if let t = f.songTitle {
+                                Text("\(t) · \(f.songArtist ?? "")")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                                    .lineLimit(1)
+                            } else {
+                                Text("Online")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                            }
+                        }
+                        Spacer()
+                        if f.playing {
+                            Image(systemName: "waveform")
+                                .foregroundStyle(theme.accent)
+                        }
+                    }
+                    .padding(12)
+                    .liquidGlass(cornerRadius: 16)
+                }
             }
         }
-        .padding(10)
-        .background(SoundlySurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .onTapGesture(perform: onPlay)
+    }
+}
+
+// MARK: - 2. Search Tab
+
+struct SearchTabView: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @EnvironmentObject var player: AudioPlayerService
+    @ObservedObject var session = SessionStore.shared
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                // Header
+                HStack {
+                    Text("Search")
+                        .font(.system(size: 32, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                    Spacer()
+                    Button {
+                        vm.navigate(to: .requests)
+                    } label: {
+                        Image(systemName: "text.badge.checkmark")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .frame(width: 40, height: 40)
+                            .liquidGlass(cornerRadius: 20)
+                    }
+                    Menu {
+                        Button("Clear recent searches") { session.searchHistory = [] }
+                        Button("My requests") { vm.navigate(to: .requests) }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .frame(width: 40, height: 40)
+                            .liquidGlass(cornerRadius: 20)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 12)
+
+                // Search Field
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(theme.onSurfaceMuted)
+                    TextField("Songs, artists, or YouTube...", text: Binding(
+                        get: { vm.searchQuery },
+                        set: { vm.updateSearch($0) }
+                    ))
+                    .foregroundStyle(theme.onSurface)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit {
+                        vm.recordSearchHistory(vm.searchQuery)
+                    }
+                    if !vm.searchQuery.isEmpty {
+                        Button {
+                            vm.updateSearch("")
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(theme.onSurfaceMuted)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .liquidGlass(cornerRadius: 18)
+                .padding(.horizontal, 22)
+
+                if vm.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    idleSearchContent
+                } else {
+                    activeSearchContent
+                }
+            }
+            .padding(.bottom, 165)
+        }
+    }
+
+    private var idleSearchContent: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            if !session.searchHistory.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Recent searches")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
+                        Spacer()
+                        Button("Clear all") { session.searchHistory = [] }
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(theme.accent)
+                    }
+                    ForEach(session.searchHistory, id: \.self) { term in
+                        HStack {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .foregroundStyle(theme.onSurfaceMuted)
+                            Text(term)
+                                .font(.system(size: 15))
+                                .foregroundStyle(theme.onSurface)
+                            Spacer()
+                            Button {
+                                session.searchHistory.removeAll { $0 == term }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            vm.updateSearch(term)
+                        }
+                    }
+                }
+                .padding(.horizontal, 22)
+            }
+
+            if !vm.categories.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Browse genres")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                        .padding(.horizontal, 22)
+
+                    let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+                    LazyVGrid(columns: cols, spacing: 12) {
+                        ForEach(vm.categories) { cat in
+                            Button {
+                                vm.navigate(to: .category(label: cat.label, hue: cat.hue))
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Circle()
+                                        .fill(Color(hue: Double(cat.hue) / 360.0, saturation: 0.7, brightness: 0.85))
+                                        .frame(width: 10, height: 10)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(cat.label)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(theme.onSurface)
+                                            .lineLimit(1)
+                                        Text("\(cat.count) songs")
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .foregroundStyle(theme.onSurfaceMuted)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(theme.onSurfaceMuted)
+                                }
+                                .padding(14)
+                                .liquidGlass(cornerRadius: 16)
+                            }
+                            .buttonStyle(ScalePressStyle())
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                }
+            }
+        }
+    }
+
+    private var activeSearchContent: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if !vm.suggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(vm.suggestions.prefix(6), id: \.self) { sug in
+                            Button {
+                                vm.updateSearch(sug)
+                                vm.recordSearchHistory(sug)
+                            } label: {
+                                Label(sug, systemImage: "magnifyingglass")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(theme.onSurface)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .liquidGlass(cornerRadius: 14)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                }
+            }
+
+            // Library Matches
+            VStack(alignment: .leading, spacing: 10) {
+                Text("In your library")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(theme.onSurface)
+                if vm.searchSongs.isEmpty {
+                    Text("No songs match that yet.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(theme.onSurfaceMuted)
+                } else {
+                    ForEach(Array(vm.searchSongs.enumerated()), id: \.element.id) { idx, song in
+                        SongRowView(song: song, subtitle: "\(song.artist) · Song") {
+                            vm.recordSearchHistory(vm.searchQuery)
+                            player.play(songs: vm.searchSongs, startIndex: idx, source: "Search")
+                        } onMore: {
+                            vm.openOptions(for: song)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 22)
+
+            // YouTube Results
+            if vm.isLive {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("More from YouTube")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
+                        if vm.ytLoading {
+                            ProgressView().tint(theme.accent).scaleEffect(0.8)
+                        }
+                    }
+
+                    if let err = vm.ytError {
+                        Text(err)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.red.opacity(0.85))
+                    } else if !vm.ytLoading && vm.ytResults.isEmpty {
+                        Text("YouTube found nothing for “\(vm.searchQuery)”.")
+                            .font(.system(size: 14))
+                            .foregroundStyle(theme.onSurfaceMuted)
+                    } else {
+                        ForEach(vm.ytResults) { yt in
+                            HStack(spacing: 12) {
+                                CoverArtView(song: yt.toSong(), size: 48, cornerRadius: 10)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(yt.title)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(theme.onSurface)
+                                        .lineLimit(1)
+                                    Text("\(yt.channel) · \(formatTime(yt.durationSec))")
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundStyle(theme.onSurfaceMuted)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                if session.showRequestButton && vm.user.role != "listener" && yt.songId == nil {
+                                    Button("Request") {
+                                        vm.requestYouTubeSong(yt)
+                                    }
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(theme.onAccent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(theme.accent, in: Capsule())
+                                }
+                                Button {
+                                    vm.openOptions(for: yt.toSong())
+                                } label: {
+                                    Image(systemName: "ellipsis")
+                                        .foregroundStyle(theme.onSurfaceMuted)
+                                        .frame(width: 30, height: 30)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                vm.recordSearchHistory(vm.searchQuery)
+                                player.playSingle(yt.toSong(), source: "YouTube")
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+                .padding(.horizontal, 22)
+            }
+        }
+    }
+}
+
+// MARK: - 3. Library Tab
+
+struct LibraryTabView: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @ObservedObject var session = SessionStore.shared
+    @ObservedObject var offline = OfflineManager.shared
+    @State private var fabExpanded = false
+
+    private var sortedPlaylists: [Playlist] {
+        switch session.libSort {
+        case "az": return vm.playlists.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        case "count": return vm.playlists.sorted { $0.songCount > $1.songCount }
+        default: return vm.playlists
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 18) {
+                    // Header
+                    HStack {
+                        Text("Library")
+                            .font(.system(size: 32, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
+                        Spacer()
+                        Button { vm.selectedTab = .search } label: {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(theme.onSurface)
+                                .frame(width: 40, height: 40)
+                                .liquidGlass(cornerRadius: 20)
+                        }
+                        Menu {
+                            Button("Sort: recently added") { session.libSort = "recent" }
+                            Button("Sort: A to Z") { session.libSort = "az" }
+                            Button("Sort: most songs") { session.libSort = "count" }
+                            Divider()
+                            Button(session.libGrid ? "Show as list" : "Show as grid") { session.libGrid.toggle() }
+                            Divider()
+                            Button("Create playlist") { vm.showCreatePlaylist = true }
+                            Button("Import YouTube playlist") { vm.showImportYT = true }
+                            Button("Import Spotify playlist") { vm.showImportSpotify = true }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(theme.onSurface)
+                                .frame(width: 40, height: 40)
+                                .liquidGlass(cornerRadius: 20)
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 12)
+
+                    // Quick Chips
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            chipButton("Artists", icon: "person.2.fill") { vm.navigate(to: .artists) }
+                            chipButton("History", icon: "clock.fill") { vm.navigate(to: .history) }
+                            chipButton("Requests", icon: "text.badge.checkmark") { vm.navigate(to: .requests) }
+                            if vm.wrappedYear != nil {
+                                chipButton("Wrapped", icon: "sparkles") { vm.navigate(to: .wrapped) }
+                            }
+                        }
+                        .padding(.horizontal, 22)
+                    }
+
+                    // Downloads Card
+                    Button { vm.navigate(to: .storage) } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 24))
+                                .foregroundStyle(theme.accent)
+                                .frame(width: 48, height: 48)
+                                .background(theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Downloads")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(theme.onSurface)
+                                Text("\(offline.savedSongs.count) offline songs · \(formatBytes(offline.usedBytes))")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(theme.onSurfaceMuted)
+                        }
+                        .padding(14)
+                        .liquidGlass(cornerRadius: 20)
+                    }
+                    .buttonStyle(ScalePressStyle())
+                    .padding(.horizontal, 22)
+
+                    // Liked Songs Card
+                    Button { vm.navigate(to: .playlist(id: "liked")) } label: {
+                        HStack(spacing: 14) {
+                            ZStack {
+                                LinearGradient(colors: [Color(hex: "#FF6B4A"), Color(hex: "#D9385A")], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                Image(systemName: "heart.fill")
+                                    .font(.system(size: 20, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                            .frame(width: 48, height: 48)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Liked Songs")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(theme.onSurface)
+                                Text("\(vm.likedSongs.count) songs")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(theme.onSurfaceMuted)
+                        }
+                        .padding(14)
+                        .liquidGlass(cornerRadius: 20)
+                    }
+                    .buttonStyle(ScalePressStyle())
+                    .padding(.horizontal, 22)
+
+                    // Playlists
+                    Text("Playlists")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                        .padding(.horizontal, 22)
+
+                    if sortedPlaylists.isEmpty {
+                        EmptyStateView(
+                            icon: "music.note.list",
+                            title: "No playlists yet",
+                            message: "Create a playlist or import one from YouTube or Spotify.",
+                            buttonTitle: "New playlist"
+                        ) {
+                            vm.showCreatePlaylist = true
+                        }
+                    } else if session.libGrid {
+                        let cols = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
+                        LazyVGrid(columns: cols, spacing: 16) {
+                            ForEach(sortedPlaylists) { pl in
+                                Button { vm.navigate(to: .playlist(id: pl.id)) } label: {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        PlaylistMosaicCover(covers: pl.covers, hue: pl.hue, size: 160, cornerRadius: 20)
+                                        Text(pl.title)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(theme.onSurface)
+                                            .lineLimit(1)
+                                        Text("Playlist · \(pl.songCount)")
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .foregroundStyle(theme.onSurfaceMuted)
+                                    }
+                                }
+                                .buttonStyle(ScalePressStyle())
+                            }
+                        }
+                        .padding(.horizontal, 22)
+                    } else {
+                        VStack(spacing: 10) {
+                            ForEach(sortedPlaylists) { pl in
+                                Button { vm.navigate(to: .playlist(id: pl.id)) } label: {
+                                    HStack(spacing: 12) {
+                                        PlaylistMosaicCover(covers: pl.covers, hue: pl.hue, size: 54, cornerRadius: 12)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(pl.title)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(theme.onSurface)
+                                            Text("Playlist · \(pl.songCount) songs")
+                                                .font(.system(size: 12, design: .monospaced))
+                                                .foregroundStyle(theme.onSurfaceMuted)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right").foregroundStyle(theme.onSurfaceMuted)
+                                    }
+                                    .padding(10)
+                                    .liquidGlass(cornerRadius: 16)
+                                }
+                                .buttonStyle(ScalePressStyle())
+                            }
+                        }
+                        .padding(.horizontal, 22)
+                    }
+                }
+                .padding(.bottom, 170)
+            }
+
+            // Expandable FAB
+            VStack(alignment: .trailing, spacing: 10) {
+                if fabExpanded {
+                    Button {
+                        fabExpanded = false
+                        vm.showCreatePlaylist = true
+                    } label: {
+                        Label("New playlist", systemImage: "text.badge.plus")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .liquidGlass(cornerRadius: 20, opacity: 0.92)
+                    }
+                    Button {
+                        fabExpanded = false
+                        vm.showImportYT = true
+                    } label: {
+                        Label("Import", systemImage: "square.and.arrow.down")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .liquidGlass(cornerRadius: 20, opacity: 0.92)
+                    }
+                }
+
+                Button {
+                    Haptics.light()
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
+                        fabExpanded.toggle()
+                    }
+                } label: {
+                    Image(systemName: fabExpanded ? "xmark" : "plus")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(theme.onAccent)
+                        .frame(width: 54, height: 54)
+                        .background(theme.accent, in: Circle())
+                        .shadow(color: theme.accent.opacity(0.4), radius: 12, y: 4)
+                }
+                .buttonStyle(ScalePressStyle())
+            }
+            .padding(.trailing, 20)
+            .padding(.bottom, 152)
+        }
+    }
+
+    private func chipButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(theme.onSurface)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .liquidGlass(cornerRadius: 16)
+        }
+        .buttonStyle(ScalePressStyle())
+    }
+}
+
+// MARK: - 4. Jam Tab
+
+struct JamTabView: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @ObservedObject var jam = JamService.shared
+    @State private var joinCode = ""
+    @State private var showMembersAlert = false
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    Text("Jam")
+                        .font(.system(size: 32, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                    Spacer()
+                    Menu {
+                        if let st = jam.state {
+                            Button("Copy code (\(st.code))") {
+                                UIPasteboard.general.string = st.code
+                                vm.toast("Code copied")
+                            }
+                            Button("Copy invite link") {
+                                UIPasteboard.general.string = "\(APIClient.shared.baseURL)/room/\(st.code)"
+                                vm.toast("Invite link copied")
+                            }
+                            Button("Room chat (\(jam.chatUnread) new)") {
+                                jam.markChatRead()
+                                vm.showJamChatSheet = true
+                            }
+                            Button("Members (\(st.members.count))") { showMembersAlert = true }
+                            Button("Jam notifications") { vm.navigate(to: .notifications) }
+                            Divider()
+                            Button("Leave Jam", role: .destructive) { jam.leave() }
+                        } else {
+                            Button("Start a Jam") { Task { await jam.createAndJoin() } }
+                            Button("Jam notifications") { vm.navigate(to: .notifications) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .frame(width: 40, height: 40)
+                            .liquidGlass(cornerRadius: 20)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 12)
+
+                if let st = jam.state {
+                    // Active Jam Session Card
+                    VStack(spacing: 16) {
+                        HStack {
+                            Circle()
+                                .fill(st.connected ? Color.green : Color.orange)
+                                .frame(width: 8, height: 8)
+                            Text(st.connected ? "Listening live · \(max(1, st.members.count)) people" : "Connecting…")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(theme.onSurface)
+                            Spacer()
+                            Text(st.code)
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .foregroundStyle(theme.accent)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(theme.accent.opacity(0.15), in: Capsule())
+                        }
+
+                        // Star Topology Members
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 14) {
+                                ForEach(st.members) { m in
+                                    VStack(spacing: 6) {
+                                        AvatarView(name: m.name, urlString: m.avatarUrl, size: 48)
+                                        Text(m.name)
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(theme.onSurfaceMuted)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(width: 60)
+                                }
+                            }
+                        }
+
+                        if st.queue.indices.contains(st.index) {
+                            let cur = st.queue[st.index]
+                            HStack(spacing: 12) {
+                                CoverArtView(song: cur, size: 52, cornerRadius: 12)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(cur.title)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(theme.onSurface)
+                                        .lineLimit(1)
+                                    Text("\(cur.artist) · Synced")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(theme.accent)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                            }
+                        }
+
+                        HStack(spacing: 10) {
+                            Button {
+                                vm.showInviteSheet = true
+                            } label: {
+                                Label("Invite", systemImage: "person.badge.plus")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(theme.onAccent)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 11)
+                                    .background(theme.accent, in: Capsule())
+                            }
+                            Button {
+                                jam.markChatRead()
+                                vm.showJamChatSheet = true
+                            } label: {
+                                Label("Chat", systemImage: "bubble.left.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(theme.onSurface)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 11)
+                                    .liquidGlass(cornerRadius: 22)
+                            }
+                            Button {
+                                jam.leave()
+                            } label: {
+                                Text("Leave")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.red)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 11)
+                                    .liquidGlass(cornerRadius: 22)
+                            }
+                        }
+                    }
+                    .padding(18)
+                    .liquidGlass(cornerRadius: 24)
+                    .padding(.horizontal, 22)
+
+                    // Shared Queue
+                    HStack {
+                        Text("Shared queue")
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
+                        Spacer()
+                        Button("+ Add track") { vm.showAddTrackSheet = true }
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(theme.accent)
+                    }
+                    .padding(.horizontal, 22)
+
+                    VStack(spacing: 6) {
+                        ForEach(Array(st.queue.enumerated()), id: \.offset) { idx, song in
+                            SongRowView(song: song, subtitle: "\(song.artist) · \(formatTime(song.durationSec))") {
+                                jam.jump(to: idx)
+                            } onMore: {
+                                vm.openOptions(for: song)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                } else {
+                    EmptyStateView(
+                        icon: "person.2.wave.2.fill",
+                        title: "Listen together",
+                        message: "Start a live Jam room and sync playback with friends in real time.",
+                        buttonTitle: "Start a Jam"
+                    ) {
+                        Task { await jam.createAndJoin() }
+                    }
+
+                    if let err = jam.error {
+                        Text(err)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 22)
+                    }
+
+                    // Join Field
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Join a friend's Jam")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
+                        HStack(spacing: 10) {
+                            TextField("6-CHAR CODE", text: $joinCode)
+                                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .foregroundStyle(theme.onSurface)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .liquidGlass(cornerRadius: 14)
+                            Button("Join") {
+                                jam.join(code: joinCode)
+                            }
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(theme.onAccent)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 12)
+                            .background(theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .disabled(joinCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                    .padding(18)
+                    .liquidGlass(cornerRadius: 20)
+                    .padding(.horizontal, 22)
+                }
+            }
+            .padding(.bottom, 165)
+        }
+        .alert("Jam Members", isPresented: $showMembersAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(jam.state?.members.map(\.name).joined(separator: "\n") ?? "No members")
+        }
     }
 }

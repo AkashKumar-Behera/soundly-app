@@ -1,0 +1,215 @@
+import SwiftUI
+
+enum SoundlyThemePreset: String, CaseIterable, Identifiable {
+    case dark = "dark"
+    case amoled = "amoled"
+    case halloween = "halloween"
+    case batman = "batman"
+    case christmas = "christmas"
+    case dynamic = "dynamic"
+    case custom = "custom"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dark: return "Warm Charcoal"
+        case .amoled: return "AMOLED Black"
+        case .halloween: return "Halloween"
+        case .batman: return "Gotham"
+        case .christmas: return "Festive"
+        case .dynamic: return "Dynamic"
+        case .custom: return "Custom"
+        }
+    }
+
+    var blurb: String {
+        switch self {
+        case .dark: return "Default warm charcoal canvas with coral-orange accent."
+        case .amoled: return "Pure #000000 black for OLED displays."
+        case .halloween: return "Spooky pumpkin glow and deep midnight purple."
+        case .batman: return "Stealth slate with signal-gold highlights."
+        case .christmas: return "Warm evergreen and holiday crimson."
+        case .dynamic: return "Adapts ambient glow and accents to the current album art."
+        case .custom: return "Your own accent and background colours, saved on this device."
+        }
+    }
+
+    var previewBgHex: String {
+        switch self {
+        case .dark: return "#0E0D0C"
+        case .amoled: return "#000000"
+        case .halloween: return "#120B18"
+        case .batman: return "#0A0C10"
+        case .christmas: return "#0B1410"
+        case .dynamic: return "#141118"
+        case .custom: return "#0E0D0C"
+        }
+    }
+
+    var previewAccentHex: String {
+        switch self {
+        case .dark: return "#FF6B4A"
+        case .amoled: return "#FF6B4A"
+        case .halloween: return "#FF7A1A"
+        case .batman: return "#F5C518"
+        case .christmas: return "#E53935"
+        case .dynamic: return "#FF6B4A"
+        case .custom: return "#FF6B4A"
+        }
+    }
+}
+
+enum DynamicStyle: String, CaseIterable, Identifiable {
+    case classic, gradient, blurred
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .classic: return "Classic"
+        case .gradient: return "Gradient"
+        case .blurred: return "Blurred"
+        }
+    }
+}
+
+@MainActor
+final class ThemeManager: ObservableObject {
+    static let shared = ThemeManager()
+
+    private let defaults = UserDefaults.standard
+    private let kPreset = "soundly_theme_preset"
+    private let kDynamicStyle = "soundly_dynamic_style"
+    private let kCustomAccent = "soundly_custom_accent_hex"
+    private let kCustomBg = "soundly_custom_bg_hex"
+
+    @Published var preset: SoundlyThemePreset {
+        didSet { defaults.set(preset.rawValue, forKey: kPreset) }
+    }
+    @Published var dynamicStyle: DynamicStyle {
+        didSet { defaults.set(dynamicStyle.rawValue, forKey: kDynamicStyle) }
+    }
+    @Published var customAccentHex: String {
+        didSet { defaults.set(customAccentHex, forKey: kCustomAccent) }
+    }
+    @Published var customBgHex: String {
+        didSet { defaults.set(customBgHex, forKey: kCustomBg) }
+    }
+
+    /// Updated when the currently playing song changes (hue-based ambient glow).
+    @Published var activeSongHue: Int = 14
+
+    private init() {
+        let savedPreset = defaults.string(forKey: kPreset) ?? "dark"
+        self.preset = SoundlyThemePreset(rawValue: savedPreset) ?? .dark
+        let savedStyle = defaults.string(forKey: kDynamicStyle) ?? "classic"
+        self.dynamicStyle = DynamicStyle(rawValue: savedStyle) ?? .classic
+        self.customAccentHex = defaults.string(forKey: kCustomAccent) ?? "#FF6B4A"
+        self.customBgHex = defaults.string(forKey: kCustomBg) ?? "#0E0D0C"
+    }
+
+    var background: Color {
+        switch preset {
+        case .dark: return Color(hex: "#0E0D0C")
+        case .amoled: return Color.black
+        case .halloween: return Color(hex: "#120B18")
+        case .batman: return Color(hex: "#0A0C10")
+        case .christmas: return Color(hex: "#0B1410")
+        case .dynamic: return Color(hex: "#0E0D0C")
+        case .custom: return Color(hex: customBgHex)
+        }
+    }
+
+    var surfaceContainer: Color {
+        switch preset {
+        case .amoled: return Color(hex: "#111111")
+        case .halloween: return Color(hex: "#1C1324")
+        case .batman: return Color(hex: "#141820")
+        case .christmas: return Color(hex: "#13211B")
+        case .custom: return Color(hex: customBgHex).lighter(by: 0.06)
+        default: return Color(hex: "#1A1816")
+        }
+    }
+
+    var surfaceContainerHigh: Color {
+        switch preset {
+        case .amoled: return Color(hex: "#1C1C1C")
+        case .custom: return Color(hex: customBgHex).lighter(by: 0.12)
+        default: return Color(hex: "#262320")
+        }
+    }
+
+    var onSurface: Color { Color(hex: "#F5F1EC") }
+    var onSurfaceMuted: Color { Color(hex: "#A8A29E") }
+    var outline: Color { Color(hex: "#322E2A") }
+    var outlineSubtle: Color { Color(hex: "#24211E") }
+
+    var accent: Color {
+        switch preset {
+        case .dark, .amoled: return Color(hex: "#FF6B4A")
+        case .halloween: return Color(hex: "#FF7A1A")
+        case .batman: return Color(hex: "#F5C518")
+        case .christmas: return Color(hex: "#E53935")
+        case .dynamic: return Color(hue: Double(activeSongHue) / 360.0, saturation: 0.72, brightness: 0.95)
+        case .custom: return Color(hex: customAccentHex)
+        }
+    }
+
+    var onAccent: Color { Color(hex: "#0E0D0C") }
+
+    var ambientGlow: Color {
+        if preset == .dynamic {
+            return Color(hue: Double(activeSongHue) / 360.0, saturation: 0.65, brightness: 0.85)
+        }
+        return accent
+    }
+
+    var dynamicTintName: String {
+        switch activeSongHue {
+        case 0..<30: return "Coral"
+        case 30..<65: return "Amber"
+        case 65..<150: return "Emerald"
+        case 150..<215: return "Teal"
+        case 215..<265: return "Cobalt"
+        case 265..<320: return "Violet"
+        default: return "Rose"
+        }
+    }
+
+    func applyCustom(accentHex: String, bgHex: String) {
+        customAccentHex = accentHex
+        customBgHex = bgHex
+        preset = .custom
+    }
+}
+
+// MARK: - Color Hex & Manipulation Extensions
+
+extension Color {
+    init(hex: String) {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&int)
+        let r, g, b: UInt64
+        switch cleaned.count {
+        case 6:
+            (r, g, b) = ((int >> 16) & 0xFF, (int >> 8) & 0xFF, int & 0xFF)
+        default:
+            (r, g, b) = (14, 13, 12)
+        }
+        self.init(.sRGB, red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255, opacity: 1)
+    }
+
+    func toHex() -> String {
+        let ui = UIColor(self)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
+    }
+
+    func lighter(by amount: CGFloat) -> Color {
+        let ui = UIColor(self)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return Color(.sRGB, red: min(1, Double(r + amount)), green: min(1, Double(g + amount)), blue: min(1, Double(b + amount)), opacity: Double(a))
+    }
+}
