@@ -35,13 +35,17 @@ struct PlayerOverlayView: View {
         .gesture(
             DragGesture(minimumDistance: 20)
                 .onChanged { value in
-                    if !vm.showLyrics && value.translation.height > 0 {
+                    if value.translation.height > 0 {
                         dragOffset = value.translation.height
                     }
                 }
                 .onEnded { value in
                     if value.translation.height > 120 {
-                        vm.showPlayer = false
+                        if vm.showLyrics {
+                            vm.showLyrics = false
+                        } else {
+                            vm.showPlayer = false
+                        }
                     } else if value.translation.height < -60 && !vm.showLyrics {
                         vm.showQueue = true
                     }
@@ -106,7 +110,7 @@ struct PlayerOverlayView: View {
 
             // Album Artwork
             CoverArtView(song: song, size: 300, cornerRadius: 28)
-                .matchedGeometryEffect(id: "player_cover", in: namespace)
+                .matchedGeometryEffect(id: "player_cover", in: namespace, isSource: vm.showPlayer)
                 .shadow(color: theme.ambientGlow.opacity(0.32), radius: 28, y: 14)
 
             Spacer(minLength: 4)
@@ -162,72 +166,59 @@ struct PlayerOverlayView: View {
                 .padding(.horizontal, 26)
             }
 
-            // Seek Slider & Mono Timestamps
-            VStack(spacing: 6) {
-                Slider(
-                    value: Binding(
-                        get: { player.currentTime },
-                        set: { player.seek(to: $0) }
-                    ),
-                    in: 0...max(1, player.duration)
-                )
-                .tint(theme.accent)
+            // Seek Slider & Mono Timestamps (isolated observer)
+            PlayerSeekSection()
+                .padding(.horizontal, 26)
 
-                HStack {
-                    Text(formatTime(Int(player.currentTime)))
-                    Spacer()
-                    Text(formatTime(Int(player.duration)))
-                }
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(theme.onSurfaceMuted)
-            }
-            .padding(.horizontal, 26)
-
-            // Transport Controls (Morphing Play/Pause)
-            HStack(spacing: 22) {
-                Button {
-                    Haptics.light()
-                    player.previous()
-                } label: {
-                    Image(systemName: "backward.fill")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(theme.onSurface)
-                        .frame(width: 56, height: 56)
-                        .liquidGlass(cornerRadius: 22)
-                }
-                .buttonStyle(ScalePressStyle())
-
-                Button {
-                    Haptics.medium()
-                    player.togglePlayPause()
-                } label: {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: player.isPlaying ? 20 : 34, style: .continuous)
-                            .fill(theme.accent)
-                            .frame(width: player.isPlaying ? 72 : 84, height: 64)
-                            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.72), value: player.isPlaying)
-                        if player.isLoading {
-                            ProgressView().tint(theme.onAccent)
-                        } else {
-                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 26, weight: .bold))
-                                .foregroundStyle(theme.onAccent)
-                        }
+            // Transport Controls (Liquid Glass + Morphing Play/Pause)
+            SoundlyGlassContainer(spacing: 18) {
+                HStack(spacing: 22) {
+                    Button {
+                        Haptics.light()
+                        player.previous()
+                    } label: {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
+                            .frame(width: 56, height: 56)
+                            .soundlyGlass(in: Circle())
                     }
-                }
-                .buttonStyle(ScalePressStyle())
+                    .buttonStyle(ScalePressStyle())
 
-                Button {
-                    Haptics.light()
-                    player.next()
-                } label: {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(theme.onSurface)
-                        .frame(width: 56, height: 56)
-                        .liquidGlass(cornerRadius: 22)
+                    Button {
+                        Haptics.medium()
+                        player.togglePlayPause()
+                    } label: {
+                        ZStack {
+                            if player.isLoading {
+                                ProgressView().tint(theme.onSurface)
+                            } else {
+                                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 26, weight: .bold))
+                                    .foregroundStyle(theme.onSurface)
+                            }
+                        }
+                        .frame(width: player.isPlaying ? 72 : 84, height: 64)
+                        .soundlyTintedGlass(
+                            tint: theme.accent.opacity(0.42),
+                            in: RoundedRectangle(cornerRadius: player.isPlaying ? 20 : 32, style: .continuous)
+                        )
+                        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.72), value: player.isPlaying)
+                    }
+                    .buttonStyle(ScalePressStyle())
+
+                    Button {
+                        Haptics.light()
+                        player.next()
+                    } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
+                            .frame(width: 56, height: 56)
+                            .soundlyGlass(in: Circle())
+                    }
+                    .buttonStyle(ScalePressStyle())
                 }
-                .buttonStyle(ScalePressStyle())
             }
 
             // Shuffle & Repeat Split Row
@@ -302,7 +293,7 @@ struct PlayerOverlayView: View {
                 toolbarBtn("airplayaudio", active: player.remoteDeviceName != nil) { vm.showDevicesSheet = true }
             }
             .padding(.horizontal, 8)
-            .liquidGlass(cornerRadius: 24, opacity: 0.78)
+            .soundlyGlass(in: Capsule())
             .padding(.horizontal, 22)
             .padding(.bottom, 14)
         }
@@ -322,18 +313,47 @@ struct PlayerOverlayView: View {
     }
 }
 
+// MARK: - Isolated Seek Section (Only View Observing PlaybackProgress on Now Playing)
+
+struct PlayerSeekSection: View {
+    @ObservedObject var progress = AudioPlayerService.shared.progressState
+    @EnvironmentObject var theme: ThemeManager
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Slider(
+                value: Binding(
+                    get: { progress.currentTime },
+                    set: { AudioPlayerService.shared.seek(to: $0) }
+                ),
+                in: 0...max(1, progress.duration)
+            )
+            .tint(theme.accent)
+
+            HStack {
+                Text(formatTime(Int(progress.currentTime)))
+                Spacer()
+                Text(formatTime(Int(progress.duration)))
+            }
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .foregroundStyle(theme.onSurfaceMuted)
+        }
+    }
+}
+
 // MARK: - Lyrics Screen Overlay
 
 struct LyricsOverlayContent: View {
     @EnvironmentObject var vm: AppViewModel
     @EnvironmentObject var theme: ThemeManager
     @EnvironmentObject var player: AudioPlayerService
+    @ObservedObject var progress = AudioPlayerService.shared.progressState
 
     private var activeIndex: Int? {
         guard vm.lyrics.synced else { return nil }
         var lastMatch: Int? = nil
         for (idx, line) in vm.lyrics.lines.enumerated() {
-            if let t = line.timeSec, t <= player.currentTime + 0.25 {
+            if let t = line.timeSec, t <= progress.currentTime + 0.25 {
                 lastMatch = idx
             }
         }

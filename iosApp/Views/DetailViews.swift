@@ -200,19 +200,28 @@ struct AlbumDetailView: View {
                 VStack(spacing: 18) {
                     HStack {
                         PageHeaderView(title: albumName) { dismiss() }
-                        Menu {
-                            Button("Go to artist") { vm.navigate(to: .artist(name: artistName)) }
-                            Button("Save all offline") {
-                                Task {
-                                    for s in songs { await OfflineManager.shared.download(s) }
-                                    vm.toast("Saved album offline")
-                                }
-                            }
+                        Button {
+                            vm.presentActionSheet(GlassActionSheetConfig(
+                                title: albumName,
+                                subtitle: "\(artistName) · \(songs.count) songs",
+                                artworkSong: songs.first,
+                                sections: [
+                                    GlassActionSection(items: [
+                                        GlassActionItem(title: "Go to artist", icon: "person") { vm.navigate(to: .artist(name: artistName)) },
+                                        GlassActionItem(title: "Save all offline", icon: "arrow.down.circle") {
+                                            Task {
+                                                for s in songs { await OfflineManager.shared.download(s) }
+                                                vm.toast("Saved album offline")
+                                            }
+                                        }
+                                    ])
+                                ]
+                            ))
                         } label: {
                             Image(systemName: "ellipsis")
                                 .foregroundStyle(theme.onSurface)
                                 .frame(width: 40, height: 40)
-                                .liquidGlass(cornerRadius: 20)
+                                .soundlyGlass(in: Circle())
                         }
                         .padding(.trailing, 20)
                     }
@@ -294,7 +303,7 @@ struct AlbumDetailView: View {
     }
 }
 
-// MARK: - Playlist Detail
+// MARK: - Playlist Detail (Stitch Design + Drag-to-Reorder + Swipe Actions)
 
 struct PlaylistDetailView: View {
     @EnvironmentObject var vm: AppViewModel
@@ -306,7 +315,7 @@ struct PlaylistDetailView: View {
     @State private var playlist: Playlist? = nil
     @State private var songs: [Song] = []
     @State private var loading = true
-    @State private var reordering = false
+    @State private var editMode: EditMode = .inactive
     @State private var showRename = false
     @State private var renameText = ""
     @State private var showDeleteConfirm = false
@@ -317,143 +326,195 @@ struct PlaylistDetailView: View {
     var body: some View {
         ZStack {
             AmbientGlowBackdrop()
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 18) {
-                    HStack {
-                        PageHeaderView(title: isLiked ? "Liked Songs" : (playlist?.title ?? "Playlist")) { dismiss() }
-                        Menu {
-                            Button("Save all offline") {
-                                Task {
-                                    for s in songs { await OfflineManager.shared.download(s) }
-                                    vm.toast("Saved playlist offline")
-                                }
-                            }
-                            Button("Add songs") {
-                                dismiss()
-                                vm.selectedTab = .search
-                            }
-                            if canEdit {
-                                Divider()
-                                Button("Rename") {
-                                    renameText = playlist?.title ?? ""
-                                    showRename = true
-                                }
-                                Button(reordering ? "Done reordering" : "Reorder songs") {
-                                    reordering.toggle()
-                                    if !reordering { saveOrder() }
-                                }
-                                Button(playlist?.isPublic == true ? "Make private" : "Make public") {
-                                    Task {
-                                        let nextPub = !(playlist?.isPublic ?? false)
-                                        try? await APIClient.shared.setPlaylistPublic(id: playlistId, isPublic: nextPub)
-                                        playlist?.isPublic = nextPub
-                                        vm.toast(nextPub ? "Playlist is now public" : "Playlist is now private")
+            VStack(spacing: 0) {
+                // Pinned Top Bar
+                HStack {
+                    PageHeaderView(title: isLiked ? "Liked Songs" : (playlist?.title ?? "Playlist")) { dismiss() }
+                    if editMode == .active {
+                        Button("Done") {
+                            withAnimation { editMode = .inactive }
+                            saveOrder()
+                        }
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(theme.onAccent)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(theme.accent, in: Capsule())
+                        .padding(.trailing, 20)
+                    } else {
+                        Button {
+                            var sections: [GlassActionSection] = [
+                                GlassActionSection(items: [
+                                    GlassActionItem(title: "Save all offline", icon: "arrow.down.circle") {
+                                        Task {
+                                            for s in songs { await OfflineManager.shared.download(s) }
+                                            vm.toast("Saved playlist offline")
+                                        }
+                                    },
+                                    GlassActionItem(title: "Add songs", icon: "plus.circle") {
+                                        dismiss()
+                                        vm.selectedTab = .search
                                     }
-                                }
-                                Button("Delete playlist", role: .destructive) {
-                                    showDeleteConfirm = true
-                                }
+                                ])
+                            ]
+                            if canEdit {
+                                sections.append(GlassActionSection(items: [
+                                    GlassActionItem(title: "Rename", icon: "pencil") {
+                                        renameText = playlist?.title ?? ""
+                                        showRename = true
+                                    },
+                                    GlassActionItem(title: "Reorder songs", icon: "line.3.horizontal") {
+                                        withAnimation { editMode = .active }
+                                    },
+                                    GlassActionItem(title: playlist?.isPublic == true ? "Make private" : "Make public", icon: playlist?.isPublic == true ? "lock" : "globe") {
+                                        Task {
+                                            let nextPub = !(playlist?.isPublic ?? false)
+                                            try? await APIClient.shared.setPlaylistPublic(id: playlistId, isPublic: nextPub)
+                                            playlist?.isPublic = nextPub
+                                            vm.toast(nextPub ? "Playlist is now public" : "Playlist is now private")
+                                        }
+                                    }
+                                ]))
+                                sections.append(GlassActionSection(items: [
+                                    GlassActionItem(title: "Delete playlist", icon: "trash", destructive: true, requiresConfirmation: true) {
+                                        Task {
+                                            try? await APIClient.shared.deletePlaylist(id: playlistId)
+                                            await vm.refreshAll()
+                                            dismiss()
+                                        }
+                                    }
+                                ]))
                             }
+                            vm.presentActionSheet(GlassActionSheetConfig(
+                                title: isLiked ? "Liked Songs" : (playlist?.title ?? "Playlist"),
+                                subtitle: "\(songs.count) songs",
+                                artworkSong: songs.first,
+                                artworkIcon: isLiked ? "heart.fill" : "music.note.list",
+                                sections: sections
+                            ))
                         } label: {
                             Image(systemName: "ellipsis")
                                 .foregroundStyle(theme.onSurface)
                                 .frame(width: 40, height: 40)
-                                .liquidGlass(cornerRadius: 20)
+                                .soundlyGlass(in: Circle())
                         }
                         .padding(.trailing, 20)
                     }
+                }
 
-                    if isLiked {
-                        ZStack {
-                            LinearGradient(colors: [Color(hex: "#FF6B4A"), Color(hex: "#D9385A")], startPoint: .topLeading, endPoint: .bottomTrailing)
-                            Image(systemName: "heart.fill")
-                                .font(.system(size: 72))
-                                .foregroundStyle(.white)
+                List {
+                    // Header Hero Section
+                    VStack(spacing: 16) {
+                        if isLiked {
+                            ZStack {
+                                LinearGradient(colors: [Color(hex: "#FF6B4A"), Color(hex: "#D9385A")], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                Image(systemName: "heart.fill")
+                                    .font(.system(size: 72))
+                                    .foregroundStyle(.white)
+                            }
+                            .frame(width: 204, height: 204)
+                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        } else {
+                            PlaylistMosaicCover(covers: playlist?.covers ?? [], hue: playlist?.hue ?? 14, size: 204, cornerRadius: 24)
                         }
-                        .frame(width: 200, height: 200)
-                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    } else {
-                        PlaylistMosaicCover(covers: playlist?.covers ?? [], hue: playlist?.hue ?? 14, size: 200, cornerRadius: 24)
-                    }
 
-                    VStack(spacing: 4) {
-                        Text(isLiked ? "Liked Songs" : (playlist?.title ?? ""))
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(theme.onSurface)
-                        let totalSec = songs.reduce(0) { $0 + $1.durationSec }
-                        Text("By \(isLiked ? vm.user.name : (playlist?.owner ?? vm.user.name)) · \(songs.count) songs · \(formatTime(totalSec))")
-                            .font(.system(size: 13))
-                            .foregroundStyle(theme.onSurfaceMuted)
-                    }
-
-                    HStack(spacing: 12) {
-                        Button {
-                            player.shuffle = true
-                            player.play(songs: songs.shuffled(), startIndex: 0, source: isLiked ? "Liked Songs" : (playlist?.title ?? "Playlist"))
-                        } label: {
-                            Label("Shuffle", systemImage: "shuffle")
-                                .font(.system(size: 14, weight: .semibold))
+                        VStack(spacing: 4) {
+                            Text(isLiked ? "Liked Songs" : (playlist?.title ?? ""))
+                                .font(.system(size: 22, weight: .bold))
                                 .foregroundStyle(theme.onSurface)
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 11)
-                                .liquidGlass(cornerRadius: 22)
+                            let totalSec = songs.reduce(0) { $0 + $1.durationSec }
+                            Text("By \(isLiked ? vm.user.name : (playlist?.owner ?? vm.user.name)) · \(songs.count) songs · \(formatTime(totalSec))")
+                                .font(.system(size: 13))
+                                .foregroundStyle(theme.onSurfaceMuted)
                         }
-                        Button {
-                            player.play(songs: songs, startIndex: 0, source: isLiked ? "Liked Songs" : (playlist?.title ?? "Playlist"))
-                        } label: {
-                            Label("Play", systemImage: "play.fill")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(theme.onAccent)
-                                .padding(.horizontal, 24)
-                                .padding(.vertical, 11)
-                                .background(theme.accent, in: Capsule())
+
+                        HStack(spacing: 12) {
+                            Button {
+                                player.shuffle = true
+                                player.play(songs: songs.shuffled(), startIndex: 0, source: isLiked ? "Liked Songs" : (playlist?.title ?? "Playlist"))
+                            } label: {
+                                Label("Shuffle", systemImage: "shuffle")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(theme.onSurface)
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 11)
+                                    .soundlyGlass(in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                player.play(songs: songs, startIndex: 0, source: isLiked ? "Liked Songs" : (playlist?.title ?? "Playlist"))
+                            } label: {
+                                Label("Play", systemImage: "play.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(theme.onAccent)
+                                    .padding(.horizontal, 26)
+                                    .padding(.vertical, 11)
+                                    .background(theme.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
 
                     if loading {
-                        ProgressView().tint(theme.accent).padding(40)
+                        ProgressView().tint(theme.accent)
+                            .frame(maxWidth: .infinity, minHeight: 80)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     } else if songs.isEmpty {
                         EmptyStateView(icon: "music.note.list", title: "No songs yet", message: "Add songs from Search to build this playlist.", buttonTitle: "Add songs") {
                             dismiss()
                             vm.selectedTab = .search
                         }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                     } else {
-                        VStack(spacing: 6) {
-                            ForEach(Array(songs.enumerated()), id: \.element.id) { idx, song in
-                                HStack {
-                                    SongRowView(song: song) {
-                                        player.play(songs: songs, startIndex: idx, source: isLiked ? "Liked Songs" : (playlist?.title ?? "Playlist"))
-                                    } onMore: {
-                                        vm.openOptions(for: song)
-                                    }
-                                    if reordering {
-                                        HStack(spacing: 6) {
-                                            Button {
-                                                if idx > 0 { songs.swapAt(idx, idx - 1) }
-                                            } label: {
-                                                Image(systemName: "arrow.up").foregroundStyle(theme.accent)
-                                            }
-                                            Button {
-                                                if idx + 1 < songs.count { songs.swapAt(idx, idx + 1) }
-                                            } label: {
-                                                Image(systemName: "arrow.down").foregroundStyle(theme.accent)
-                                            }
-                                        }
-                                    } else if canEdit {
-                                        Button {
-                                            removeSong(song)
-                                        } label: {
-                                            Image(systemName: "minus.circle")
-                                                .foregroundStyle(theme.onSurfaceMuted)
-                                        }
+                        ForEach(Array(songs.enumerated()), id: \.element.id) { idx, song in
+                            SongRowView(song: song) {
+                                player.play(songs: songs, startIndex: idx, source: isLiked ? "Liked Songs" : (playlist?.title ?? "Playlist"))
+                            } onMore: {
+                                vm.openOptions(for: song)
+                            }
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button {
+                                    Haptics.light()
+                                    player.addToQueue(song)
+                                    vm.toast("Added to queue")
+                                } label: {
+                                    Label("Queue", systemImage: "text.append")
+                                }
+                                .tint(theme.accent)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: canEdit) {
+                                if canEdit {
+                                    Button(role: .destructive) {
+                                        removeSong(song)
+                                    } label: {
+                                        Label("Remove", systemImage: "trash")
                                     }
                                 }
                             }
                         }
-                        .padding(.horizontal, 22)
+                        .onMove { from, to in
+                            guard canEdit else { return }
+                            songs.move(fromOffsets: from, toOffset: to)
+                            saveOrder()
+                        }
                     }
+
+                    Color.clear
+                        .frame(height: 110)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
-                .padding(.bottom, 120)
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .environment(\.editMode, $editMode)
             }
         }
         .task { await load() }
@@ -502,6 +563,7 @@ struct PlaylistDetailView: View {
     }
 
     private func saveOrder() {
+        guard canEdit else { return }
         let ids = songs.map(\.id)
         Task { try? await APIClient.shared.reorderPlaylist(id: playlistId, songIds: ids) }
     }

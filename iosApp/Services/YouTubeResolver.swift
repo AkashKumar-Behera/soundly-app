@@ -1,79 +1,161 @@
 import Foundation
 
-/// Resolves YouTube audio stream URLs on iOS (matching Android YtEngine.kt's resolve & fallback order).
-/// Caches resolved URLs until expiry, supports quality/data-saver selection, and falls back across clients.
+struct YouTubeStreamCandidate: Hashable {
+    let url: URL
+    let userAgent: String
+    let label: String
+}
+
+/// Resolves YouTube audio stream candidates on iOS using Innertube IOS (20.10.4) and ANDROID (20.10.38).
+/// Order: IOS direct audio/mp4 -> IOS hlsManifestUrl -> ANDROID direct audio/mp4.
 actor YouTubeResolver {
     static let shared = YouTubeResolver()
 
-    private struct CachedStream {
-        let url: URL
+    private struct CachedCandidates {
+        let candidates: [YouTubeStreamCandidate]
         let expiresAt: Date
     }
 
-    private var cache: [String: CachedStream] = [:]
+    private var cache: [String: CachedCandidates] = [:]
+
+    private let iosUA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+    private let androidUA = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
 
     func invalidate(videoId: String) {
         cache = cache.filter { !$0.key.hasPrefix("\(videoId):") }
+        PlaybackLogger.shared.log("YT cache invalidated for \(videoId)")
     }
 
-    func resolveAudioURL(videoId: String, quality: String = "auto") async -> URL? {
+    func resolveCandidates(videoId: String, quality: String = "auto") async -> [YouTubeStreamCandidate] {
         let key = "\(videoId):\(quality)"
-        if let cached = cache[key], cached.expiresAt > Date() {
-            return cached.url
+        if let cached = cache[key], cached.expiresAt > Date(), !cached.candidates.isEmpty {
+            PlaybackLogger.shared.log("YT cache hit for \(videoId) (\(cached.candidates.count) candidates)")
+            return cached.candidates
         }
 
-        // 1. Try YouTube Innertube IOS client (returns direct m4a/aac streams compatible with AVPlayer)
-        if let url = await resolveViaInnertube(videoId: videoId, quality: quality) {
-            cache[key] = CachedStream(url: url, expiresAt: parseExpiry(url))
-            return url
+        var results: [YouTubeStreamCandidate] = []
+
+        // 1. Innertube IOS client (direct audio/mp4 + hlsManifestUrl)
+        let iosCandidates = await resolveInnertubeIOS(videoId: videoId, quality: quality)
+        results.append(contentsOf: iosCandidates)
+
+        // 2. Innertube ANDROID client (direct audio/mp4)
+        let androidCandidates = await resolveInnertubeANDROID(videoId: videoId, quality: quality)
+        results.append(contentsOf: androidCandidates)
+
+        if !results.isEmpty {
+            let expiry = results.first.map { parseExpiry($0.url) } ?? Date().addingTimeInterval(3600 * 3)
+            cache[key] = CachedCandidates(candidates: results, expiresAt: expiry)
         }
 
-        // 2. Fallback to Piped public instances
-        let pipedHosts = [
-            "https://pipedapi.kavin.rocks",
-            "https://pipedapi.adminforge.de",
-            "https://api.piped.yt"
-        ]
-        for host in pipedHosts {
-            if let url = await resolveViaPiped(host: host, videoId: videoId, quality: quality) {
-                cache[key] = CachedStream(url: url, expiresAt: parseExpiry(url))
-                return url
-            }
-        }
-
-        return nil
+        PlaybackLogger.shared.log("YT resolve finished for \(videoId): \(results.count) candidate(s)")
+        return results
     }
 
-    private func resolveViaInnertube(videoId: String, quality: String) async -> URL? {
+    private func resolveInnertubeIOS(videoId: String, quality: String) async -> [YouTubeStreamCandidate] {
+        let client: [String: Any] = [
+            "clientName": "IOS",
+            "clientVersion": "20.10.4",
+            "deviceMake": "Apple",
+            "deviceModel": "iPhone16,2",
+            "osName": "iPhone",
+            "osVersion": "18.3.2.22D82",
+            "hl": "en",
+            "gl": "US"
+        ]
+        guard let streaming = await fetchInnertubePlayer(
+            videoId: videoId,
+            client: client,
+            userAgent: iosUA,
+            clientNameHeader: "5",
+            clientVersionHeader: "20.10.4",
+            tag: "IOS"
+        ) else {
+            return []
+        }
+
+        var out: [YouTubeStreamCandidate] = []
+        if let directURL = pickAudioMP4(from: streaming, quality: quality) {
+            out.append(YouTubeStreamCandidate(url: directURL, userAgent: iosUA, label: "IOS audio/mp4"))
+        }
+        if let hlsStr = streaming["hlsManifestUrl"] as? String, let hlsURL = URL(string: hlsStr) {
+            out.append(YouTubeStreamCandidate(url: hlsURL, userAgent: iosUA, label: "IOS HLS"))
+        }
+        return out
+    }
+
+    private func resolveInnertubeANDROID(videoId: String, quality: String) async -> [YouTubeStreamCandidate] {
+        let client: [String: Any] = [
+            "clientName": "ANDROID",
+            "clientVersion": "20.10.38",
+            "androidSdkVersion": 34,
+            "osName": "Android",
+            "osVersion": "14"
+        ]
+        guard let streaming = await fetchInnertubePlayer(
+            videoId: videoId,
+            client: client,
+            userAgent: androidUA,
+            clientNameHeader: "3",
+            clientVersionHeader: "20.10.38",
+            tag: "ANDROID"
+        ) else {
+            return []
+        }
+
+        if let directURL = pickAudioMP4(from: streaming, quality: quality) {
+            return [YouTubeStreamCandidate(url: directURL, userAgent: androidUA, label: "ANDROID audio/mp4")]
+        }
+        return []
+    }
+
+    private func fetchInnertubePlayer(
+        videoId: String,
+        client: [String: Any],
+        userAgent: String,
+        clientNameHeader: String,
+        clientVersionHeader: String,
+        tag: String
+    ) async -> [String: Any]? {
         guard let url = URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false") else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
+        req.timeoutInterval = 12
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)", forHTTPHeaderField: "User-Agent")
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(clientNameHeader, forHTTPHeaderField: "X-YouTube-Client-Name")
+        req.setValue(clientVersionHeader, forHTTPHeaderField: "X-YouTube-Client-Version")
 
-        let payload: [String: Any] = [
+        let body: [String: Any] = [
             "videoId": videoId,
-            "context": [
-                "client": [
-                    "clientName": "IOS",
-                    "clientVersion": "19.29.1",
-                    "deviceMake": "Apple",
-                    "deviceModel": "iPhone16,2",
-                    "hl": "en",
-                    "gl": "US"
-                ]
-            ]
+            "context": ["client": client],
+            "contentCheckOk": true,
+            "racyCheckOk": true
         ]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let streaming = json["streamingData"] as? [String: Any] else {
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+            PlaybackLogger.shared.log("YT \(tag) HTTP \(status) for \(videoId)")
+            guard (200...299).contains(status),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return nil
+            }
+            if let playability = json["playabilityStatus"] as? [String: Any],
+               let pStatus = playability["status"] as? String,
+               pStatus != "OK" {
+                let reason = (playability["reason"] as? String) ?? ""
+                PlaybackLogger.shared.log("YT \(tag) playability=\(pStatus) reason=\(reason)")
+            }
+            return json["streamingData"] as? [String: Any]
+        } catch {
+            PlaybackLogger.shared.log("YT \(tag) request error: \(error.localizedDescription)")
             return nil
         }
+    }
 
+    private func pickAudioMP4(from streaming: [String: Any], quality: String) -> URL? {
         let adaptive = (streaming["adaptiveFormats"] as? [[String: Any]]) ?? []
         let audioFormats = adaptive.filter { fmt in
             let mime = (fmt["mimeType"] as? String) ?? ""
@@ -85,33 +167,15 @@ actor YouTubeResolver {
         case "low":
             picked = audioFormats.first { (($0["bitrate"] as? Int) ?? 0) >= 48_000 } ?? audioFormats.first
         case "normal":
-            picked = audioFormats.min { abs((($0["bitrate"] as? Int) ?? 0) - 128_000) < abs((($1["bitrate"] as? Int) ?? 0) - 128_000) }
+            picked = audioFormats.min {
+                abs((($0["bitrate"] as? Int) ?? 0) - 128_000) < abs((($1["bitrate"] as? Int) ?? 0) - 128_000)
+            }
         default:
             picked = audioFormats.last
         }
 
-        if let str = picked?["url"] as? String, let streamURL = URL(string: str) {
-            return streamURL
-        }
-        return nil
-    }
-
-    private func resolveViaPiped(host: String, videoId: String, quality: String) async -> URL? {
-        guard let url = URL(string: "\(host)/streams/\(videoId)") else { return nil }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 8
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let streams = json["audioStreams"] as? [[String: Any]] else {
-            return nil
-        }
-        let m4a = streams.filter { (($0["mimeType"] as? String) ?? "").contains("mp4") && ($0["url"] as? String) != nil }
-            .sorted { (($0["bitrate"] as? Int) ?? 0) < (($1["bitrate"] as? Int) ?? 0) }
-        let chosen = (quality == "low" ? m4a.first : m4a.last) ?? streams.first
-        if let str = chosen?["url"] as? String, let streamURL = URL(string: str) {
-            return streamURL
+        if let str = picked?["url"] as? String, let url = URL(string: str) {
+            return url
         }
         return nil
     }

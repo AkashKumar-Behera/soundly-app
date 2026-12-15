@@ -676,20 +676,12 @@ struct DownloadsStorageView: View {
                             vm.selectedTab = .library
                         }
                     } else {
-                        VStack(spacing: 6) {
+                        LazyVStack(spacing: 6) {
                             ForEach(Array(offline.savedSongs.enumerated()), id: \.element.id) { idx, song in
-                                HStack {
-                                    SongRowView(song: song, subtitle: "\(song.artist) · \(formatBytes(offline.fileSize(for: song.id)))") {
-                                        player.play(songs: offline.savedSongs, startIndex: idx, source: "Downloads")
-                                    } onMore: {
-                                        vm.openOptions(for: song)
-                                    }
-                                    Button {
-                                        offline.remove(song.id)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                            .foregroundStyle(.red.opacity(0.8))
-                                    }
+                                SongRowView(song: song, subtitle: "\(song.artist) · \(formatBytes(offline.fileSize(for: song.id)))") {
+                                    player.play(songs: offline.savedSongs, startIndex: idx, source: "Downloads")
+                                } onMore: {
+                                    vm.openOptions(for: song)
                                 }
                             }
                         }
@@ -884,6 +876,7 @@ struct AboutScreenView: View {
     @State private var health: HealthStatus? = nil
     @State private var checking = false
     @State private var showCrashDialog = false
+    @State private var showPlaybackLog = false
 
     var body: some View {
         ZStack {
@@ -912,6 +905,9 @@ struct AboutScreenView: View {
                         infoRow("Server", value: APIClient.shared.baseURL)
                         Button { showCrashDialog = true } label: {
                             infoRow("Crash reports", value: "\(CrashReporter.shared.pendingFiles().count) pending")
+                        }
+                        Button { showPlaybackLog = true } label: {
+                            infoRow("Playback log", value: "View / Copy")
                         }
                         Button { Task { await checkHealth() } } label: {
                             let statusText = checking ? "Checking…" : (health == nil ? "Tap to check" : (health!.ok ? "Online · \(health!.ms)ms" : "Cannot reach"))
@@ -943,6 +939,11 @@ struct AboutScreenView: View {
             Button("Close", role: .cancel) {}
         } message: {
             Text("\(CrashReporter.shared.pendingFiles().count) pending crash report(s) stored on this device.")
+        }
+        .sheet(isPresented: $showPlaybackLog) {
+            PlaybackLogSheetView()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
     }
 
@@ -1103,5 +1104,52 @@ struct ProUpsellSheetView: View {
             }
             .padding()
         }
+    }
+}
+
+struct PlaybackLogSheetView: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var logText: String = PlaybackLogger.shared.allLogs()
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("Playback log")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(theme.onSurface)
+                Spacer()
+                Button("Copy") {
+                    UIPasteboard.general.string = logText
+                    vm.toast("Playback log copied")
+                }
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(theme.accent)
+
+                Button("Clear") {
+                    PlaybackLogger.shared.clear()
+                    logText = PlaybackLogger.shared.allLogs()
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.red)
+                .padding(.leading, 8)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+
+            ScrollView {
+                Text(logText)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(theme.onSurface)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(14)
+            }
+            .plainCard(cornerRadius: 16)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+        .soundlySheetBackground(theme.background)
     }
 }

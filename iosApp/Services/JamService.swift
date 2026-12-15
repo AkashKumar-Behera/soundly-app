@@ -1,6 +1,7 @@
 import Foundation
 
-/// Ports Android's Jam room WebSocket protocol using URLSessionWebSocketTask.
+/// Ports Android's Jam room WebSocket protocol using URLSessionWebSocketTask
+/// with keepalive pings, automatic reconnect with backoff, and clean error reporting.
 @MainActor
 final class JamService: ObservableObject {
     static let shared = JamService()
@@ -13,7 +14,10 @@ final class JamService: ObservableObject {
     private var socket: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
     private var pingTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
     private var activeCode: String?
+    private var reconnectAttempt = 0
+    private let maxReconnectAttempts = 4
 
     private init() {}
 
@@ -36,10 +40,32 @@ final class JamService: ObservableObject {
         guard !cleaned.isEmpty else { return }
         leave()
         error = nil
+        reconnectAttempt = 0
         activeCode = cleaned
         state = JamState(code: cleaned, members: [], queue: [], index: 0, playing: false, connected: false)
+        openSocket(for: cleaned)
+    }
 
-        guard let req = APIClient.shared.roomWebSocketRequest(code: cleaned) else {
+    func leave() {
+        reconnectTask?.cancel()
+        receiveTask?.cancel()
+        pingTask?.cancel()
+        socket?.cancel(with: .normalClosure, reason: nil)
+        socket = nil
+        activeCode = nil
+        reconnectAttempt = 0
+        state = nil
+        error = nil
+        chatMessages = []
+        chatUnread = 0
+    }
+
+    private func openSocket(for code: String) {
+        receiveTask?.cancel()
+        pingTask?.cancel()
+        socket?.cancel(with: .goingAway, reason: nil)
+
+        guard let req = APIClient.shared.roomWebSocketRequest(code: code) else {
             error = "Invalid room URL"
             return
         }
@@ -48,25 +74,41 @@ final class JamService: ObservableObject {
         task.resume()
 
         receiveTask = Task { [weak self] in
-            await self?.receiveLoop(task: task)
+            await self?.receiveLoop(task: task, code: code)
         }
         pingTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
-                self?.socket?.sendPing { _ in }
+                guard !Task.isCancelled else { return }
+                self?.socket?.sendPing { err in
+                    if let err {
+                        PlaybackLogger.shared.log("Jam ping failed: \(err.localizedDescription)")
+                    }
+                }
             }
         }
     }
 
-    func leave() {
-        receiveTask?.cancel()
-        pingTask?.cancel()
-        socket?.cancel(with: .normalClosure, reason: nil)
-        socket = nil
-        activeCode = nil
-        state = nil
-        chatMessages = []
-        chatUnread = 0
+    private func scheduleReconnect(for code: String) {
+        guard activeCode == code else { return }
+        reconnectAttempt += 1
+        if reconnectAttempt > maxReconnectAttempts {
+            state?.connected = false
+            error = "Disconnected from Jam"
+            PlaybackLogger.shared.log("Jam \(code) reconnect exhausted after \(maxReconnectAttempts) attempts")
+            return
+        }
+        let delaySec = min(10.0, 1.5 * pow(2.0, Double(reconnectAttempt - 1)))
+        PlaybackLogger.shared.log("Jam \(code) reconnecting in \(delaySec)s (attempt \(reconnectAttempt)/\(maxReconnectAttempts))")
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delaySec * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.activeCode == code else { return }
+                self.openSocket(for: code)
+            }
+        }
     }
 
     func addTrack(_ song: Song) {
@@ -113,10 +155,12 @@ final class JamService: ObservableObject {
         socket?.send(.string(text)) { _ in }
     }
 
-    private func receiveLoop(task: URLSessionWebSocketTask) async {
+    private func receiveLoop(task: URLSessionWebSocketTask, code: String) async {
         while !Task.isCancelled {
             do {
                 let message = try await task.receive()
+                reconnectAttempt = 0
+                error = nil
                 switch message {
                 case .string(let text):
                     handleMessage(text)
@@ -128,9 +172,9 @@ final class JamService: ObservableObject {
                     break
                 }
             } catch {
-                if activeCode != nil {
+                if activeCode == code && !Task.isCancelled {
                     state?.connected = false
-                    self.error = "Disconnected from Jam"
+                    scheduleReconnect(for: code)
                 }
                 break
             }

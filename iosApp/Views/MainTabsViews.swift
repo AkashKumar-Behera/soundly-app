@@ -93,7 +93,7 @@ struct HomeTabView: View {
                             .padding(.horizontal, 22)
 
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 14) {
+                            LazyHStack(spacing: 14) {
                                 ForEach(vm.moodMixes) { mix in
                                     Button {
                                         Haptics.light()
@@ -139,7 +139,7 @@ struct HomeTabView: View {
                         .padding(.horizontal, 22)
 
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 14) {
+                            LazyHStack(spacing: 14) {
                                 ForEach(vm.playlists) { pl in
                                     Button {
                                         vm.navigate(to: .playlist(id: pl.id))
@@ -217,7 +217,7 @@ struct HomeTabView: View {
                     Spacer(minLength: 4)
                 }
                 .padding(6)
-                .liquidGlass(cornerRadius: 16)
+                .plainCard(cornerRadius: 16)
             }
             .buttonStyle(ScalePressStyle())
 
@@ -234,7 +234,7 @@ struct HomeTabView: View {
                         Spacer(minLength: 4)
                     }
                     .padding(6)
-                    .liquidGlass(cornerRadius: 16)
+                    .plainCard(cornerRadius: 16)
                 }
                 .buttonStyle(ScalePressStyle())
             }
@@ -258,7 +258,7 @@ struct HomeTabView: View {
             .padding(.horizontal, 22)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
+                LazyHStack(spacing: 14) {
                     ForEach(Array(songs.enumerated()), id: \.element.id) { idx, song in
                         VStack(alignment: .leading, spacing: 8) {
                             CoverArtView(song: song, size: 144, cornerRadius: 20)
@@ -325,7 +325,7 @@ struct FriendsListeningPanelView: View {
                         }
                     }
                     .padding(12)
-                    .liquidGlass(cornerRadius: 16)
+                    .plainCard(cornerRadius: 16)
                 }
             }
         }
@@ -341,9 +341,9 @@ struct SearchTabView: View {
     @ObservedObject var session = SessionStore.shared
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 20) {
-                // Header
+        VStack(spacing: 0) {
+            // Pinned Header + Search Field (never scrolls under status bar clock)
+            VStack(spacing: 12) {
                 HStack {
                     Text("Search")
                         .font(.system(size: 32, weight: .bold))
@@ -356,23 +356,32 @@ struct SearchTabView: View {
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(theme.onSurface)
                             .frame(width: 40, height: 40)
-                            .liquidGlass(cornerRadius: 20)
+                            .soundlyGlass(in: Circle())
                     }
-                    Menu {
-                        Button("Clear recent searches") { session.searchHistory = [] }
-                        Button("My requests") { vm.navigate(to: .requests) }
+                    Button {
+                        vm.presentActionSheet(GlassActionSheetConfig(
+                            title: "Search options",
+                            subtitle: "Library & YouTube",
+                            artworkIcon: "magnifyingglass",
+                            sections: [
+                                GlassActionSection(items: [
+                                    GlassActionItem(title: "My requests", icon: "text.badge.checkmark") { vm.navigate(to: .requests) },
+                                    GlassActionItem(title: "Clear recent searches", icon: "trash", destructive: true, requiresConfirmation: true) { session.searchHistory = [] }
+                                ])
+                            ]
+                        ))
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(theme.onSurface)
                             .frame(width: 40, height: 40)
-                            .liquidGlass(cornerRadius: 20)
+                            .soundlyGlass(in: Circle())
                     }
                 }
                 .padding(.horizontal, 22)
-                .padding(.top, 12)
+                .padding(.top, 8)
 
-                // Search Field
+                // Search Field (Liquid Glass)
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(theme.onSurfaceMuted)
@@ -396,17 +405,24 @@ struct SearchTabView: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .liquidGlass(cornerRadius: 18)
+                .padding(.vertical, 12)
+                .soundlyGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.horizontal, 22)
-
-                if vm.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    idleSearchContent
-                } else {
-                    activeSearchContent
-                }
             }
-            .padding(.bottom, 165)
+            .padding(.bottom, 12)
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    if vm.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        idleSearchContent
+                    } else {
+                        activeSearchContent
+                    }
+                }
+                .padding(.top, 4)
+                .padding(.bottom, 140)
+            }
+            .clipped()
         }
     }
 
@@ -481,7 +497,7 @@ struct SearchTabView: View {
                                         .foregroundStyle(theme.onSurfaceMuted)
                                 }
                                 .padding(14)
-                                .liquidGlass(cornerRadius: 16)
+                                .plainCard(cornerRadius: 16)
                             }
                             .buttonStyle(ScalePressStyle())
                         }
@@ -639,22 +655,31 @@ struct LibraryTabView: View {
                                 .frame(width: 40, height: 40)
                                 .liquidGlass(cornerRadius: 20)
                         }
-                        Menu {
-                            Button("Sort: recently added") { session.libSort = "recent" }
-                            Button("Sort: A to Z") { session.libSort = "az" }
-                            Button("Sort: most songs") { session.libSort = "count" }
-                            Divider()
-                            Button(session.libGrid ? "Show as list" : "Show as grid") { session.libGrid.toggle() }
-                            Divider()
-                            Button("Create playlist") { vm.showCreatePlaylist = true }
-                            Button("Import YouTube playlist") { vm.showImportYT = true }
-                            Button("Import Spotify playlist") { vm.showImportSpotify = true }
+                        Button {
+                            vm.presentActionSheet(GlassActionSheetConfig(
+                                title: "Library options",
+                                subtitle: "\(vm.playlists.count) playlists",
+                                artworkIcon: "music.note.list",
+                                sections: [
+                                    GlassActionSection(items: [
+                                        GlassActionItem(title: "Sort: recently added", icon: "clock") { session.libSort = "recent" },
+                                        GlassActionItem(title: "Sort: A to Z", icon: "textformat.abc") { session.libSort = "az" },
+                                        GlassActionItem(title: "Sort: most songs", icon: "number") { session.libSort = "count" },
+                                        GlassActionItem(title: session.libGrid ? "Show as list" : "Show as grid", icon: session.libGrid ? "list.bullet" : "square.grid.2x2") { session.libGrid.toggle() }
+                                    ]),
+                                    GlassActionSection(items: [
+                                        GlassActionItem(title: "Create playlist", icon: "text.badge.plus") { vm.showCreatePlaylist = true },
+                                        GlassActionItem(title: "Import YouTube playlist", icon: "play.rectangle") { vm.showImportYT = true },
+                                        GlassActionItem(title: "Import Spotify playlist", icon: "square.and.arrow.down") { vm.showImportSpotify = true }
+                                    ])
+                                ]
+                            ))
                         } label: {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(theme.onSurface)
                                 .frame(width: 40, height: 40)
-                                .liquidGlass(cornerRadius: 20)
+                                .soundlyGlass(in: Circle())
                         }
                     }
                     .padding(.horizontal, 22)
@@ -868,34 +893,55 @@ struct JamTabView: View {
                         .font(.system(size: 32, weight: .bold))
                         .foregroundStyle(theme.onSurface)
                     Spacer()
-                    Menu {
+                    Button {
                         if let st = jam.state {
-                            Button("Copy code (\(st.code))") {
-                                UIPasteboard.general.string = st.code
-                                vm.toast("Code copied")
-                            }
-                            Button("Copy invite link") {
-                                UIPasteboard.general.string = "\(APIClient.shared.baseURL)/room/\(st.code)"
-                                vm.toast("Invite link copied")
-                            }
-                            Button("Room chat (\(jam.chatUnread) new)") {
-                                jam.markChatRead()
-                                vm.showJamChatSheet = true
-                            }
-                            Button("Members (\(st.members.count))") { showMembersAlert = true }
-                            Button("Jam notifications") { vm.navigate(to: .notifications) }
-                            Divider()
-                            Button("Leave Jam", role: .destructive) { jam.leave() }
+                            vm.presentActionSheet(GlassActionSheetConfig(
+                                title: "Jam · \(st.code)",
+                                subtitle: "\(max(1, st.members.count)) listening",
+                                artworkIcon: "person.2.wave.2.fill",
+                                sections: [
+                                    GlassActionSection(items: [
+                                        GlassActionItem(title: "Copy code (\(st.code))", icon: "doc.on.doc") {
+                                            UIPasteboard.general.string = st.code
+                                            vm.toast("Code copied")
+                                        },
+                                        GlassActionItem(title: "Copy invite link", icon: "link") {
+                                            UIPasteboard.general.string = "\(APIClient.shared.baseURL)/room/\(st.code)"
+                                            vm.toast("Invite link copied")
+                                        },
+                                        GlassActionItem(title: "Room chat (\(jam.chatUnread) new)", icon: "bubble.left.fill") {
+                                            jam.markChatRead()
+                                            vm.showJamChatSheet = true
+                                        },
+                                        GlassActionItem(title: "Members (\(st.members.count))", icon: "person.2") { showMembersAlert = true },
+                                        GlassActionItem(title: "Jam notifications", icon: "bell") { vm.navigate(to: .notifications) }
+                                    ]),
+                                    GlassActionSection(items: [
+                                        GlassActionItem(title: "Leave Jam", icon: "rectangle.portrait.and.arrow.right", destructive: true, requiresConfirmation: true) {
+                                            jam.leave()
+                                        }
+                                    ])
+                                ]
+                            ))
                         } else {
-                            Button("Start a Jam") { Task { await jam.createAndJoin() } }
-                            Button("Jam notifications") { vm.navigate(to: .notifications) }
+                            vm.presentActionSheet(GlassActionSheetConfig(
+                                title: "Jam",
+                                subtitle: "Listen together",
+                                artworkIcon: "person.2.wave.2.fill",
+                                sections: [
+                                    GlassActionSection(items: [
+                                        GlassActionItem(title: "Start a Jam", icon: "play.circle.fill") { Task { await jam.createAndJoin() } },
+                                        GlassActionItem(title: "Jam notifications", icon: "bell") { vm.navigate(to: .notifications) }
+                                    ])
+                                ]
+                            ))
                         }
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(theme.onSurface)
                             .frame(width: 40, height: 40)
-                            .liquidGlass(cornerRadius: 20)
+                            .soundlyGlass(in: Circle())
                     }
                 }
                 .padding(.horizontal, 22)
@@ -922,7 +968,7 @@ struct JamTabView: View {
 
                         // Star Topology Members
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 14) {
+                            LazyHStack(spacing: 14) {
                                 ForEach(st.members) { m in
                                     VStack(spacing: 6) {
                                         AvatarView(name: m.name, urlString: m.avatarUrl, size: 48)

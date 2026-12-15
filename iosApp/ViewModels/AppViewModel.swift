@@ -72,6 +72,20 @@ final class AppViewModel: ObservableObject {
     @Published var proUpsellFeature: String = "Soundly Pro"
     @Published var alarmRinging: Bool = false
     @Published var updateInfo: UpdateInfo? = nil
+    @Published var activeActionSheet: GlassActionSheetConfig? = nil
+
+    func presentActionSheet(_ config: GlassActionSheetConfig) {
+        Haptics.light()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+            activeActionSheet = config
+        }
+    }
+
+    func dismissActionSheet() {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            activeActionSheet = nil
+        }
+    }
 
     private var pairingTask: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?

@@ -3,19 +3,33 @@ import AVFoundation
 import MediaPlayer
 import UIKit
 
+/// Separate high-frequency progress object so views that only care about song/play state
+/// do NOT re-render every 0.5 seconds.
+@MainActor
+final class PlaybackProgress: ObservableObject {
+    @Published var currentTime: Double = 0
+    @Published var duration: Double = 0
+
+    var fraction: Double {
+        guard duration > 0 else { return 0 }
+        return min(1, max(0, currentTime / duration))
+    }
+}
+
 /// Ports Android's PlayerController.kt + PlaybackService.kt using AVPlayer, AVAudioSession,
-/// MPNowPlayingInfoCenter, and MPRemoteCommandCenter.
+/// MPNowPlayingInfoCenter, MPRemoteCommandCenter, KVO item/timeControlStatus observation,
+/// 12s loading timeout, and YouTube multi-candidate -> server/R2 fallback.
 @MainActor
 final class AudioPlayerService: ObservableObject {
     static let shared = AudioPlayerService()
+
+    let progressState = PlaybackProgress()
 
     @Published private(set) var currentSong: Song?
     @Published private(set) var queue: [Song] = []
     @Published private(set) var currentIndex: Int = 0
     @Published private(set) var isPlaying: Bool = false
     @Published private(set) var isLoading: Bool = false
-    @Published private(set) var currentTime: Double = 0
-    @Published private(set) var duration: Double = 0
     @Published var sourceLabel: String = "Soundly"
     @Published var remoteDeviceName: String? = nil
     @Published var shuffle: Bool = SessionStore.shared.shuffle {
@@ -29,17 +43,24 @@ final class AudioPlayerService: ObservableObject {
     @Published private(set) var sleepAtEndOfSong: Bool = false
     @Published var lastPlaybackError: String? = nil
 
-    /// Optional hook for DeviceLink remote control interception
     var remoteIntercept: ((String, Double) -> Bool)?
-    /// Callback when a song starts playing
     var onSongChanged: ((Song) -> Void)?
 
     private let player = AVPlayer()
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private var failEndObserver: NSObjectProtocol?
+    private var itemStatusObs: NSKeyValueObservation?
+    private var timeControlObs: NSKeyValueObservation?
+    private var loadTimeoutTask: Task<Void, Never>?
+    private var loadGeneration: Int = 0
+
     private var sleepTask: Task<Void, Never>?
-    private var playStartTime: Date?
     private var reportedCurrentSong = false
+
+    /// Active YouTube candidate fallback queue for the current load
+    private var pendingYtCandidates: [YouTubeStreamCandidate] = []
+    private var activeAttemptSong: Song? = nil
 
     private init() {
         configureAudioSession()
@@ -47,14 +68,12 @@ final class AudioPlayerService: ObservableObject {
         observePlayer()
     }
 
+    var currentTime: Double { progressState.currentTime }
+    var duration: Double { progressState.duration }
+
     var upNext: [Song] {
         guard currentIndex + 1 < queue.count else { return [] }
         return Array(queue[(currentIndex + 1)...])
-    }
-
-    var progress: Double {
-        guard duration > 0 else { return 0 }
-        return min(1, max(0, currentTime / duration))
     }
 
     // MARK: - Audio Session & Interruptions
@@ -65,7 +84,7 @@ final class AudioPlayerService: ObservableObject {
             try session.setCategory(.playback, mode: .default, options: [])
             try session.setActive(true)
         } catch {
-            // Non-fatal in simulator
+            PlaybackLogger.shared.log("AVAudioSession setup error: \(error.localizedDescription)")
         }
 
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
@@ -76,12 +95,10 @@ final class AudioPlayerService: ObservableObject {
             Task { @MainActor in
                 if type == .began {
                     self.player.pause()
-                    self.isPlaying = false
                 } else if type == .ended {
                     let optVal = (info[AVAudioSessionInterruptionOptionKey] as? UInt) ?? 0
                     if AVAudioSession.InterruptionOptions(rawValue: optVal).contains(.shouldResume) {
                         self.player.play()
-                        self.isPlaying = true
                     }
                 }
             }
@@ -95,7 +112,6 @@ final class AudioPlayerService: ObservableObject {
             if reason == .oldDeviceUnavailable {
                 Task { @MainActor in
                     self.player.pause()
-                    self.isPlaying = false
                 }
             }
         }
@@ -137,19 +153,47 @@ final class AudioPlayerService: ObservableObject {
             Task { @MainActor in
                 let sec = time.seconds
                 if sec.isFinite && sec >= 0 {
-                    self.currentTime = sec
+                    self.progressState.currentTime = sec
                 }
                 if let dur = self.player.currentItem?.duration.seconds, dur.isFinite && dur > 0 {
-                    self.duration = dur
+                    self.progressState.duration = dur
                 }
                 self.updateNowPlayingElapsed()
                 self.checkPlayReport()
             }
         }
 
+        // Keep isPlaying in sync with AVPlayer.timeControlStatus
+        timeControlObs = player.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                switch p.timeControlStatus {
+                case .playing:
+                    self.isPlaying = true
+                    self.isLoading = false
+                    self.loadTimeoutTask?.cancel()
+                    self.updateNowPlayingInfo()
+                case .paused:
+                    self.isPlaying = false
+                    self.updateNowPlayingInfo()
+                case .waitingToPlayAtSpecifiedRate:
+                    break
+                @unknown default:
+                    break
+                }
+            }
+        }
+
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.handleTrackEnded()
+            }
+        }
+
+        failEndObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main) { [weak self] note in
+            let err = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
+            Task { @MainActor in
+                self?.handleItemFailure(reason: "FailedToPlayToEndTime: \(self?.describeError(err) ?? "unknown")")
             }
         }
     }
@@ -175,19 +219,12 @@ final class AudioPlayerService: ObservableObject {
     }
 
     func playNext(_ song: Song) {
-        if queue.isEmpty {
-            playSingle(song)
-            return
-        }
-        let insertAt = min(currentIndex + 1, queue.count)
-        queue.insert(song, at: insertAt)
+        if queue.isEmpty { playSingle(song); return }
+        queue.insert(song, at: min(currentIndex + 1, queue.count))
     }
 
     func addToQueue(_ song: Song) {
-        if queue.isEmpty {
-            playSingle(song)
-            return
-        }
+        if queue.isEmpty { playSingle(song); return }
         queue.append(song)
     }
 
@@ -200,8 +237,7 @@ final class AudioPlayerService: ObservableObject {
     func moveInQueue(from source: IndexSet, to destination: Int) {
         var nextItems = upNext
         nextItems.move(fromOffsets: source, toOffset: destination)
-        let prefix = Array(queue[...currentIndex])
-        queue = prefix + nextItems
+        queue = Array(queue[...currentIndex]) + nextItems
     }
 
     func clearUpNext() {
@@ -226,13 +262,11 @@ final class AudioPlayerService: ObservableObject {
             return
         }
         player.play()
-        isPlaying = true
         updateNowPlayingInfo()
     }
 
     func setPlayingLocal(_ play: Bool) {
         if play { player.play() } else { player.pause() }
-        isPlaying = play
         updateNowPlayingInfo()
     }
 
@@ -272,7 +306,7 @@ final class AudioPlayerService: ObservableObject {
     }
 
     func previousLocal() {
-        if currentTime > 3 {
+        if progressState.currentTime > 3 {
             seekLocal(to: 0)
             return
         }
@@ -290,10 +324,10 @@ final class AudioPlayerService: ObservableObject {
     }
 
     func seekLocal(to seconds: Double) {
-        let clamped = max(0, min(seconds, duration > 0 ? duration : seconds))
-        let cm = CMTime(seconds: clamped, preferredTimescale: 600)
-        player.seek(to: cm)
-        currentTime = clamped
+        let dur = progressState.duration
+        let clamped = max(0, min(seconds, dur > 0 ? dur : seconds))
+        player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600))
+        progressState.currentTime = clamped
         updateNowPlayingElapsed()
     }
 
@@ -310,8 +344,7 @@ final class AudioPlayerService: ObservableObject {
     func setSleepTimer(minutes: Int) {
         sleepTask?.cancel()
         sleepAtEndOfSong = false
-        let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
-        sleepTimerEnd = end
+        sleepTimerEnd = Date().addingTimeInterval(TimeInterval(minutes * 60))
         sleepTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(minutes) * 60 * 1_000_000_000)
             guard !Task.isCancelled else { return }
@@ -334,28 +367,41 @@ final class AudioPlayerService: ObservableObject {
         sleepAtEndOfSong = false
     }
 
-    // MARK: - Loading & Resolving
+    // MARK: - Track Loading & Candidate Fallback
 
     private func loadCurrentTrack() {
         guard queue.indices.contains(currentIndex) else { return }
         let song = queue[currentIndex]
+        loadGeneration += 1
+        let gen = loadGeneration
+
+        itemStatusObs?.invalidate()
+        itemStatusObs = nil
+        loadTimeoutTask?.cancel()
+        pendingYtCandidates = []
+        activeAttemptSong = song
+
         currentSong = song
-        currentTime = 0
-        duration = Double(song.durationSec)
+        progressState.currentTime = 0
+        progressState.duration = Double(song.durationSec)
         isLoading = true
+        isPlaying = false
         lastPlaybackError = nil
         reportedCurrentSong = false
-        playStartTime = Date()
         ThemeManager.shared.activeSongHue = song.hue
         onSongChanged?(song)
 
+        PlaybackLogger.shared.log("Loading track: \(song.id) '\(song.title)'")
+
         Task {
-            await prepareAndPlay(song: song)
+            await prepareAndPlay(song: song, generation: gen)
         }
     }
 
-    private func prepareAndPlay(song: Song) async {
-        // 1. Demo song: simulate playback state cleanly
+    private func prepareAndPlay(song: Song, generation: Int) async {
+        guard generation == loadGeneration else { return }
+
+        // 1. Demo song
         if song.demo {
             isLoading = false
             isPlaying = true
@@ -364,40 +410,158 @@ final class AudioPlayerService: ObservableObject {
         }
 
         // 2. Offline local file
-        if let local = OfflineManager.shared.localURL(for: song.id) {
-            let item = AVPlayerItem(url: local)
-            startItem(item, for: song)
+        if let localURL = OfflineManager.shared.localURL(for: song.id) {
+            PlaybackLogger.shared.log("Playing offline file: \(localURL.lastPathComponent)")
+            let item = AVPlayerItem(url: localURL)
+            attachAndPlay(item: item, generation: generation, label: "Offline(\(localURL.pathExtension))")
             return
         }
 
-        // 3. YouTube song -> resolve via YouTubeResolver, fallback to server/R2 if possible
+        // 3. YouTube song -> multi-candidate resolve
         if song.isYouTube, let vid = song.ytVideoId {
             let quality = SessionStore.shared.dataSaver ? "low" : SessionStore.shared.quality
-            if let ytURL = await YouTubeResolver.shared.resolveAudioURL(videoId: vid, quality: quality) {
-                let item = AVPlayerItem(url: ytURL)
-                startItem(item, for: song)
+            let candidates = await YouTubeResolver.shared.resolveCandidates(videoId: vid, quality: quality)
+            guard generation == loadGeneration else { return }
+
+            if !candidates.isEmpty {
+                pendingYtCandidates = candidates
+                tryNextYouTubeCandidate(generation: generation)
                 return
             }
-            // Fallback to server/R2 copy if we know a server songId
-            if let streamURL = APIClient.shared.streamURL(songId: song.id) {
-                let item = makeAuthenticatedItem(url: streamURL)
-                startItem(item, for: song)
+
+            // No YouTube candidates -> try server/R2 library fallback
+            if tryServerFallbackForYouTube(song: song, generation: generation) {
                 return
             }
+
             isLoading = false
             isPlaying = false
-            lastPlaybackError = "Could not play from YouTube. Try requesting this song to your library."
+            lastPlaybackError = "Could not play from YouTube. Tap Request to add it to your library."
+            PlaybackLogger.shared.log("YT failed completely for \(vid): 0 candidates and no server copy")
             return
         }
 
-        // 4. Soundly server / R2 stream with Bearer Authorization header
+        // 4. Soundly server / R2 stream
         if let streamURL = APIClient.shared.streamURL(songId: song.id) {
             let item = makeAuthenticatedItem(url: streamURL)
-            startItem(item, for: song)
+            attachAndPlay(item: item, generation: generation, label: "Server(\(song.id))")
         } else {
             isLoading = false
             lastPlaybackError = "Invalid stream URL"
         }
+    }
+
+    private func tryNextYouTubeCandidate(generation: Int) {
+        guard generation == loadGeneration else { return }
+        if !pendingYtCandidates.isEmpty {
+            let candidate = pendingYtCandidates.removeFirst()
+            PlaybackLogger.shared.log("Trying YT candidate [\(candidate.label)]")
+            let asset = AVURLAsset(url: candidate.url, options: [
+                "AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": candidate.userAgent]
+            ])
+            let item = AVPlayerItem(asset: asset)
+            attachAndPlay(item: item, generation: generation, label: candidate.label)
+            return
+        }
+
+        // All YouTube candidates exhausted -> invalidate cache & try server fallback
+        if let song = activeAttemptSong, song.isYouTube, let vid = song.ytVideoId {
+            Task { await YouTubeResolver.shared.invalidate(videoId: vid) }
+            if tryServerFallbackForYouTube(song: song, generation: generation) {
+                return
+            }
+        }
+
+        isLoading = false
+        isPlaying = false
+        lastPlaybackError = "YouTube playback failed. Tap Request to add this song to your library."
+    }
+
+    private func tryServerFallbackForYouTube(song: Song, generation: Int) -> Bool {
+        guard let vid = song.ytVideoId else { return false }
+        let vm = AppViewModel.shared
+        let pool = vm.recent + vm.recentlyAdded + vm.likedSongs + vm.searchSongs
+        if let libraryMatch = pool.first(where: { !$0.isYouTube && $0.youtubeId == vid }) {
+            PlaybackLogger.shared.log("YT fallback to library song \(libraryMatch.id)")
+            if let streamURL = APIClient.shared.streamURL(songId: libraryMatch.id) {
+                let item = makeAuthenticatedItem(url: streamURL)
+                attachAndPlay(item: item, generation: generation, label: "ServerFallback(\(libraryMatch.id))")
+                return true
+            }
+        }
+        return false
+    }
+
+    private func attachAndPlay(item: AVPlayerItem, generation: Int, label: String) {
+        guard generation == loadGeneration else { return }
+
+        itemStatusObs?.invalidate()
+        itemStatusObs = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
+            Task { @MainActor in
+                guard let self, generation == self.loadGeneration else { return }
+                switch observedItem.status {
+                case .readyToPlay:
+                    PlaybackLogger.shared.log("AVPlayerItem readyToPlay [\(label)]")
+                    self.isLoading = false
+                    self.loadTimeoutTask?.cancel()
+                    self.player.play()
+                    self.updateNowPlayingInfo()
+                case .failed:
+                    let msg = self.describeError(observedItem.error as NSError?)
+                    self.handleItemFailure(reason: "[\(label)] status=.failed: \(msg)")
+                case .unknown:
+                    break
+                @unknown default:
+                    break
+                }
+            }
+        }
+
+        // 12-second timeout while loading so spinner never hangs forever
+        loadTimeoutTask?.cancel()
+        loadTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, generation == self.loadGeneration, self.isLoading else { return }
+                self.handleItemFailure(reason: "[\(label)] 12s loading timeout")
+            }
+        }
+
+        player.replaceCurrentItem(with: item)
+        player.play()
+    }
+
+    private func handleItemFailure(reason: String) {
+        PlaybackLogger.shared.log("Playback failure: \(reason)")
+        loadTimeoutTask?.cancel()
+        itemStatusObs?.invalidate()
+        itemStatusObs = nil
+
+        if !pendingYtCandidates.isEmpty {
+            tryNextYouTubeCandidate(generation: loadGeneration)
+            return
+        }
+
+        if let song = activeAttemptSong, song.isYouTube, let vid = song.ytVideoId {
+            Task { await YouTubeResolver.shared.invalidate(videoId: vid) }
+            if tryServerFallbackForYouTube(song: song, generation: loadGeneration) {
+                return
+            }
+        }
+
+        isLoading = false
+        isPlaying = false
+        lastPlaybackError = "Playback failed. \(activeAttemptSong?.isYouTube == true ? "Tap Request to add to library." : "Check your connection.")"
+    }
+
+    private func describeError(_ err: NSError?) -> String {
+        guard let err else { return "unknown error" }
+        var parts = ["\(err.domain) (\(err.code)): \(err.localizedDescription)"]
+        if let underlying = err.userInfo[NSUnderlyingErrorKey] as? NSError {
+            parts.append("underlying=\(underlying.domain) (\(underlying.code)): \(underlying.localizedDescription)")
+        }
+        return parts.joined(separator: " | ")
     }
 
     private func makeAuthenticatedItem(url: URL) -> AVPlayerItem {
@@ -407,15 +571,6 @@ final class AudioPlayerService: ObservableObject {
         }
         let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         return AVPlayerItem(asset: asset)
-    }
-
-    private func startItem(_ item: AVPlayerItem, for song: Song) {
-        guard currentSong?.id == song.id else { return }
-        player.replaceCurrentItem(with: item)
-        player.play()
-        isLoading = false
-        isPlaying = true
-        updateNowPlayingInfo()
     }
 
     private func handleTrackEnded() {
@@ -429,9 +584,11 @@ final class AudioPlayerService: ObservableObject {
 
     private func checkPlayReport() {
         guard !reportedCurrentSong, let song = currentSong, !song.demo, !song.isYouTube else { return }
-        if currentTime >= 30 || (duration > 0 && currentTime >= duration * 0.5) {
+        let t = progressState.currentTime
+        let d = progressState.duration
+        if t >= 30 || (d > 0 && t >= d * 0.5) {
             reportedCurrentSong = true
-            let secs = Int(currentTime)
+            let secs = Int(t)
             let devId = SessionStore.shared.deviceId
             Task {
                 await APIClient.shared.reportPlay(songId: song.id, seconds: max(secs, 1), deviceId: devId)
@@ -450,20 +607,15 @@ final class AudioPlayerService: ObservableObject {
             MPMediaItemPropertyTitle: song.title,
             MPMediaItemPropertyArtist: song.artist,
             MPMediaItemPropertyAlbumTitle: song.album,
-            MPMediaItemPropertyPlaybackDuration: duration > 0 ? duration : Double(song.durationSec),
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
+            MPMediaItemPropertyPlaybackDuration: progressState.duration > 0 ? progressState.duration : Double(song.durationSec),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: progressState.currentTime,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
         ]
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
 
         if let thumbURL = APIClient.shared.thumbURL(for: song) {
             Task {
-                var req = URLRequest(url: thumbURL)
-                if let tok = APIClient.shared.bearerToken, !tok.isEmpty, thumbURL.host == URL(string: APIClient.shared.baseURL)?.host {
-                    req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
-                }
-                if let (data, _) = try? await URLSession.shared.data(for: req),
-                   let image = UIImage(data: data) {
+                if let image = await ImageDiskCache.shared.loadImage(url: thumbURL, targetSize: CGSize(width: 300, height: 300)) {
                     let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                     info[MPMediaItemPropertyArtwork] = artwork
                     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
@@ -474,10 +626,10 @@ final class AudioPlayerService: ObservableObject {
 
     private func updateNowPlayingElapsed() {
         guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = progressState.currentTime
         info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
-        if duration > 0 {
-            info[MPMediaItemPropertyPlaybackDuration] = duration
+        if progressState.duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = progressState.duration
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }

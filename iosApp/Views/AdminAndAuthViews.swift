@@ -297,7 +297,7 @@ struct AlarmRingingOverlayView: View {
     }
 }
 
-// MARK: - Admin Panel (11 Tabs)
+// MARK: - Admin Panel (11 Tabs — Exact Android Admin.kt Endpoint & Action Parity)
 
 struct AdminPanelView: View {
     @EnvironmentObject var vm: AppViewModel
@@ -307,6 +307,7 @@ struct AdminPanelView: View {
     private let tabs = ["Overview", "Queue", "Songs", "Users", "Invites", "Artists", "Categories", "Lyrics", "Karaoke", "Settings", "Activity"]
     @State private var selectedTab = "Overview"
     @State private var payload: [String: Any] = [:]
+    @State private var secondaryPayload: [String: Any] = [:]
     @State private var loading = false
     @State private var error: String? = nil
     @State private var songSearch = ""
@@ -344,13 +345,13 @@ struct AdminPanelView: View {
                         Spacer()
                     } else if let error {
                         Spacer()
-                        EmptyStateView(icon: "exclamationmark.triangle", title: "Error", message: error, buttonTitle: "Retry") {
+                        EmptyStateView(icon: "exclamationmark.triangle", title: "Could not load", message: error, buttonTitle: "Retry") {
                             Task { await loadTab() }
                         }
                         Spacer()
                     } else {
                         ScrollView(showsIndicators: false) {
-                            VStack(alignment: .leading, spacing: 12) {
+                            LazyVStack(alignment: .leading, spacing: 12) {
                                 adminTabContent
                             }
                             .padding(.horizontal, 20)
@@ -369,36 +370,118 @@ struct AdminPanelView: View {
         case "Overview":
             let users = (payload["users"] as? Int) ?? 0
             let songs = (payload["songs"] as? Int) ?? 0
-            let plays7d = (payload["plays7d"] as? Int) ?? 0
+            let plays7d = (payload["plays7d"] as? Int) ?? (secondaryPayload["totalPlays"] as? Int) ?? 0
             HStack(spacing: 10) {
                 metricBox("Users", "\(users)")
                 metricBox("Songs", "\(songs)")
                 metricBox("Plays 7d", "\(plays7d)")
             }
+            .frame(maxWidth: .infinity)
+
+            if let byDay = secondaryPayload["byDay"] as? [[String: Any]], !byDay.isEmpty {
+                let maxVal = max(1, byDay.compactMap { $0["plays"] as? Int }.max() ?? 1)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Plays (last 14 days)")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                    HStack(alignment: .bottom, spacing: 4) {
+                        ForEach(Array(byDay.suffix(14).enumerated()), id: \.offset) { _, d in
+                            let v = (d["plays"] as? Int) ?? 0
+                            let h = max(6, CGFloat(v) / CGFloat(maxVal) * 72)
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(theme.accent)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: h)
+                        }
+                    }
+                    .frame(height: 76, alignment: .bottom)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .plainCard(cornerRadius: 16)
+            }
+
+            if let topSongs = secondaryPayload["topSongs"] as? [[String: Any]], !topSongs.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Top songs")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                    ForEach(Array(topSongs.prefix(5).enumerated()), id: \.offset) { _, s in
+                        HStack {
+                            Text((s["title"] as? String) ?? "")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(theme.onSurface)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\((s["plays"] as? Int) ?? 0)")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(theme.accent)
+                        }
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .plainCard(cornerRadius: 16)
+            }
 
         case "Queue":
             let list = (payload["requests"] as? [[String: Any]]) ?? []
-            if list.isEmpty { Text("Queue is empty").foregroundStyle(theme.onSurfaceMuted) }
+            if list.isEmpty {
+                EmptyStateView(icon: "tray", title: "Queue is empty", message: "No song requests right now.")
+            }
             ForEach(Array(list.enumerated()), id: \.offset) { _, item in
                 let id = (item["id"] as? String) ?? ""
-                VStack(alignment: .leading, spacing: 8) {
-                    Text((item["title"] as? String) ?? "Request").font(.system(size: 15, weight: .bold)).foregroundStyle(theme.onSurface)
-                    Text("Status: \((item["status"] as? String) ?? "")").font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted)
+                let st = (item["status"] as? String) ?? ""
+                let yid = item["youtubeId"] as? String
+                let sid = item["songId"] as? String
+                let thumbSong = Song(
+                    id: sid ?? (yid.map { "yt:\($0)" } ?? id),
+                    title: (item["title"] as? String) ?? "Request",
+                    artist: (item["channel"] as? String) ?? "",
+                    hasThumb: true,
+                    youtubeId: yid
+                )
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        CoverArtView(song: thumbSong, size: 50, cornerRadius: 10)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(thumbSong.title)
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(theme.onSurface)
+                                .lineLimit(1)
+                            Text("\(thumbSong.artist) · \(st.replacingOccurrences(of: "_", with: " ").capitalized)")
+                                .font(.system(size: 12))
+                                .foregroundStyle(st == "done" ? .green : theme.onSurfaceMuted)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                    }
+
+                    // Status-gated actions matching Android Admin.kt
                     HStack(spacing: 8) {
-                        adminActionBtn("Approve") { await runAdmin("POST", "/requests/\(id)/approve") }
-                        adminActionBtn("Reject") { await runAdmin("POST", "/requests/\(id)/reject") }
-                        adminActionBtn("Retry") { await runAdmin("POST", "/requests/\(id)/retry") }
-                        adminActionBtn("Remove") { await runAdmin("DELETE", "/requests/\(id)") }
+                        if st == "pending_approval" {
+                            adminActionBtn("Approve", accent: true) { await runAdmin("POST", "/requests/\(id)/approve") }
+                            adminActionBtn("Reject") { await runAdmin("POST", "/requests/\(id)/reject", body: ["reason": "Rejected by admin"]) }
+                        }
+                        if st == "failed" || st == "rejected" {
+                            adminActionBtn("Retry") { await runAdmin("POST", "/requests/\(id)/retry") }
+                        }
+                        if st == "failed" || st == "rejected" || st == "done" {
+                            adminActionBtn("Remove", destructive: true) { await runAdmin("DELETE", "/requests/\(id)") }
+                        }
                     }
                 }
-                .padding(14).liquidGlass(cornerRadius: 16)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .plainCard(cornerRadius: 16)
             }
 
         case "Songs":
-            HStack {
+            HStack(spacing: 8) {
                 TextField("Search songs…", text: $songSearch)
                     .foregroundStyle(theme.onSurface)
-                    .padding(10).liquidGlass(cornerRadius: 12)
+                    .padding(10)
+                    .plainCard(cornerRadius: 12)
                 Button("Go") { Task { await loadTab() } }
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(theme.onAccent)
@@ -409,15 +492,17 @@ struct AdminPanelView: View {
             ForEach(Array(list.enumerated()), id: \.offset) { _, item in
                 let id = (item["id"] as? String) ?? ""
                 HStack {
-                    VStack(alignment: .leading) {
-                        Text((item["title"] as? String) ?? "").font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.onSurface)
-                        Text((item["artist"] as? String) ?? "").font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text((item["title"] as? String) ?? "").font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.onSurface).lineLimit(1)
+                        Text((item["artist"] as? String) ?? "").font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted).lineLimit(1)
                     }
                     Spacer()
                     Button("Delete") { Task { await runAdmin("DELETE", "/songs/\(id)") } }
                         .font(.system(size: 12, weight: .bold)).foregroundStyle(.red)
                 }
-                .padding(12).liquidGlass(cornerRadius: 14)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .plainCard(cornerRadius: 14)
             }
 
         case "Users":
@@ -432,13 +517,15 @@ struct AdminPanelView: View {
                     Spacer()
                     if (u["isPro"] as? Bool) == true { ProBadge() }
                 }
-                .padding(12).liquidGlass(cornerRadius: 14)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .plainCard(cornerRadius: 14)
             }
 
         case "Invites":
             Button("New member invite") {
                 Task {
-                    let res = try? await APIClient.shared.adminCall(method: "POST", path: "/invites")
+                    let res = try? await APIClient.shared.adminCall(method: "POST", path: "/invites", body: ["role": "member", "expiresInDays": 7])
                     if let code = res?["code"] as? String {
                         UIPasteboard.general.string = "\(APIClient.shared.baseURL)/s/invite/\(code)"
                         vm.toast("Invite link copied!")
@@ -450,6 +537,20 @@ struct AdminPanelView: View {
             .foregroundStyle(theme.onAccent)
             .padding(.horizontal, 18).padding(.vertical, 10)
             .background(theme.accent, in: Capsule())
+
+            let accessReqs = (secondaryPayload["requests"] as? [[String: Any]]) ?? []
+            ForEach(Array(accessReqs.enumerated()), id: \.offset) { _, a in
+                let id = (a["id"] as? String) ?? ""
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text((a["email"] as? String) ?? "Access request").font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.onSurface)
+                    }
+                    Spacer()
+                    adminActionBtn("Send invite", accent: true) { await runAdmin("POST", "/access-requests/\(id)/invite") }
+                    adminActionBtn("Dismiss") { await runAdmin("DELETE", "/access-requests/\(id)") }
+                }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading).plainCard(cornerRadius: 14)
+            }
 
             let list = (payload["invites"] as? [[String: Any]]) ?? []
             ForEach(Array(list.enumerated()), id: \.offset) { _, inv in
@@ -464,7 +565,23 @@ struct AdminPanelView: View {
                     Button("Revoke") { Task { await runAdmin("DELETE", "/invites/\(code)") } }
                         .foregroundStyle(.red)
                 }
-                .padding(12).liquidGlass(cornerRadius: 14)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .plainCard(cornerRadius: 14)
+            }
+
+        case "Artists":
+            let list = (payload["requests"] as? [[String: Any]]) ?? []
+            if list.isEmpty { Text("No pending artist requests.").foregroundStyle(theme.onSurfaceMuted) }
+            ForEach(Array(list.enumerated()), id: \.offset) { _, r in
+                let id = (r["id"] as? String) ?? ""
+                HStack {
+                    Text((r["name"] as? String) ?? "Artist").font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.onSurface)
+                    Spacer()
+                    adminActionBtn("Approve", accent: true) { await runAdmin("POST", "/artists/requests/\(id)/approve") }
+                    adminActionBtn("Reject") { await runAdmin("POST", "/artists/requests/\(id)/reject") }
+                }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading).plainCard(cornerRadius: 14)
             }
 
         case "Categories":
@@ -483,7 +600,41 @@ struct AdminPanelView: View {
                     Spacer()
                     Text("\((c["count"] as? Int) ?? 0) songs").font(.system(size: 12, design: .monospaced)).foregroundStyle(theme.onSurfaceMuted)
                 }
-                .padding(12).liquidGlass(cornerRadius: 14)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading).plainCard(cornerRadius: 14)
+            }
+
+        case "Karaoke":
+            let list = (payload["items"] as? [[String: Any]]) ?? []
+            if list.isEmpty { Text("No karaoke requests.").foregroundStyle(theme.onSurfaceMuted) }
+            ForEach(Array(list.enumerated()), id: \.offset) { _, k in
+                let sid = (k["songId"] as? String) ?? ""
+                let st = (k["status"] as? String) ?? ""
+                VStack(alignment: .leading, spacing: 8) {
+                    Text((k["title"] as? String) ?? sid).font(.system(size: 15, weight: .bold)).foregroundStyle(theme.onSurface)
+                    Text("Status: \(st)").font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted)
+                    HStack(spacing: 8) {
+                        if ["pending", "failed", "rejected"].contains(st) {
+                            adminActionBtn("Approve", accent: true) { await runAdmin("POST", "/karaoke/\(sid)/approve") }
+                        }
+                        if ["pending", "approved"].contains(st) {
+                            adminActionBtn("Reject") { await runAdmin("POST", "/karaoke/\(sid)/reject") }
+                        }
+                        adminActionBtn("Delete", destructive: true) { await runAdmin("DELETE", "/karaoke/\(sid)") }
+                    }
+                }
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading).plainCard(cornerRadius: 16)
+            }
+
+        case "Activity":
+            let entries = (payload["entries"] as? [[String: Any]]) ?? []
+            if entries.isEmpty { Text("No recent activity.").foregroundStyle(theme.onSurfaceMuted) }
+            ForEach(Array(entries.enumerated()), id: \.offset) { _, e in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text((e["action"] as? String) ?? "Action").font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.onSurface)
+                    Text("\((e["actor"] as? String) ?? "") · \((e["target"] as? String) ?? "")")
+                        .font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted)
+                }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading).plainCard(cornerRadius: 14)
             }
 
         default:
@@ -500,7 +651,7 @@ struct AdminPanelView: View {
                             .foregroundStyle(theme.onSurfaceMuted)
                             .lineLimit(1)
                     }
-                    .padding(12).liquidGlass(cornerRadius: 14)
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading).plainCard(cornerRadius: 14)
                 }
             }
         }
@@ -513,19 +664,19 @@ struct AdminPanelView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 16)
-        .liquidGlass(cornerRadius: 18)
+        .plainCard(cornerRadius: 16)
     }
 
-    private func adminActionBtn(_ title: String, action: @escaping () async -> Void) -> some View {
+    private func adminActionBtn(_ title: String, accent: Bool = false, destructive: Bool = false, action: @escaping () async -> Void) -> some View {
         Button(title) { Task { await action() } }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(theme.onSurface)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .liquidGlass(cornerRadius: 12)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(accent ? theme.onAccent : (destructive ? .red : theme.onSurface))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(accent ? theme.accent : theme.surfaceContainerHigh, in: Capsule())
     }
 
-    private func runAdmin(_ method: String, _ path: String) async {
-        _ = try? await APIClient.shared.adminCall(method: method, path: path)
+    private func runAdmin(_ method: String, _ path: String, body: [String: Any]? = nil) async {
+        _ = try? await APIClient.shared.adminCall(method: method, path: path, body: body)
         await loadTab()
     }
 
@@ -533,22 +684,43 @@ struct AdminPanelView: View {
         guard vm.user.isAdmin else { return }
         loading = true
         error = nil
+        secondaryPayload = [:]
         do {
             switch selectedTab {
-            case "Overview": payload = try await APIClient.shared.adminCall(method: "GET", path: "/overview")
-            case "Queue": payload = try await APIClient.shared.adminCall(method: "GET", path: "/requests")
+            case "Overview":
+                async let s = APIClient.shared.adminCall(method: "GET", path: "/stats")
+                async let a = APIClient.shared.adminCall(method: "GET", path: "/analytics?days=14")
+                payload = try await s
+                secondaryPayload = (try? await a) ?? [:]
+            case "Queue":
+                payload = try await APIClient.shared.adminCall(method: "GET", path: "/requests")
             case "Songs":
                 let q = songSearch.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                payload = try await APIClient.shared.adminCall(method: "GET", path: "/songs?q=\(q)")
-            case "Users": payload = try await APIClient.shared.adminCall(method: "GET", path: "/users")
-            case "Invites": payload = try await APIClient.shared.adminCall(method: "GET", path: "/invites")
-            case "Artists": payload = try await APIClient.shared.adminCall(method: "GET", path: "/artists/requests")
-            case "Categories": payload = try await APIClient.shared.adminCall(method: "GET", path: "/categories")
-            case "Lyrics": payload = try await APIClient.shared.lyricsAdmin(path: "/admin/pending")
-            case "Karaoke": payload = try await APIClient.shared.adminCall(method: "GET", path: "/karaoke")
-            case "Settings": payload = try await APIClient.shared.adminCall(method: "GET", path: "/settings")
-            case "Activity": payload = try await APIClient.shared.adminCall(method: "GET", path: "/activity")
-            default: payload = [:]
+                payload = try await APIClient.shared.adminCall(method: "GET", path: "/songs?limit=100&q=\(q)")
+            case "Users":
+                payload = try await APIClient.shared.adminCall(method: "GET", path: "/users")
+            case "Invites":
+                async let inv = APIClient.shared.adminCall(method: "GET", path: "/invites")
+                async let acc = APIClient.shared.adminCall(method: "GET", path: "/access-requests")
+                payload = try await inv
+                secondaryPayload = (try? await acc) ?? [:]
+            case "Artists":
+                payload = try await APIClient.shared.adminCall(method: "GET", path: "/artists/requests")
+            case "Categories":
+                payload = try await APIClient.shared.adminCall(method: "GET", path: "/categories")
+            case "Lyrics":
+                async let subs = APIClient.shared.lyricsAdmin(path: "/submissions/pending")
+                async let jobs = APIClient.shared.lyricsAdmin(path: "/enhanced-jobs")
+                payload = try await subs
+                secondaryPayload = (try? await jobs) ?? [:]
+            case "Karaoke":
+                payload = try await APIClient.shared.adminCall(method: "GET", path: "/karaoke")
+            case "Settings":
+                payload = try await APIClient.shared.adminCall(method: "GET", path: "/settings")
+            case "Activity":
+                payload = try await APIClient.shared.adminCall(method: "GET", path: "/audit?limit=100")
+            default:
+                payload = [:]
             }
         } catch {
             self.error = error.localizedDescription

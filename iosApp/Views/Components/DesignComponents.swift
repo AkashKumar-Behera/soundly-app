@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import ImageIO
+import CryptoKit
 
 // MARK: - Haptics
 
@@ -15,33 +17,22 @@ enum Haptics {
     }
 }
 
-// MARK: - Liquid Glass Surface (iOS 16+ safe, no iOS 26 APIs)
-
-struct LiquidGlassModifier: ViewModifier {
-    @ObservedObject var theme = ThemeManager.shared
-    var cornerRadius: CGFloat = 20
-    var opacity: Double = 0.72
-
-    func body(content: Content) -> some View {
-        content
-            .background(
-                ZStack {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(theme.surfaceContainer.opacity(opacity))
-                }
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Color.white.opacity(0.09), lineWidth: 1)
-            )
-    }
-}
+// MARK: - Surface Modifiers (Glass for Chrome, Plain Fill for Rows/Grids)
 
 extension View {
+    /// Liquid Glass surface for chrome (bars, buttons, chips, floating controls).
     func liquidGlass(cornerRadius: CGFloat = 20, opacity: Double = 0.72) -> some View {
-        modifier(LiquidGlassModifier(cornerRadius: cornerRadius, opacity: opacity))
+        self.soundlyGlass(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), interactive: false)
+    }
+
+    /// Lightweight plain fill for scrolling list rows & grid cells (no blur/material/shadow overhead).
+    func plainCard(cornerRadius: CGFloat = 16) -> some View {
+        self
+            .background(ThemeManager.shared.surfaceContainer, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(Color.white.opacity(0.06), lineWidth: 0.75)
+            )
     }
 }
 
@@ -57,14 +48,82 @@ struct ScalePressStyle: ButtonStyle {
     }
 }
 
-// MARK: - Authenticated Remote Image Loader
+// MARK: - Shared In-Memory + Disk Image Cache with ImageIO Downsampling
 
-final class ImageCache {
-    static let shared = NSCache<NSString, UIImage>()
+final class ImageDiskCache {
+    static let shared = ImageDiskCache()
+
+    private let memory = NSCache<NSString, UIImage>()
+    private let diskDir: URL
+
+    private init() {
+        memory.countLimit = 250
+        memory.totalCostLimit = 64 * 1024 * 1024
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+        diskDir = caches.appendingPathComponent("soundly_images", isDirectory: true)
+        try? FileManager.default.createDirectory(at: diskDir, withIntermediateDirectories: true)
+    }
+
+    func clearAll() {
+        memory.removeAllObjects()
+        try? FileManager.default.removeItem(at: diskDir)
+        try? FileManager.default.createDirectory(at: diskDir, withIntermediateDirectories: true)
+    }
+
+    private func diskKey(for url: URL) -> String {
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    func loadImage(url: URL, targetSize: CGSize) async -> UIImage? {
+        let maxPixel = Int(max(targetSize.width, targetSize.height) * UIScreen.main.scale)
+        let memKey = "\(url.absoluteString)#\(maxPixel)" as NSString
+        if let hit = memory.object(forKey: memKey) {
+            return hit
+        }
+
+        let fileURL = diskDir.appendingPathComponent(diskKey(for: url))
+        if let data = try? Data(contentsOf: fileURL),
+           let decoded = downsample(data: data, maxPixelSize: max(64, maxPixel)) {
+            memory.setObject(decoded, forKey: memKey)
+            return decoded
+        }
+
+        var req = URLRequest(url: url)
+        if let tok = APIClient.shared.bearerToken, !tok.isEmpty,
+           url.host == URL(string: APIClient.shared.baseURL)?.host {
+            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+        }
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200...299).contains(http.statusCode),
+              let decoded = downsample(data: data, maxPixelSize: max(64, maxPixel)) else {
+            return nil
+        }
+
+        try? data.write(to: fileURL, options: .atomic)
+        memory.setObject(decoded, forKey: memKey)
+        return decoded
+    }
+
+    private func downsample(data: Data, maxPixelSize: Int) -> UIImage? {
+        let sourceOpts = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOpts) else { return nil }
+        let thumbOpts = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ] as CFDictionary
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts) else { return nil }
+        return UIImage(cgImage: cg)
+    }
 }
 
-struct AuthenticatedImage: View {
+struct CachedImage: View {
     let url: URL?
+    let size: CGSize
     @State private var image: UIImage? = nil
 
     var body: some View {
@@ -78,26 +137,9 @@ struct AuthenticatedImage: View {
             }
         }
         .task(id: url) {
-            await load()
+            guard let url else { image = nil; return }
+            image = await ImageDiskCache.shared.loadImage(url: url, targetSize: size)
         }
-    }
-
-    private func load() async {
-        guard let url else { return }
-        let key = url.absoluteString as NSString
-        if let cached = ImageCache.shared.object(forKey: key) {
-            image = cached
-            return
-        }
-        var req = URLRequest(url: url)
-        if let tok = APIClient.shared.bearerToken, !tok.isEmpty,
-           url.host == URL(string: APIClient.shared.baseURL)?.host {
-            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
-        }
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let uiImg = UIImage(data: data) else { return }
-        ImageCache.shared.setObject(uiImg, forKey: key)
-        image = uiImg
     }
 }
 
@@ -125,7 +167,7 @@ struct CoverArtView: View {
                 .foregroundStyle(.white.opacity(0.45))
 
             if let song, let url = APIClient.shared.thumbURL(for: song) {
-                AuthenticatedImage(url: url)
+                CachedImage(url: url, size: CGSize(width: size, height: size))
                     .frame(width: size, height: size)
                     .clipped()
             }
@@ -156,22 +198,24 @@ struct PlaylistMosaicCover: View {
                 endPoint: .bottomTrailing
             )
             if covers.count >= 4 {
+                let half = size / 2
+                let halfSize = CGSize(width: half, height: half)
                 VStack(spacing: 1) {
                     HStack(spacing: 1) {
-                        AuthenticatedImage(url: APIClient.shared.thumbURL(songId: covers[0]))
-                            .frame(width: size / 2, height: size / 2).clipped()
-                        AuthenticatedImage(url: APIClient.shared.thumbURL(songId: covers[1]))
-                            .frame(width: size / 2, height: size / 2).clipped()
+                        CachedImage(url: APIClient.shared.thumbURL(songId: covers[0]), size: halfSize)
+                            .frame(width: half, height: half).clipped()
+                        CachedImage(url: APIClient.shared.thumbURL(songId: covers[1]), size: halfSize)
+                            .frame(width: half, height: half).clipped()
                     }
                     HStack(spacing: 1) {
-                        AuthenticatedImage(url: APIClient.shared.thumbURL(songId: covers[2]))
-                            .frame(width: size / 2, height: size / 2).clipped()
-                        AuthenticatedImage(url: APIClient.shared.thumbURL(songId: covers[3]))
-                            .frame(width: size / 2, height: size / 2).clipped()
+                        CachedImage(url: APIClient.shared.thumbURL(songId: covers[2]), size: halfSize)
+                            .frame(width: half, height: half).clipped()
+                        CachedImage(url: APIClient.shared.thumbURL(songId: covers[3]), size: halfSize)
+                            .frame(width: half, height: half).clipped()
                     }
                 }
             } else if let first = covers.first {
-                AuthenticatedImage(url: APIClient.shared.thumbURL(songId: first))
+                CachedImage(url: APIClient.shared.thumbURL(songId: first), size: CGSize(width: size, height: size))
                     .frame(width: size, height: size).clipped()
             } else {
                 Image(systemName: "music.note.list")
@@ -203,7 +247,7 @@ struct AvatarView: View {
                 .font(.system(size: size * 0.42, weight: .bold))
                 .foregroundStyle(ThemeManager.shared.onSurface)
             if let urlString, let url = URL(string: urlString) {
-                AuthenticatedImage(url: url)
+                CachedImage(url: url, size: CGSize(width: size, height: size))
                     .frame(width: size, height: size)
                     .clipShape(Circle())
             }
@@ -226,7 +270,7 @@ struct ProBadge: View {
     }
 }
 
-// MARK: - Song Row
+// MARK: - Song Row (Plain, Lightweight, No Blur/Material)
 
 struct SongRowView: View {
     @ObservedObject var theme = ThemeManager.shared
@@ -282,11 +326,15 @@ struct SongRowView: View {
             Haptics.light()
             onTap()
         }
+        .onLongPressGesture {
+            Haptics.light()
+            onMore()
+        }
         .padding(.vertical, 4)
     }
 }
 
-// MARK: - Page Header, Empty State, Loading
+// MARK: - Page Header, Empty State
 
 struct PageHeaderView: View {
     @ObservedObject var theme = ThemeManager.shared
@@ -301,7 +349,7 @@ struct PageHeaderView: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(theme.onSurface)
                     .frame(width: 40, height: 40)
-                    .liquidGlass(cornerRadius: 20)
+                    .soundlyGlass(in: Circle())
             }
             .buttonStyle(ScalePressStyle())
 
@@ -364,22 +412,23 @@ struct EmptyStateView: View {
     }
 }
 
-// MARK: - Ambient Glow Backdrop
+// MARK: - Ambient Glow Backdrop (Rasterized with drawingGroup, animates only on song change)
 
 struct AmbientGlowBackdrop: View {
     @ObservedObject var theme = ThemeManager.shared
     var body: some View {
         ZStack {
-            theme.background.ignoresSafeArea()
+            theme.background
             RadialGradient(
-                colors: [theme.ambientGlow.opacity(0.22), Color.clear],
+                colors: [theme.ambientGlow.opacity(0.24), Color.clear],
                 center: .top,
                 startRadius: 20,
                 endRadius: 340
             )
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 0.7), value: theme.activeSongHue)
-            .animation(.easeInOut(duration: 0.5), value: theme.preset)
+            .animation(.easeInOut(duration: 0.65), value: theme.activeSongHue)
+            .animation(.easeInOut(duration: 0.45), value: theme.preset)
         }
+        .drawingGroup()
+        .ignoresSafeArea()
     }
 }
