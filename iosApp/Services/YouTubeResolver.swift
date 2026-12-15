@@ -1,4 +1,5 @@
 import Foundation
+import YouTubeKit
 
 struct YouTubeStreamCandidate: Hashable {
     let url: URL
@@ -36,7 +37,11 @@ actor YouTubeResolver {
 
         var results: [YouTubeStreamCandidate] = []
 
-        // 1. Innertube ANDROID_VR client (no PO-token required -> avoids HTTP 403 on googlevideo.com)
+        // 0. YouTubeKit (on-device JavaScriptCore n-param & signature solver — iOS equivalent of NewPipeExtractor)
+        let ytKitCandidates = await resolveViaYouTubeKit(videoId: videoId, quality: quality)
+        results.append(contentsOf: ytKitCandidates)
+
+        // 1. Innertube ANDROID_VR client (fallback)
         let vrCandidates = await resolveInnertubeAndroidVR(videoId: videoId, quality: quality)
         results.append(contentsOf: vrCandidates)
 
@@ -55,6 +60,40 @@ actor YouTubeResolver {
 
         PlaybackLogger.shared.log("YT resolve finished for \(videoId): \(results.count) candidate(s)")
         return results
+    }
+
+    private func resolveViaYouTubeKit(videoId: String, quality: String) async -> [YouTubeStreamCandidate] {
+        do {
+            let yt = YouTube(videoID: videoId, methods: [.local, .remote])
+            let streams = try await yt.streams
+            let audioOnly = streams
+                .filterAudioOnly()
+                .filter { $0.isNativelyPlayable }
+                .sorted { ($0.bitrate ?? 0) < ($1.bitrate ?? 0) }
+
+            let picked: YouTubeKit.Stream?
+            switch quality {
+            case "low":
+                picked = audioOnly.first
+            case "normal":
+                picked = audioOnly.min { abs(($0.bitrate ?? 0) - 128_000) < abs(($1.bitrate ?? 0) - 128_000) }
+            default:
+                picked = audioOnly.last
+            }
+
+            var out: [YouTubeStreamCandidate] = []
+            if let p = picked {
+                out.append(YouTubeStreamCandidate(url: p.url, userAgent: iosUA, label: "YouTubeKit audio"))
+            }
+            if let alt = audioOnly.last, alt.url != picked?.url {
+                out.append(YouTubeStreamCandidate(url: alt.url, userAgent: iosUA, label: "YouTubeKit alt"))
+            }
+            PlaybackLogger.shared.log("YouTubeKit resolved \(out.count) stream(s) for \(videoId)")
+            return out
+        } catch {
+            PlaybackLogger.shared.log("YouTubeKit error for \(videoId): \(error.localizedDescription)")
+            return []
+        }
     }
 
     private func resolveInnertubeAndroidVR(videoId: String, quality: String) async -> [YouTubeStreamCandidate] {

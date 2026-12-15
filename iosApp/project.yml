@@ -4,11 +4,18 @@ options:
   deploymentTarget:
     iOS: "16.0"
 
+packages:
+  YouTubeKit:
+    url: https://github.com/alexeichhorn/YouTubeKit
+    from: 0.2.0
+
 targets:
   Soundly:
     type: application
     platform: iOS
     deploymentTarget: "16.0"
+    dependencies:
+      - package: YouTubeKit
     sources:
       - path: Models
       - path: Services
