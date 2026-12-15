@@ -169,6 +169,12 @@ final class AppViewModel: ObservableObject {
         navPath.append(route)
     }
 
+    func pop() {
+        if !navPath.isEmpty {
+            navPath.removeLast()
+        }
+    }
+
     // MARK: - Auth Actions
 
     func validateInvite() async {

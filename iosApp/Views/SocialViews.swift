@@ -269,7 +269,7 @@ struct FollowListSheetView: View {
                     Text("No users yet.")
                         .foregroundStyle(theme.onSurfaceMuted)
                 } else {
-                    ForEach(users) { u in
+                    ForEach(users, id: \.id) { (u: FriendUser) in
                         HStack(spacing: 12) {
                             Button {
                                 onOpenProfile(u.id)
@@ -597,8 +597,8 @@ struct SocialBannerOverlayView: View {
     @ObservedObject var chat = ChatService.shared
 
     var body: some View {
-        if let banner = chat.banner {
-            Group {
+        VStack(spacing: 0) {
+            if let banner = chat.banner {
                 switch banner {
                 case .dm(let uid, let name, let avatar, let text):
                     Button {

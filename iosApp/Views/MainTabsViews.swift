@@ -1092,7 +1092,7 @@ struct JamTabView: View {
                                     .foregroundStyle(theme.onSurfaceMuted)
                                     .padding(.vertical, 8)
                             } else {
-                                ForEach(jam.chatMessages) { msg in
+                                ForEach(jam.chatMessages, id: \.id) { (msg: JamChatMessage) in
                                     if msg.isSystem {
                                         Text(msg.text)
                                             .font(.system(size: 11, weight: .medium))
