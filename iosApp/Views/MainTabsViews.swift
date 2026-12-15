@@ -1208,21 +1208,20 @@ struct JamTabView: View {
                             }
                         }
                         .padding(.horizontal, 22)
-                    }
-                    .confirmationDialog(
-                        "Remove \(kickTarget?.name ?? "member")?",
-                        isPresented: Binding(get: { kickTarget != nil }, set: { if !$0 { kickTarget = nil } }),
-                        titleVisibility: .visible
-                    ) {
-                        Button("Kick", role: .destructive) {
-                            if let target = kickTarget {
-                                jam.kickMember(userId: target.id)
+                        .confirmationDialog(
+                            "Remove \(kickTarget?.name ?? "member")?",
+                            isPresented: Binding(get: { kickTarget != nil }, set: { if !$0 { kickTarget = nil } }),
+                            titleVisibility: .visible
+                        ) {
+                            Button("Kick", role: .destructive) {
+                                if let target = kickTarget {
+                                    jam.kickMember(userId: target.id)
+                                }
+                                kickTarget = nil
                             }
-                            kickTarget = nil
+                            Button("Cancel", role: .cancel) { kickTarget = nil }
                         }
-                        Button("Cancel", role: .cancel) { kickTarget = nil }
                     }
-                    .padding(.horizontal, 22)
                 } else {
                     EmptyStateView(
                         icon: "person.2.wave.2.fill",

@@ -664,10 +664,10 @@ struct SocialBannerOverlayView: View {
                     .liquidGlass(cornerRadius: 18)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .transition(.move(edge: .top).combined(with: .opacity))
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
 
