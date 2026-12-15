@@ -13,6 +13,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Select newest Xcode (iOS 26 SDK for Liquid Glass)
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then echo "No Xcode 26 found on this runner"; exit 1; fi
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
