@@ -18,6 +18,7 @@ actor YouTubeResolver {
 
     private var cache: [String: CachedCandidates] = [:]
 
+    private let androidVrUA = "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
     private let iosUA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
     private let androidUA = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
 
@@ -35,11 +36,15 @@ actor YouTubeResolver {
 
         var results: [YouTubeStreamCandidate] = []
 
-        // 1. Innertube IOS client (direct audio/mp4 + hlsManifestUrl)
+        // 1. Innertube ANDROID_VR client (no PO-token required -> avoids HTTP 403 on googlevideo.com)
+        let vrCandidates = await resolveInnertubeAndroidVR(videoId: videoId, quality: quality)
+        results.append(contentsOf: vrCandidates)
+
+        // 2. Innertube IOS client (HLS manifest + direct audio/mp4)
         let iosCandidates = await resolveInnertubeIOS(videoId: videoId, quality: quality)
         results.append(contentsOf: iosCandidates)
 
-        // 2. Innertube ANDROID client (direct audio/mp4)
+        // 3. Innertube ANDROID client (direct audio/mp4)
         let androidCandidates = await resolveInnertubeANDROID(videoId: videoId, quality: quality)
         results.append(contentsOf: androidCandidates)
 
@@ -50,6 +55,35 @@ actor YouTubeResolver {
 
         PlaybackLogger.shared.log("YT resolve finished for \(videoId): \(results.count) candidate(s)")
         return results
+    }
+
+    private func resolveInnertubeAndroidVR(videoId: String, quality: String) async -> [YouTubeStreamCandidate] {
+        let client: [String: Any] = [
+            "clientName": "ANDROID_VR",
+            "clientVersion": "1.61.48",
+            "deviceMake": "Oculus",
+            "deviceModel": "Quest 3",
+            "androidSdkVersion": 32,
+            "osName": "Android",
+            "osVersion": "12L",
+            "hl": "en",
+            "gl": "US"
+        ]
+        guard let streaming = await fetchInnertubePlayer(
+            videoId: videoId,
+            client: client,
+            userAgent: androidVrUA,
+            clientNameHeader: "28",
+            clientVersionHeader: "1.61.48",
+            tag: "ANDROID_VR"
+        ) else {
+            return []
+        }
+
+        if let directURL = pickAudioMP4(from: streaming, quality: quality) {
+            return [YouTubeStreamCandidate(url: directURL, userAgent: androidVrUA, label: "ANDROID_VR audio/mp4")]
+        }
+        return []
     }
 
     private func resolveInnertubeIOS(videoId: String, quality: String) async -> [YouTubeStreamCandidate] {
