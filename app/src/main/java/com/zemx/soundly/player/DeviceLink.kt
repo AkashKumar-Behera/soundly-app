@@ -51,6 +51,9 @@ class DeviceLink(private val scope: CoroutineScope, private val api: Api, privat
     /** Optional callbacks for real-time direct messages, read receipts, and follow notifications. */
     var onDirectMessage: ((message: JsonObject, from: JsonObject?) -> Unit)? = null
     var onDirectMessageRead: ((byUserId: String, atMs: Long) -> Unit)? = null
+    var onDirectMessageEdit: ((messageId: String, text: String, editedAt: Long) -> Unit)? = null
+    var onDirectMessageDelete: ((messageId: String) -> Unit)? = null
+    var onDirectMessageReact: ((messageId: String, reactions: kotlinx.serialization.json.JsonArray) -> Unit)? = null
     var onFollowed: ((byUserId: String, name: String, avatarUrl: String?) -> Unit)? = null
 
     private var socket: WebSocket? = null
@@ -176,6 +179,21 @@ class DeviceLink(private val scope: CoroutineScope, private val api: Api, privat
                 val by = s(o, "by") ?: return
                 val at = d(o, "at")?.toLong() ?: System.currentTimeMillis()
                 onDirectMessageRead?.invoke(by, at)
+            }
+            "dm_edit" -> {
+                val id = s(o, "messageId") ?: return
+                val text = s(o, "text") ?: return
+                val editedAt = d(o, "editedAt")?.toLong() ?: System.currentTimeMillis()
+                onDirectMessageEdit?.invoke(id, text, editedAt)
+            }
+            "dm_delete" -> {
+                val id = s(o, "messageId") ?: return
+                onDirectMessageDelete?.invoke(id)
+            }
+            "dm_react" -> {
+                val id = s(o, "messageId") ?: return
+                val arr = o["reactions"] as? kotlinx.serialization.json.JsonArray ?: return
+                onDirectMessageReact?.invoke(id, arr)
             }
             "followed" -> {
                 val by = o["by"] as? JsonObject ?: return

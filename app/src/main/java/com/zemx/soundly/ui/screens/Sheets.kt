@@ -95,6 +95,21 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
                 val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${song.title} · ${song.artist} on Soundly" + (if (song.demo) "" else "\n${vm.api.base}/s/song/${song.id}"))
                 ctx.startActivity(android.content.Intent.createChooser(i, "Share")); onDismiss()
             },
+            onShareToFriend = if (vm.live && !song.demo) {
+                { friend ->
+                    scope.launch {
+                        val payload = kotlinx.serialization.json.buildJsonObject {
+                            put("id", kotlinx.serialization.json.JsonPrimitive(song.id))
+                            put("title", kotlinx.serialization.json.JsonPrimitive(song.title))
+                            put("artist", kotlinx.serialization.json.JsonPrimitive(song.artist))
+                        }
+                        vm.chatRepo.sendRich(vm.user.id, friend.id, "song", "${song.title} · ${song.artist}", payload)
+                        vm.say("Sent to ${friend.name}")
+                    }
+                    onDismiss()
+                }
+            } else null,
+            loadFriends = { runCatching { vm.api.friendsList() }.getOrDefault(emptyList()) },
             onDownload = { if (!song.demo) vm.saveOffline(song) else vm.say("Demo songs have no audio to save"); onDismiss() },
             onInfo = { onDismiss(); vm.infoSong = song },
         )
@@ -107,7 +122,13 @@ fun SongOptionsContent(
     onAddPlaylist: () -> Unit, onQueue: () -> Unit, onPlayNext: () -> Unit = {}, onRadio: () -> Unit = {}, onLike: () -> Unit = {}, onArtist: () -> Unit, onAlbum: () -> Unit, onShare: () -> Unit, onDownload: () -> Unit, onInfo: () -> Unit,
     inPlayer: Boolean = false, sleepLabel: String? = null, onSleep: () -> Unit = {}, onEqualizer: () -> Unit = {},
     canRequestSong: Boolean = false, requested: Boolean = false, onRequestSong: () -> Unit = {},
+    onShareToFriend: ((com.zemx.soundly.data.FriendUser) -> Unit)? = null,
+    loadFriends: (suspend () -> List<com.zemx.soundly.data.FriendUser>)? = null,
 ) {
+    var pickingFriend by remember { mutableStateOf(false) }
+    var friends by remember { mutableStateOf<List<com.zemx.soundly.data.FriendUser>>(emptyList()) }
+    var loadingFriends by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -119,30 +140,66 @@ fun SongOptionsContent(
             }
         }
         Divider()
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            OptionItem(if (liked) "heart_minus" else "favorite", if (liked) "Remove from liked songs" else "Add to liked songs", onLike)
-            OptionItem("playlist_add", "Add to playlist", onAddPlaylist)
-            OptionItem("queue_play_next", "Play next", onPlayNext)
-            OptionItem("add_to_queue", "Add to queue", onQueue)
-            if (canRequestSong) {
-                OptionItem(if (requested) "check_circle" else "download_for_offline", if (requested) "Requested" else "Request song", onRequestSong)
-            }
-            OptionItem("radio", "Play similar songs", onRadio)
-            if (inPlayer) {
-                OptionItem("bedtime", if (sleepLabel != null) "Sleep timer · $sleepLabel" else "Sleep timer", onSleep)
-                OptionItem("equalizer", "Equalizer & sound", onEqualizer)
-            }
-            OptionItem("person", "Go to artist", onArtist)
-            OptionItem("album", "Go to album", onAlbum)
-            OptionItem("share", "Share", onShare)
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).tap(onDownload, 0.98f), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MIcon(if (downloaded) "download_done" else "download", 24.dp, if (downloaded) SC.Primary else SC.OnSurfaceVariant)
-                    Txt(if (downloaded && !song.demo) "Remove from this device" else "Save for offline", ST.BodyLg)
+        if (pickingFriend && onShareToFriend != null) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Txt("Share to friend", ST.TitleMd)
+                    Txt("Back", ST.LabelLg, SC.Primary, Modifier.tap({ pickingFriend = false }))
                 }
-                if (saving != null) Txt("${(saving * 100).toInt()}%", ST.LabelMd, SC.Primary) else if (downloaded) Txt("Saved", ST.LabelMd, SC.Primary)
+                when {
+                    loadingFriends -> Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) { LoadingBlob(size = 24.dp) }
+                    friends.isEmpty() -> Txt("No friends found yet.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(vertical = 12.dp))
+                    else -> friends.forEach { f ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(SS.Md).tap({ onShareToFriend(f) }, 0.97f).padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(f.name, f.avatarUrl, Modifier.size(38.dp), hue = (f.name.hashCode() and 0xffff) % 360)
+                            Txt(f.name, ST.TitleMd, modifier = Modifier.weight(1f))
+                            MIcon("send", 18.dp, SC.Primary)
+                        }
+                    }
+                }
             }
-            OptionItem("info", "Song info", onInfo)
+        } else {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OptionItem(if (liked) "heart_minus" else "favorite", if (liked) "Remove from liked songs" else "Add to liked songs", onLike)
+                OptionItem("playlist_add", "Add to playlist", onAddPlaylist)
+                OptionItem("queue_play_next", "Play next", onPlayNext)
+                OptionItem("add_to_queue", "Add to queue", onQueue)
+                if (canRequestSong) {
+                    OptionItem(if (requested) "check_circle" else "download_for_offline", if (requested) "Requested" else "Request song", onRequestSong)
+                }
+                OptionItem("radio", "Play similar songs", onRadio)
+                if (inPlayer) {
+                    OptionItem("bedtime", if (sleepLabel != null) "Sleep timer · $sleepLabel" else "Sleep timer", onSleep)
+                    OptionItem("equalizer", "Equalizer & sound", onEqualizer)
+                }
+                OptionItem("person", "Go to artist", onArtist)
+                OptionItem("album", "Go to album", onAlbum)
+                if (onShareToFriend != null) {
+                    OptionItem("send", "Share to friend", {
+                        pickingFriend = true
+                        if (friends.isEmpty() && loadFriends != null) {
+                            loadingFriends = true
+                            scope.launch {
+                                friends = loadFriends()
+                                loadingFriends = false
+                            }
+                        }
+                    })
+                }
+                OptionItem("share", "Share", onShare)
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).tap(onDownload, 0.98f), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MIcon(if (downloaded) "download_done" else "download", 24.dp, if (downloaded) SC.Primary else SC.OnSurfaceVariant)
+                        Txt(if (downloaded && !song.demo) "Remove from this device" else "Save for offline", ST.BodyLg)
+                    }
+                    if (saving != null) Txt("${(saving * 100).toInt()}%", ST.LabelMd, SC.Primary) else if (downloaded) Txt("Saved", ST.LabelMd, SC.Primary)
+                }
+                OptionItem("info", "Song info", onInfo)
+            }
         }
     }
 }

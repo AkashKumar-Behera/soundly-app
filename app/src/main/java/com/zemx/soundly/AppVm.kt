@@ -115,6 +115,17 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             }
         }
         devices.onDirectMessageRead = { by, at -> chatRepo.onIncomingRead(by, at) }
+        devices.onDirectMessageEdit = { id, text, editedAt -> chatRepo.onIncomingEdit(id, text, editedAt) }
+        devices.onDirectMessageDelete = { id -> chatRepo.onIncomingDelete(id) }
+        devices.onDirectMessageReact = { id, arr ->
+            val list = arr.mapNotNull { e ->
+                val o = e as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                val uid = (o["userId"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+                val em = (o["emoji"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+                com.zemx.soundly.data.MessageReaction(uid, em)
+            }
+            chatRepo.onIncomingReact(id, list)
+        }
         devices.onFollowed = { id, name, avatar -> chatRepo.onIncomingFollowed(id, name, avatar) }
         viewModelScope.launch {
             token.collect { t ->

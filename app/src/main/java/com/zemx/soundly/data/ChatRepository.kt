@@ -28,6 +28,12 @@ data class FriendProfile(
     val nowPlaying: FriendNow?,
 )
 
+data class MessageReaction(val userId: String, val emoji: String)
+
+data class ReplyPreview(val id: String, val from: String, val text: String, val kind: String = "text")
+
+data class LinkPreviewData(val url: String, val title: String?, val description: String?, val image: String?, val siteName: String?)
+
 data class DirectMessage(
     val id: String,
     val from: String,
@@ -38,6 +44,10 @@ data class DirectMessage(
     val pending: Boolean = false,
     val kind: String = "text",
     val payload: JsonObject? = null,
+    val replyTo: String? = null,
+    val replyPreview: ReplyPreview? = null,
+    val editedAt: Long? = null,
+    val reactions: List<MessageReaction> = emptyList(),
 )
 
 data class GifItem(val id: String, val title: String, val previewUrl: String, val url: String, val width: Int, val height: Int)
@@ -154,6 +164,19 @@ private fun parseDm(o: JsonObject): DirectMessage? {
     val id = o.str("id") ?: return null
     val at = (o["at"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: System.currentTimeMillis()
     val readAt = (o["readAt"] as? JsonPrimitive)?.doubleOrNull?.toLong()
+    val editedAt = (o["editedAt"] as? JsonPrimitive)?.doubleOrNull?.toLong()
+    val replyTo = o.str("replyTo")
+    val rpObj = o["replyPreview"].obj()
+    val replyPreview = rpObj?.let {
+        val rid = it.str("id") ?: return@let null
+        ReplyPreview(rid, it.str("from") ?: "", it.str("text") ?: "", it.str("kind") ?: "text")
+    }
+    val reactions = o["reactions"].arr().orEmpty().mapNotNull { e ->
+        val ro = e.obj() ?: return@mapNotNull null
+        val uid = ro.str("userId") ?: return@mapNotNull null
+        val em = ro.str("emoji") ?: return@mapNotNull null
+        MessageReaction(uid, em)
+    }
     return DirectMessage(
         id = id,
         from = o.str("from") ?: "",
@@ -163,6 +186,10 @@ private fun parseDm(o: JsonObject): DirectMessage? {
         readAt = readAt,
         kind = o.str("kind") ?: "text",
         payload = parsePayload(o["payload"]),
+        replyTo = replyTo,
+        replyPreview = replyPreview,
+        editedAt = editedAt,
+        reactions = reactions,
     )
 }
 
@@ -226,30 +253,22 @@ class ChatRepository(private val api: Api) {
         kind: String,
         text: String,
         payload: JsonObject? = null,
+        replyTo: String? = null,
+        replyPreview: ReplyPreview? = null,
     ): Result<DirectMessage> {
         val tempId = "pending-${System.nanoTime()}"
-        val optimistic = DirectMessage(tempId, myUserId, peerId, text, System.currentTimeMillis(), null, pending = true, kind = kind, payload = payload)
+        val optimistic = DirectMessage(tempId, myUserId, peerId, text, System.currentTimeMillis(), null, pending = true, kind = kind, payload = payload, replyTo = replyTo, replyPreview = replyPreview)
         messagesByPeer[peerId] = messagesByPeer[peerId].orEmpty() + optimistic
         return try {
             val body = buildJsonObject {
                 put("text", text)
                 put("kind", kind)
                 if (payload != null) put("payload", payload)
+                if (replyTo != null) put("replyTo", replyTo)
             }
             val root = api.call("POST", "/api/chats/$peerId", body).obj()
             val m = root?.get("message").obj()
-            val confirmed = if (m != null) {
-                DirectMessage(
-                    id = m.str("id") ?: tempId,
-                    from = m.str("from") ?: myUserId,
-                    to = m.str("to") ?: peerId,
-                    text = m.str("text") ?: text,
-                    at = (m["at"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: System.currentTimeMillis(),
-                    readAt = (m["readAt"] as? JsonPrimitive)?.doubleOrNull?.toLong(),
-                    kind = m.str("kind") ?: kind,
-                    payload = parsePayload(m["payload"]) ?: payload,
-                )
-            } else optimistic.copy(pending = false)
+            val confirmed = m?.let(::parseDm) ?: optimistic.copy(pending = false)
             messagesByPeer[peerId] = messagesByPeer[peerId].orEmpty()
                 .filterNot { it.id == tempId || it.id == confirmed.id } + confirmed
             Result.success(confirmed)
@@ -259,12 +278,17 @@ class ChatRepository(private val api: Api) {
         }
     }
 
-    suspend fun send(myUserId: String, peerId: String, text: String): Result<DirectMessage> {
+    suspend fun send(myUserId: String, peerId: String, text: String, replyTo: String? = null, replyPreview: ReplyPreview? = null): Result<DirectMessage> {
         val tempId = "pending-${System.nanoTime()}"
-        val optimistic = DirectMessage(tempId, myUserId, peerId, text, System.currentTimeMillis(), null, pending = true)
+        val optimistic = DirectMessage(tempId, myUserId, peerId, text, System.currentTimeMillis(), null, pending = true, replyTo = replyTo, replyPreview = replyPreview)
         messagesByPeer[peerId] = messagesByPeer[peerId].orEmpty() + optimistic
         return try {
-            val confirmed = api.sendDirectMessage(peerId, text)
+            val body = buildJsonObject {
+                put("text", text)
+                if (replyTo != null) put("replyTo", replyTo)
+            }
+            val root = api.call("POST", "/api/chats/$peerId", body).obj()
+            val confirmed = root?.get("message").obj()?.let(::parseDm) ?: throw ApiException(500, "Invalid response")
             messagesByPeer[peerId] = messagesByPeer[peerId].orEmpty()
                 .filterNot { it.id == tempId || it.id == confirmed.id } + confirmed
             Result.success(confirmed)
@@ -276,6 +300,74 @@ class ChatRepository(private val api: Api) {
                 else -> e.message ?: "Could not send message"
             }
             Result.failure(Exception(msg))
+        }
+    }
+
+    suspend fun react(messageId: String, emoji: String) {
+        val root = runCatching { api.call("POST", "/api/chats/messages/$messageId/react", buildJsonObject { put("emoji", emoji) }).obj() }.getOrNull() ?: return
+        val reactions = root["reactions"].arr().orEmpty().mapNotNull { e ->
+            val ro = e.obj() ?: return@mapNotNull null
+            MessageReaction(ro.str("userId") ?: return@mapNotNull null, ro.str("emoji") ?: return@mapNotNull null)
+        }
+        onIncomingReact(messageId, reactions)
+    }
+
+    suspend fun editMessage(messageId: String, newText: String): Boolean {
+        val root = runCatching { api.call("PATCH", "/api/chats/messages/$messageId", buildJsonObject { put("text", newText) }).obj() }.getOrNull() ?: return false
+        val editedAt = (root["editedAt"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: System.currentTimeMillis()
+        onIncomingEdit(messageId, newText, editedAt)
+        return true
+    }
+
+    suspend fun deleteMessage(messageId: String, forEveryone: Boolean): Boolean {
+        val scope = if (forEveryone) "everyone" else "me"
+        val ok = runCatching { api.call("DELETE", "/api/chats/messages/$messageId?scope=$scope") }.isSuccess
+        if (ok) onIncomingDelete(messageId)
+        return ok
+    }
+
+    val linkPreviews = mutableStateMapOf<String, LinkPreviewData?>()
+
+    suspend fun fetchLinkPreview(url: String): LinkPreviewData? {
+        if (linkPreviews.containsKey(url)) return linkPreviews[url]
+        val enc = java.net.URLEncoder.encode(url, "UTF-8")
+        val root = runCatching { api.call("GET", "/api/link-preview?url=$enc").obj() }.getOrNull()
+        val data = root?.let {
+            val title = it.str("title")
+            val desc = it.str("description")
+            val img = it.str("image")
+            val site = it.str("siteName")
+            if (title.isNullOrBlank() && desc.isNullOrBlank() && img.isNullOrBlank()) null
+            else LinkPreviewData(it.str("url") ?: url, title, desc, img, site)
+        }
+        linkPreviews[url] = data
+        return data
+    }
+
+    fun onIncomingEdit(messageId: String, newText: String, editedAt: Long) {
+        messagesByPeer.keys.toList().forEach { peer ->
+            val list = messagesByPeer[peer] ?: return@forEach
+            if (list.any { it.id == messageId }) {
+                messagesByPeer[peer] = list.map { if (it.id == messageId) it.copy(text = newText, editedAt = editedAt) else it }
+            }
+        }
+    }
+
+    fun onIncomingDelete(messageId: String) {
+        messagesByPeer.keys.toList().forEach { peer ->
+            val list = messagesByPeer[peer] ?: return@forEach
+            if (list.any { it.id == messageId }) {
+                messagesByPeer[peer] = list.filterNot { it.id == messageId }
+            }
+        }
+    }
+
+    fun onIncomingReact(messageId: String, reactions: List<MessageReaction>) {
+        messagesByPeer.keys.toList().forEach { peer ->
+            val list = messagesByPeer[peer] ?: return@forEach
+            if (list.any { it.id == messageId }) {
+                messagesByPeer[peer] = list.map { if (it.id == messageId) it.copy(reactions = reactions) else it }
+            }
         }
     }
 

@@ -1,7 +1,9 @@
 package com.zemx.soundly.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -424,6 +426,11 @@ private fun ChatThreadRow(t: ChatThread, onClick: () -> Unit) {
     }
 }
 
+private val SONG_LINK_RE = Regex("""https?://[^\s]+/s/song/([A-Za-z0-9_-]+)""")
+private val ANY_URL_RE = Regex("""https?://[^\s<>()]+""")
+private val QUICK_EMOJIS = listOf("❤️", "😂", "😮", "😢", "🔥", "👍")
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DirectChatScreen(
     vm: AppVm,
@@ -463,6 +470,14 @@ fun DirectChatScreen(
         }
     }
 
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var menuMsg by remember { mutableStateOf<com.zemx.soundly.data.DirectMessage?>(null) }
+    var replyingTo by remember { mutableStateOf<com.zemx.soundly.data.DirectMessage?>(null) }
+    var editingMsg by remember { mutableStateOf<com.zemx.soundly.data.DirectMessage?>(null) }
+    var forwardingMsg by remember { mutableStateOf<com.zemx.soundly.data.DirectMessage?>(null) }
+    var forwardFriends by remember { mutableStateOf<List<com.zemx.soundly.data.FriendUser>>(emptyList()) }
+
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().navigationBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -482,10 +497,11 @@ fun DirectChatScreen(
             }
         }
 
-        // Thin top mini-player strip
+        // Thin top mini-player strip (live real-time progress)
         val pUi = vm.shownPlayer(vm.player.ui.collectAsState().value)
+        val livePosMs by vm.player.pos.collectAsState()
         pUi.song?.let { curSong ->
-            val prog = if (pUi.durationMs > 0L) (pUi.positionMs.toFloat() / pUi.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+            val prog = if (pUi.durationMs > 0L) (livePosMs.toFloat() / pUi.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -559,9 +575,31 @@ fun DirectChatScreen(
                 }
                 val isMine = m.from == vm.user.id
                 Column(
-                    Modifier.fillMaxWidth(),
+                    Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(onClick = {}, onLongClick = { menuMsg = m }),
                     horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
                 ) {
+                    // Quoted reply preview if present
+                    m.replyPreview?.let { rp ->
+                        Row(
+                            Modifier
+                                .padding(bottom = 3.dp)
+                                .widthIn(max = 260.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SC.Surface.copy(alpha = 0.85f))
+                                .border(1.dp, SC.OutlineVariant, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.width(3.dp).height(26.dp).clip(CircleShape).background(SC.Primary))
+                            Column(Modifier.weight(1f, fill = false)) {
+                                Txt(if (rp.from == vm.user.id) "You" else peerName, ST.LabelSm, SC.Primary, maxLines = 1)
+                                Txt(rp.text, ST.LabelSm, SC.OnSurfaceVariant, maxLines = 1)
+                            }
+                        }
+                    }
                     when (m.kind) {
                         "sticker" -> {
                             val sha = m.payload?.get("id")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: ""
@@ -593,39 +631,7 @@ fun DirectChatScreen(
                             val sid = (p?.get("id") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
                             val sTitle = (p?.get("title") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: m.text
                             val sArtist = (p?.get("artist") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
-                            Column(
-                                Modifier
-                                    .widthIn(max = 270.dp)
-                                    .clip(SS.Lg)
-                                    .background(SC.SurfaceHigh)
-                                    .border(1.dp, SC.OutlineVariant, SS.Lg)
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Txt("Listen to this", ST.LabelSm, SC.Primary)
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (sid.isNotBlank()) {
-                                        coil.compose.AsyncImage(
-                                            model = "${vm.api.base}/api/thumb/$sid",
-                                            contentDescription = sTitle,
-                                            modifier = Modifier.size(48.dp).clip(SS.Md),
-                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                        )
-                                    }
-                                    Column(Modifier.weight(1f)) {
-                                        Txt(sTitle, ST.TitleMd, SC.OnSurface, maxLines = 1)
-                                        if (sArtist.isNotBlank()) Txt(sArtist, ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1)
-                                    }
-                                    if (sid.isNotBlank()) {
-                                        Box(
-                                            Modifier.size(36.dp).clip(CircleShape).background(SC.Primary).tap({ vm.playSongId(sid) }),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            MIcon("play_arrow", 20.dp, SC.OnPrimary, filled = true)
-                                        }
-                                    }
-                                }
-                            }
+                            ChatSongCard(vm.api.base, sid, sTitle, sArtist) { vm.playSongId(sid) }
                         }
                         "voice" -> {
                             val durSec = (m.payload?.get("durationSec") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
@@ -643,23 +649,135 @@ fun DirectChatScreen(
                             }
                         }
                         else -> {
-                            Box(
-                                Modifier
-                                    .widthIn(max = 280.dp)
-                                    .clip(RoundedCornerShape(18.dp, 18.dp, if (isMine) 4.dp else 18.dp, if (isMine) 18.dp else 4.dp))
-                                    .background(if (isMine) SC.Primary else SC.SurfaceHigh)
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                            ) {
-                                Txt(m.text, ST.BodyMd, if (isMine) SC.OnPrimary else SC.OnSurface, maxLines = 20)
+                            val songMatch = SONG_LINK_RE.find(m.text)
+                            val linkedSongId = songMatch?.groupValues?.getOrNull(1)
+                            if (!linkedSongId.isNullOrBlank()) {
+                                val known = (vm.recent + vm.recentlyAdded + vm.likes).firstOrNull { it.id == linkedSongId }
+                                val label = m.text.replace(SONG_LINK_RE, "").trim().ifBlank { known?.title ?: "Shared song" }
+                                ChatSongCard(vm.api.base, linkedSongId, known?.title ?: label, known?.artist ?: "Soundly") { vm.playSongId(linkedSongId) }
+                            } else {
+                                val firstUrl = ANY_URL_RE.find(m.text)?.value
+                                Column(horizontalAlignment = if (isMine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Box(
+                                        Modifier
+                                            .widthIn(max = 280.dp)
+                                            .clip(RoundedCornerShape(18.dp, 18.dp, if (isMine) 4.dp else 18.dp, if (isMine) 18.dp else 4.dp))
+                                            .background(if (isMine) SC.Primary else SC.SurfaceHigh)
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    ) {
+                                        Txt(m.text, ST.BodyMd, if (isMine) SC.OnPrimary else SC.OnSurface, maxLines = 20)
+                                    }
+                                    if (!firstUrl.isNullOrBlank()) {
+                                        val preview = vm.chatRepo.linkPreviews[firstUrl]
+                                        LaunchedEffect(firstUrl) { vm.chatRepo.fetchLinkPreview(firstUrl) }
+                                        if (preview != null) {
+                                            Column(
+                                                Modifier
+                                                    .widthIn(max = 280.dp)
+                                                    .clip(SS.Lg)
+                                                    .background(SC.SurfaceHigh)
+                                                    .border(1.dp, SC.OutlineVariant, SS.Lg)
+                                                    .tap({
+                                                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(preview.url))) }
+                                                    }, 0.98f),
+                                            ) {
+                                                if (!preview.image.isNullOrBlank()) {
+                                                    coil.compose.AsyncImage(
+                                                        model = preview.image,
+                                                        contentDescription = preview.title,
+                                                        modifier = Modifier.fillMaxWidth().height(128.dp),
+                                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                    )
+                                                }
+                                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    if (!preview.siteName.isNullOrBlank()) Txt(preview.siteName.uppercase(), ST.LabelSm, SC.Primary, maxLines = 1)
+                                                    if (!preview.title.isNullOrBlank()) Txt(preview.title, ST.TitleMd, SC.OnSurface, maxLines = 2)
+                                                    if (!preview.description.isNullOrBlank()) Txt(preview.description, ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp)) {
-                        Txt(formatShortTime(m.at), ST.LabelSm, SC.OnSurfaceVariant)
-                        if (isMine && idx == lastMineIdx && m.readAt != null) {
-                            Txt("Seen", ST.LabelSm, SC.Primary)
+                    // Reactions row
+                    if (m.reactions.isNotEmpty()) {
+                        val grouped = m.reactions.groupBy { it.emoji }
+                        Row(
+                            Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            grouped.forEach { (emoji, list) ->
+                                val iReacted = list.any { it.userId == vm.user.id }
+                                Row(
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(if (iReacted) SC.Primary.copy(alpha = 0.22f) else SC.SurfaceHigh)
+                                        .border(1.dp, if (iReacted) SC.Primary else SC.OutlineVariant, CircleShape)
+                                        .tap({ scope.launch { vm.chatRepo.react(m.id, emoji) } }, 0.94f)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Txt(emoji, ST.LabelSm)
+                                    if (list.size > 1) Txt("${list.size}", ST.LabelSm, SC.OnSurfaceVariant)
+                                }
+                            }
                         }
                     }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
+                    ) {
+                        if (m.editedAt != null) Txt("edited", ST.LabelSm, SC.OnSurfaceVariant)
+                        Txt(formatShortTime(m.at), ST.LabelSm, SC.OnSurfaceVariant)
+                        if (isMine) {
+                            when {
+                                m.pending -> MIcon("schedule", 13.dp, SC.OnSurfaceVariant)
+                                m.readAt != null -> MIcon("done_all", 14.dp, SC.Primary)
+                                else -> MIcon("done_all", 14.dp, SC.OnSurfaceVariant)
+                            }
+                            if (idx == lastMineIdx && m.readAt != null) {
+                                Txt("Seen", ST.LabelSm, SC.Primary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Reply or Edit banner above composer
+        val activeReply = replyingTo
+        val activeEdit = editingMsg
+        if (activeEdit != null || activeReply != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clip(SS.Md)
+                    .background(SC.SurfaceHigh)
+                    .border(1.dp, SC.OutlineVariant, SS.Md)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.width(3.dp).height(28.dp).clip(CircleShape).background(SC.Primary))
+                Column(Modifier.weight(1f)) {
+                    Txt(
+                        if (activeEdit != null) "Editing message" else "Replying to ${if (activeReply?.from == vm.user.id) "yourself" else peerName}",
+                        ST.LabelSm,
+                        SC.Primary,
+                    )
+                    Txt(activeEdit?.text ?: activeReply?.text ?: "", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1)
+                }
+                Box(Modifier.size(28.dp).clip(CircleShape).tap({
+                    editingMsg = null
+                    replyingTo = null
+                    if (activeEdit != null) draft = ""
+                }), contentAlignment = Alignment.Center) {
+                    MIcon("close", 16.dp, SC.OnSurfaceVariant)
                 }
             }
         }
@@ -697,16 +815,25 @@ fun DirectChatScreen(
                     Modifier.size(46.dp).clip(CircleShape).background(SC.Primary).tap({
                         val text = draft.trim()
                         if (text.isEmpty()) return@tap
+                        val editTarget = editingMsg
+                        val replyTarget = replyingTo
                         draft = ""
+                        editingMsg = null
+                        replyingTo = null
                         errorMsg = null
                         scope.launch {
-                            val res = vm.chatRepo.send(vm.user.id, peerId, text)
-                            res.onFailure { e -> errorMsg = e.message }
+                            if (editTarget != null) {
+                                vm.chatRepo.editMessage(editTarget.id, text)
+                            } else {
+                                val rp = replyTarget?.let { com.zemx.soundly.data.ReplyPreview(it.id, it.from, it.text, it.kind) }
+                                val res = vm.chatRepo.send(vm.user.id, peerId, text, replyTo = replyTarget?.id, replyPreview = rp)
+                                res.onFailure { e -> errorMsg = e.message }
+                            }
                         }
                     }),
                     contentAlignment = Alignment.Center,
                 ) {
-                    MIcon("send", 20.dp, SC.OnPrimary)
+                    MIcon(if (editingMsg != null) "check" else "send", 20.dp, SC.OnPrimary)
                 }
             } else {
                 VoiceRecordButton(vm = vm, peerId = peerId) { voiceId, durSec ->
@@ -715,7 +842,109 @@ fun DirectChatScreen(
                             put("id", kotlinx.serialization.json.JsonPrimitive(voiceId))
                             put("durationSec", kotlinx.serialization.json.JsonPrimitive(durSec))
                         }
-                        vm.chatRepo.sendRich(vm.user.id, peerId, "voice", "Voice note", payload)
+                        val rp = replyingTo?.let { com.zemx.soundly.data.ReplyPreview(it.id, it.from, it.text, it.kind) }
+                        val rid = replyingTo?.id
+                        replyingTo = null
+                        vm.chatRepo.sendRich(vm.user.id, peerId, "voice", "Voice note", payload, replyTo = rid, replyPreview = rp)
+                    }
+                }
+            }
+        }
+        // Long-press message action sheet
+        menuMsg?.let { target ->
+            val isMine = target.from == vm.user.id
+            ModalBottomSheet(
+                onDismissRequest = { menuMsg = null },
+                containerColor = SC.Surface,
+                shape = SS.SheetTop,
+                dragHandle = null,
+            ) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth().padding(bottom = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        QUICK_EMOJIS.forEach { emoji ->
+                            Box(
+                                Modifier.size(44.dp).clip(CircleShape).background(SC.SurfaceHigh).tap({
+                                    menuMsg = null
+                                    scope.launch { vm.chatRepo.react(target.id, emoji) }
+                                }, 0.9f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Txt(emoji, ST.HeadlineMd)
+                            }
+                        }
+                    }
+                    Divider()
+                    SettingRow("reply", "Reply", null, {
+                        replyingTo = target
+                        editingMsg = null
+                        menuMsg = null
+                    })
+                    SettingRow("forward", "Forward", null, {
+                        forwardingMsg = target
+                        menuMsg = null
+                        scope.launch { forwardFriends = runCatching { vm.api.friendsList() }.getOrDefault(emptyList()) }
+                    })
+                    if (target.text.isNotBlank()) {
+                        SettingRow("content_copy", "Copy", null, {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(target.text))
+                            vm.say("Copied")
+                            menuMsg = null
+                        })
+                    }
+                    if (isMine && target.kind == "text") {
+                        SettingRow("edit", "Edit", null, {
+                            editingMsg = target
+                            replyingTo = null
+                            draft = target.text
+                            menuMsg = null
+                        })
+                    }
+                    SettingRow("delete_outline", "Delete for me", null, {
+                        menuMsg = null
+                        scope.launch { vm.chatRepo.deleteMessage(target.id, forEveryone = false) }
+                    })
+                    if (isMine) {
+                        SettingRow("delete_forever", "Delete for everyone", "Removes for both people", {
+                            menuMsg = null
+                            scope.launch { vm.chatRepo.deleteMessage(target.id, forEveryone = true) }
+                        })
+                    }
+                }
+            }
+        }
+        // Forward friend picker sheet
+        forwardingMsg?.let { fwd ->
+            ModalBottomSheet(
+                onDismissRequest = { forwardingMsg = null },
+                containerColor = SC.Surface,
+                shape = SS.SheetTop,
+                dragHandle = null,
+            ) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SheetHandle() }
+                    Txt("Forward to friend", ST.TitleLg)
+                    if (forwardFriends.isEmpty()) {
+                        Txt("No friends found yet.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(vertical = 12.dp))
+                    } else {
+                        forwardFriends.take(15).forEach { f ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(SS.Md).tap({
+                                    forwardingMsg = null
+                                    scope.launch {
+                                        if (fwd.kind == "text") vm.chatRepo.send(vm.user.id, f.id, fwd.text)
+                                        else vm.chatRepo.sendRich(vm.user.id, f.id, fwd.kind, fwd.text, fwd.payload)
+                                        vm.say("Forwarded to ${f.name}")
+                                    }
+                                }, 0.97f).padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Avatar(f.name, f.avatarUrl, Modifier.size(38.dp), hue = (f.name.hashCode() and 0xffff) % 360)
+                                Txt(f.name, ST.TitleMd, modifier = Modifier.weight(1f))
+                                MIcon("send", 18.dp, SC.Primary)
+                            }
+                        }
                     }
                 }
             }
@@ -729,7 +958,10 @@ fun DirectChatScreen(
                         val payload = kotlinx.serialization.json.buildJsonObject {
                             put("id", kotlinx.serialization.json.JsonPrimitive(sha))
                         }
-                        vm.chatRepo.sendRich(vm.user.id, peerId, "sticker", "Sticker", payload)
+                        val rp = replyingTo?.let { com.zemx.soundly.data.ReplyPreview(it.id, it.from, it.text, it.kind) }
+                        val rid = replyingTo?.id
+                        replyingTo = null
+                        vm.chatRepo.sendRich(vm.user.id, peerId, "sticker", "Sticker", payload, replyTo = rid, replyPreview = rp)
                     }
                 },
                 onSendGif = { gif ->
@@ -738,10 +970,50 @@ fun DirectChatScreen(
                             put("id", kotlinx.serialization.json.JsonPrimitive(gif.id))
                             put("url", kotlinx.serialization.json.JsonPrimitive(gif.url))
                         }
-                        vm.chatRepo.sendRich(vm.user.id, peerId, "gif", gif.title.ifBlank { "GIF" }, payload)
+                        val rp = replyingTo?.let { com.zemx.soundly.data.ReplyPreview(it.id, it.from, it.text, it.kind) }
+                        val rid = replyingTo?.id
+                        replyingTo = null
+                        vm.chatRepo.sendRich(vm.user.id, peerId, "gif", gif.title.ifBlank { "GIF" }, payload, replyTo = rid, replyPreview = rp)
                     }
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun ChatSongCard(apiBase: String, sid: String, title: String, artist: String, onPlay: () -> Unit) {
+    Column(
+        Modifier
+            .widthIn(max = 270.dp)
+            .clip(SS.Lg)
+            .background(SC.SurfaceHigh)
+            .border(1.dp, SC.OutlineVariant, SS.Lg)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Txt("Listen to this", ST.LabelSm, SC.Primary)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (sid.isNotBlank()) {
+                coil.compose.AsyncImage(
+                    model = "$apiBase/api/thumb/$sid",
+                    contentDescription = title,
+                    modifier = Modifier.size(48.dp).clip(SS.Md),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Txt(title, ST.TitleMd, SC.OnSurface, maxLines = 1)
+                if (artist.isNotBlank()) Txt(artist, ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1)
+            }
+            if (sid.isNotBlank()) {
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).background(SC.Primary).tap(onPlay),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MIcon("play_arrow", 20.dp, SC.OnPrimary, filled = true)
+                }
+            }
         }
     }
 }
