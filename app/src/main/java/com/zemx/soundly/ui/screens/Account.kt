@@ -217,6 +217,52 @@ fun SettingsContent(
                             }
                         }
                         Txt(dynamicStyle.blurb, ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        val seedPrefs = remember { ctx.getSharedPreferences("soundly_theme_seed", android.content.Context.MODE_PRIVATE) }
+                        var seedHex by remember { mutableStateOf(seedPrefs.getString("custom_seed_hex", "#1DB954") ?: "#1DB954") }
+                        val parsedSeed = com.zemx.soundly.ui.theme.parseHexColorOrNull(seedHex) ?: SC.Primary
+                        Txt("Custom accent colour", ST.TitleMd, modifier = Modifier.padding(top = 6.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            com.zemx.soundly.ui.theme.DynamicSeedPresets.forEach { (name, hex) ->
+                                val c = com.zemx.soundly.ui.theme.parseHexColorOrNull(hex) ?: SC.Primary
+                                val active = seedHex.equals(hex, ignoreCase = true)
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(c)
+                                        .border(if (active) 2.5.dp else 1.dp, if (active) SC.OnSurface else SC.OutlineVariant, androidx.compose.foundation.shape.CircleShape)
+                                        .tap({
+                                            seedHex = hex
+                                            seedPrefs.edit().putString("custom_seed_hex", hex).apply()
+                                        }, desc = name),
+                                )
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(36.dp).clip(SS.Md).background(parsedSeed).border(1.dp, SC.OutlineVariant, SS.Md))
+                            Box(
+                                Modifier.weight(1f).height(42.dp).clip(SS.Full).background(SC.SurfaceHigh)
+                                    .border(1.dp, SC.OutlineVariant, SS.Full).padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = seedHex,
+                                    onValueChange = { next ->
+                                        if (next.length <= 7) {
+                                            seedHex = next
+                                            if (com.zemx.soundly.ui.theme.parseHexColorOrNull(next) != null) {
+                                                seedPrefs.edit().putString("custom_seed_hex", next).apply()
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    textStyle = ST.BodyMd.copy(color = SC.OnSurface),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(SC.Primary),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     }
                 }
                 Column {

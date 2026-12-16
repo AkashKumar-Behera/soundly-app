@@ -53,6 +53,7 @@ import com.zemx.soundly.data.DirectMessage
 import com.zemx.soundly.data.FriendProfile
 import com.zemx.soundly.data.FriendUser
 import com.zemx.soundly.data.SocialBanner
+import com.zemx.soundly.data.createBlendPlaylist
 import com.zemx.soundly.data.followUser
 import com.zemx.soundly.data.friendFollowList
 import com.zemx.soundly.data.friendProfile
@@ -176,6 +177,23 @@ fun FriendProfileScreen(
                                 kind = if (p.canChat) 1 else 2,
                                 height = 40.dp,
                                 hPad = 18.dp,
+                            )
+                            Pill(
+                                text = "Blend",
+                                onClick = {
+                                    scope.launch {
+                                        val pid = runCatching { vm.api.createBlendPlaylist(p.id) }.getOrNull()
+                                        if (pid != null) {
+                                            vm.say("Blend playlist ready")
+                                            onOpenPlaylist(pid)
+                                        } else {
+                                            vm.say("Could not create Blend")
+                                        }
+                                    }
+                                },
+                                kind = 1,
+                                height = 40.dp,
+                                hPad = 16.dp,
                             )
                         }
                     }
@@ -646,12 +664,19 @@ fun DirectChatScreen(
             }
         }
 
-        // Input bar
+        // Input bar (Sticker/GIF picker + text + Voice hold-to-record / Send)
+        var mediaPickerOpen by remember { mutableStateOf(false) }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(SC.SurfaceHigh).tap({ mediaPickerOpen = true }),
+                contentAlignment = Alignment.Center,
+            ) {
+                MIcon("mood", 20.dp, SC.OnSurface)
+            }
             Box(
                 Modifier.weight(1f).heightIn(min = 46.dp).clip(SS.Full).background(SC.SurfaceHigh)
                     .border(1.dp, SC.OutlineVariant, SS.Full).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -667,21 +692,56 @@ fun DirectChatScreen(
                     maxLines = 4,
                 )
             }
-            Box(
-                Modifier.size(46.dp).clip(CircleShape).background(if (draft.trim().isNotEmpty()) SC.Primary else SC.SurfaceHigh).tap({
-                    val text = draft.trim()
-                    if (text.isEmpty()) return@tap
-                    draft = ""
-                    errorMsg = null
+            if (draft.trim().isNotEmpty()) {
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape).background(SC.Primary).tap({
+                        val text = draft.trim()
+                        if (text.isEmpty()) return@tap
+                        draft = ""
+                        errorMsg = null
+                        scope.launch {
+                            val res = vm.chatRepo.send(vm.user.id, peerId, text)
+                            res.onFailure { e -> errorMsg = e.message }
+                        }
+                    }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MIcon("send", 20.dp, SC.OnPrimary)
+                }
+            } else {
+                VoiceRecordButton(vm = vm, peerId = peerId) { voiceId, durSec ->
                     scope.launch {
-                        val res = vm.chatRepo.send(vm.user.id, peerId, text)
-                        res.onFailure { e -> errorMsg = e.message }
+                        val payload = kotlinx.serialization.json.buildJsonObject {
+                            put("id", kotlinx.serialization.json.JsonPrimitive(voiceId))
+                            put("durationSec", kotlinx.serialization.json.JsonPrimitive(durSec))
+                        }
+                        vm.chatRepo.sendRich(vm.user.id, peerId, "voice", "Voice note", payload)
                     }
-                }),
-                contentAlignment = Alignment.Center,
-            ) {
-                MIcon("send", 20.dp, if (draft.trim().isNotEmpty()) SC.OnPrimary else SC.OnSurfaceVariant)
+                }
             }
+        }
+        if (mediaPickerOpen) {
+            ChatMediaPickerSheet(
+                vm = vm,
+                onDismiss = { mediaPickerOpen = false },
+                onSendSticker = { sha ->
+                    scope.launch {
+                        val payload = kotlinx.serialization.json.buildJsonObject {
+                            put("id", kotlinx.serialization.json.JsonPrimitive(sha))
+                        }
+                        vm.chatRepo.sendRich(vm.user.id, peerId, "sticker", "Sticker", payload)
+                    }
+                },
+                onSendGif = { gif ->
+                    scope.launch {
+                        val payload = kotlinx.serialization.json.buildJsonObject {
+                            put("id", kotlinx.serialization.json.JsonPrimitive(gif.id))
+                            put("url", kotlinx.serialization.json.JsonPrimitive(gif.url))
+                        }
+                        vm.chatRepo.sendRich(vm.user.id, peerId, "gif", gif.title.ifBlank { "GIF" }, payload)
+                    }
+                },
+            )
         }
     }
 }

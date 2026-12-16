@@ -46,12 +46,15 @@ import androidx.compose.ui.unit.dp
 import com.zemx.soundly.AppVm
 import com.zemx.soundly.data.Demo
 import com.zemx.soundly.data.Playlist
+import com.zemx.soundly.data.createBlendPlaylist
+import com.zemx.soundly.data.friends
 import com.zemx.soundly.nav.Routes
 import com.zemx.soundly.ui.components.*
 import com.zemx.soundly.ui.theme.SC
 import com.zemx.soundly.ui.theme.SS
 import com.zemx.soundly.ui.theme.ST
 import com.zemx.soundly.ui.theme.SoundlyTheme
+import kotlinx.coroutines.launch
 
 private fun sorted(list: List<Playlist>, how: String) = when (how) {
     "alpha" -> list.sortedBy { it.title.lowercase() }
@@ -66,6 +69,7 @@ fun LibraryScreen(vm: AppVm, go: (String) -> Unit) {
     val saved by vm.offline.songs.collectAsState()
     val bytes by vm.offline.usedBytes.collectAsState()
     var importOpen by remember { mutableStateOf(false) }
+    var blendOpen by remember { mutableStateOf(false) }
     val lists = sorted(vm.playlists, vm.libSort)
     LibraryContent(
         playlists = lists, live = vm.live, likedCount = vm.likes.size, grid = vm.libGrid, sort = vm.libSort, state = state,
@@ -73,9 +77,11 @@ fun LibraryScreen(vm: AppVm, go: (String) -> Unit) {
         onDownloads = { go(Routes.Storage) }, onPlaylist = { go(Routes.playlist(it.id)) }, onLiked = { go(Routes.playlist("liked")) },
         onSearch = { go(Routes.Search) }, onNew = { vm.createPlaylistOpen = true }, onImport = { importOpen = true }, onSpotify = { vm.spotifyOpen = true },
         onGrid = vm::updateLibGrid, onSort = vm::updateLibSort, onGo = go, initiallyOpen = false, showWrapped = vm.user.isAdmin || com.zemx.soundly.util.WrappedWindow.openYear() != null,
+        onBlend = { blendOpen = true },
     )
     if (vm.spotifyOpen) SpotifyImportSheet(vm, onDismiss = { vm.spotifyOpen = false }, onOpen = { vm.spotifyOpen = false; go(Routes.playlist(it)) })
     if (importOpen) ImportSheet(vm, onDismiss = { importOpen = false }, onOpen = { importOpen = false; go(Routes.playlist(it)) })
+    if (blendOpen) BlendFriendPickerSheet(vm, onDismiss = { blendOpen = false }, onOpen = { blendOpen = false; go(Routes.playlist(it)) })
 }
 
 @Composable
@@ -83,6 +89,7 @@ fun LibraryContent(
     playlists: List<Playlist>, live: Boolean, likedCount: Int, grid: Boolean, sort: String, state: LazyGridState, downloadsText: String,
     onDownloads: () -> Unit, onPlaylist: (Playlist) -> Unit, onLiked: () -> Unit, onSearch: () -> Unit, onNew: () -> Unit, onImport: () -> Unit, onSpotify: () -> Unit = {},
     onGrid: (Boolean) -> Unit, onSort: (String) -> Unit, onGo: (String) -> Unit, initiallyOpen: Boolean = false, showWrapped: Boolean = false,
+    onBlend: () -> Unit = {},
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(initiallyOpen) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -117,6 +124,9 @@ fun LibraryContent(
                         items(chips.size) { i ->
                             val (t, r) = chips[i]
                             Pill(t, { onGo(r) }, kind = 2, height = 40.dp, hPad = 18.dp, textStyle = ST.LabelLg)
+                        }
+                        item {
+                            Pill("Blend", onBlend, kind = 1, height = 40.dp, hPad = 18.dp, textStyle = ST.LabelLg)
                         }
                     }
                     Row(
@@ -238,6 +248,72 @@ fun formatBytes(b: Long): String = when {
     b >= 1L shl 20 -> String.format("%.0f MB", b / (1L shl 20).toDouble())
     b >= 1L shl 10 -> String.format("%.0f KB", b / 1024.0)
     else -> "$b B"
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun BlendFriendPickerSheet(vm: AppVm, onDismiss: () -> Unit, onOpen: (String) -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var friends by remember { mutableStateOf<List<com.zemx.soundly.data.FriendUser>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var creating by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        loading = true
+        friends = runCatching { vm.api.friends() }.getOrDefault(emptyList())
+        loading = false
+    }
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SC.Surface,
+        shape = SS.SheetTop,
+        scrimColor = SC.Scrim.copy(alpha = 0.6f),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Txt("Create a Blend", ST.HeadlineMd)
+            Txt("Pick a friend to mix both of your top and liked songs into a shared 50-song playlist.", ST.BodyMd, SC.OnSurfaceVariant)
+            if (loading) {
+                Txt("Loading friends...", ST.BodyMd, SC.OnSurfaceVariant)
+            } else if (friends.isEmpty()) {
+                Txt("Follow a friend first to create a Blend.", ST.BodyMd, SC.OnSurfaceVariant)
+            } else {
+                friends.forEach { f ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(SS.Lg)
+                            .background(SC.SurfaceHigh)
+                            .tap({
+                                if (creating) return@tap
+                                creating = true
+                                scope.launch {
+                                    val pid = runCatching { vm.api.createBlendPlaylist(f.id) }.getOrNull()
+                                    if (pid != null) {
+                                        vm.say("Blend playlist ready")
+                                        onOpen(pid)
+                                    } else {
+                                        vm.say("Could not create Blend")
+                                        creating = false
+                                    }
+                                }
+                            })
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(f.name, f.avatarUrl, Modifier.size(40.dp), hue = (f.name.hashCode() and 0xffff) % 360)
+                        Column(Modifier.weight(1f)) {
+                            Txt(f.name, ST.TitleMd, maxLines = 1)
+                            Txt(if (f.mutual) "Mutual friend" else "Following", ST.LabelSm, SC.OnSurfaceVariant)
+                        }
+                        MIcon("auto_awesome", 20.dp, SC.Primary)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121214, widthDp = 412, heightDp = 884)

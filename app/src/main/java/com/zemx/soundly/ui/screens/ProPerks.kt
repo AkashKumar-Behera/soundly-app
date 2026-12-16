@@ -42,12 +42,12 @@ import com.zemx.soundly.ui.theme.ST
 data class AppIconOption(val id: String, val label: String, val alias: String, val accent: Color)
 
 val APP_ICONS = listOf(
-    AppIconOption("classic", "Classic", "com.zemx.soundly.IconClassic", Color(0xFF1ED760)),
-    AppIconOption("dark", "Dark", "com.zemx.soundly.IconDark", Color(0xFF2B2B32)),
-    AppIconOption("neon", "Neon", "com.zemx.soundly.IconNeon", Color(0xFF00E5FF)),
-    AppIconOption("minimal", "Minimal", "com.zemx.soundly.IconMinimal", Color(0xFFE4E4E8)),
+    AppIconOption("classic", "Classic", "com.zemx.soundly.IconClassic", Color(0xFF1DB954)),
+    AppIconOption("dark", "Midnight", "com.zemx.soundly.IconDark", Color(0xFF60A5FA)),
+    AppIconOption("festive", "Sunset", "com.zemx.soundly.IconFestive", Color(0xFFFF6B4A)),
+    AppIconOption("neon", "Neon", "com.zemx.soundly.IconNeon", Color(0xFF06B6D4)),
+    AppIconOption("minimal", "Glass", "com.zemx.soundly.IconMinimal", Color(0xFFE4E4E8)),
     AppIconOption("mono", "Mono", "com.zemx.soundly.IconMono", Color(0xFF8A8A94)),
-    AppIconOption("festive", "Festive", "com.zemx.soundly.IconFestive", Color(0xFFFF6B6B)),
 )
 
 object AppIconManager {

@@ -105,6 +105,26 @@ struct FriendProfileView: View {
                                                 .contentShape(Capsule())
                                         }
                                         .buttonStyle(ScalePressStyle())
+
+                                        Button {
+                                            Task {
+                                                if let pid = try? await APIClient.shared.createBlendPlaylist(userId: p.id) {
+                                                    await vm.refreshPlaylists()
+                                                    vm.navigate(to: .playlist(id: pid))
+                                                } else {
+                                                    vm.say("Could not create Blend")
+                                                }
+                                            }
+                                        } label: {
+                                            Label("Blend", systemImage: "sparkles")
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundStyle(theme.onSurface)
+                                                .padding(.horizontal, 16)
+                                                .frame(height: 44)
+                                                .background(theme.surfaceHigh, in: Capsule())
+                                                .contentShape(Capsule())
+                                        }
+                                        .buttonStyle(ScalePressStyle())
                                     }
                                     .padding(.top, 4)
                                 }
@@ -411,6 +431,7 @@ struct DirectChatView: View {
     @State private var errorMsg: String? = nil
     @State private var loadingOlder = false
     @State private var hasMore = true
+    @State private var showMediaPicker = false
 
     private var messages: [DirectMessage] {
         chat.messagesByPeer[peerId] ?? []
@@ -662,8 +683,19 @@ struct DirectChatView: View {
                     }
                 }
 
-                // Input bar
-                HStack(spacing: 10) {
+                // Input bar (Sticker/GIF picker + text + Voice hold-to-record / Send)
+                HStack(spacing: 8) {
+                    Button {
+                        showMediaPicker = true
+                    } label: {
+                        Image(systemName: "face.smiling")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .frame(width: 42, height: 42)
+                            .background(theme.surfaceHigh, in: Circle())
+                    }
+                    .buttonStyle(ScalePressStyle())
+
                     TextField("Message...", text: $draft, axis: .vertical)
                         .lineLimit(1...4)
                         .padding(.horizontal, 16)
@@ -671,22 +703,59 @@ struct DirectChatView: View {
                         .background(theme.surfaceHigh, in: Capsule())
                         .foregroundStyle(theme.onSurface)
 
-                    Button {
-                        sendCurrent()
-                    } label: {
-                        let active = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        Image(systemName: "paperplane.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(active ? theme.onAccent : theme.onSurfaceMuted)
-                            .frame(width: 44, height: 44)
-                            .background(active ? theme.accent : theme.surfaceHigh, in: Circle())
-                            .contentShape(Circle())
+                    if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button {
+                            sendCurrent()
+                        } label: {
+                            Image(systemName: "paperplane.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(theme.onAccent)
+                                .frame(width: 44, height: 44)
+                                .background(theme.accent, in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(ScalePressStyle())
+                    } else {
+                        VoiceRecordButtonView(peerId: peerId) { voiceId, durSec in
+                            Task {
+                                _ = try? await APIClient.shared.callDict(
+                                    method: "POST",
+                                    path: "/api/chats/\(peerId)",
+                                    body: ["kind": "voice", "text": "Voice note", "payload": ["id": voiceId, "durationSec": "\(durSec)"]]
+                                )
+                                _ = await chat.loadMessages(peerId: peerId)
+                            }
+                        }
                     }
-                    .buttonStyle(ScalePressStyle())
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 10)
             }
+        }
+        .sheet(isPresented: $showMediaPicker) {
+            ChatMediaPickerSheet(
+                onSendSticker: { sha in
+                    Task {
+                        _ = try? await APIClient.shared.callDict(
+                            method: "POST",
+                            path: "/api/chats/\(peerId)",
+                            body: ["kind": "sticker", "text": "Sticker", "payload": ["id": sha]]
+                        )
+                        _ = await chat.loadMessages(peerId: peerId)
+                    }
+                },
+                onSendGif: { gif in
+                    Task {
+                        _ = try? await APIClient.shared.callDict(
+                            method: "POST",
+                            path: "/api/chats/\(peerId)",
+                            body: ["kind": "gif", "text": gif.title.isEmpty ? "GIF" : gif.title, "payload": ["id": gif.id, "url": gif.url]]
+                        )
+                        _ = await chat.loadMessages(peerId: peerId)
+                    }
+                }
+            )
+            .presentationDetents([.medium, .large])
         }
         .onAppear {
             chat.activePeerId = peerId

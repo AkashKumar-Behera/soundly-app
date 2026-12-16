@@ -16,6 +16,7 @@ targets:
     deploymentTarget: "16.0"
     dependencies:
       - package: YouTubeKit
+      - target: SoundlyWidget
     sources:
       - path: Models
       - path: Services
@@ -27,8 +28,8 @@ targets:
       properties:
         CFBundleDisplayName: Soundly
         CFBundleIdentifier: com.zemx.soundly
-        CFBundleShortVersionString: "1.5"
-        CFBundleVersion: "6"
+        CFBundleShortVersionString: "1.6"
+        CFBundleVersion: "8"
         UILaunchScreen:
           UIColorName: ""
           UIImageName: ""
@@ -37,10 +38,53 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - soundly
+        CFBundleIcons:
+          CFBundleAlternateIcons:
+            AppIconMidnight:
+              CFBundleIconName: AppIconMidnight
+            AppIconSunset:
+              CFBundleIconName: AppIconSunset
+            AppIconNeon:
+              CFBundleIconName: AppIconNeon
+            AppIconGlass:
+              CFBundleIconName: AppIconGlass
+            AppIconMono:
+              CFBundleIconName: AppIconMono
+    entitlements:
+      path: Soundly.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.zemx.soundly
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zemx.soundly
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+        SWIFT_VERSION: "5.9"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+
+  SoundlyWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SoundlyWidget
+    info:
+      path: SoundlyWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Soundly Friends
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: SoundlyWidget/SoundlyWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.zemx.soundly
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zemx.soundly.widget
         SWIFT_VERSION: "5.9"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"

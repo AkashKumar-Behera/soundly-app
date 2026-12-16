@@ -657,6 +657,9 @@ struct LibraryTabView: View {
     @ObservedObject var session = SessionStore.shared
     @ObservedObject var offline = OfflineManager.shared
     @State private var fabExpanded = false
+    @State private var showBlendPicker = false
+    @AppStorage("lib_my_open") private var myPlaylistsOpen = true
+    @AppStorage("lib_pub_open") private var publicPlaylistsOpen = true
 
     private var sortedPlaylists: [Playlist] {
         switch session.libSort {
@@ -664,6 +667,14 @@ struct LibraryTabView: View {
         case "count": return vm.playlists.sorted { $0.songCount > $1.songCount }
         default: return vm.playlists
         }
+    }
+
+    private var myPlaylists: [Playlist] {
+        sortedPlaylists.filter { $0.isOwner || !$0.isPublic }
+    }
+
+    private var publicPlaylists: [Playlist] {
+        sortedPlaylists.filter { !$0.isOwner && $0.isPublic }
     }
 
     var body: some View {
@@ -719,6 +730,7 @@ struct LibraryTabView: View {
                             chipButton("Artists", icon: "person.2.fill") { vm.navigate(to: .artists) }
                             chipButton("History", icon: "clock.fill") { vm.navigate(to: .history) }
                             chipButton("Requests", icon: "text.badge.checkmark") { vm.navigate(to: .requests) }
+                            chipButton("Blend", icon: "sparkles.rectangle.stack") { showBlendPicker = true }
                             if vm.wrappedYear != nil {
                                 chipButton("Wrapped", icon: "sparkles") { vm.navigate(to: .wrapped) }
                             }
@@ -780,13 +792,12 @@ struct LibraryTabView: View {
                     .buttonStyle(ScalePressStyle())
                     .padding(.horizontal, 22)
 
-                    // Playlists
-                    Text("Playlists")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(theme.onSurface)
-                        .padding(.horizontal, 22)
-
+                    // Collapsible My playlists + Public playlists
                     if sortedPlaylists.isEmpty {
+                        Text("My playlists")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
+                            .padding(.horizontal, 22)
                         EmptyStateView(
                             icon: "music.note.list",
                             title: "No playlists yet",
@@ -795,53 +806,57 @@ struct LibraryTabView: View {
                         ) {
                             vm.showCreatePlaylist = true
                         }
-                    } else if session.libGrid {
-                        let cols = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
-                        LazyVGrid(columns: cols, spacing: 16) {
-                            ForEach(sortedPlaylists) { pl in
-                                Button { vm.navigate(to: .playlist(id: pl.id)) } label: {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        PlaylistMosaicCover(covers: pl.covers, hue: pl.hue, size: 160, cornerRadius: 20)
-                                        Text(pl.title)
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .foregroundStyle(theme.onSurface)
-                                            .lineLimit(1)
-                                        Text("Playlist · \(pl.songCount)")
-                                            .font(.system(size: 12, design: .monospaced))
-                                            .foregroundStyle(theme.onSurfaceMuted)
-                                    }
-                                }
-                                .buttonStyle(ScalePressStyle())
-                            }
-                        }
-                        .padding(.horizontal, 22)
                     } else {
-                        VStack(spacing: 10) {
-                            ForEach(sortedPlaylists) { pl in
-                                Button { vm.navigate(to: .playlist(id: pl.id)) } label: {
-                                    HStack(spacing: 12) {
-                                        PlaylistMosaicCover(covers: pl.covers, hue: pl.hue, size: 54, cornerRadius: 12)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(pl.title)
-                                                .font(.system(size: 15, weight: .semibold))
-                                                .foregroundStyle(theme.onSurface)
-                                            Text("Playlist · \(pl.songCount) songs")
-                                                .font(.system(size: 12, design: .monospaced))
-                                                .foregroundStyle(theme.onSurfaceMuted)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right").foregroundStyle(theme.onSurfaceMuted)
-                                    }
-                                    .padding(10)
-                                    .liquidGlass(cornerRadius: 16)
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { myPlaylistsOpen.toggle() }
+                        } label: {
+                            HStack {
+                                Text("My playlists (\(myPlaylists.count))")
+                                    .font(.system(size: 20, weight: .bold))
+                                    .foregroundStyle(theme.onSurface)
+                                Spacer()
+                                Image(systemName: myPlaylistsOpen ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                            }
+                            .padding(.horizontal, 22)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        if myPlaylistsOpen {
+                            playlistCollectionView(myPlaylists, subtitlePrefix: "Playlist")
+                        }
+
+                        if !publicPlaylists.isEmpty {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) { publicPlaylistsOpen.toggle() }
+                            } label: {
+                                HStack {
+                                    Text("Public playlists (\(publicPlaylists.count))")
+                                        .font(.system(size: 20, weight: .bold))
+                                        .foregroundStyle(theme.onSurface)
+                                    Spacer()
+                                    Image(systemName: publicPlaylistsOpen ? "chevron.up" : "chevron.down")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(theme.onSurfaceMuted)
                                 }
-                                .buttonStyle(ScalePressStyle())
+                                .padding(.horizontal, 22)
+                                .padding(.top, 8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if publicPlaylistsOpen {
+                                playlistCollectionView(publicPlaylists, subtitlePrefix: "Public")
                             }
                         }
-                        .padding(.horizontal, 22)
                     }
                 }
                 .padding(.bottom, 170)
+            }
+            .sheet(isPresented: $showBlendPicker) {
+                BlendFriendPickerSheet()
             }
 
             // Expandable FAB
@@ -901,6 +916,140 @@ struct LibraryTabView: View {
                 .liquidGlass(cornerRadius: 16)
         }
         .buttonStyle(ScalePressStyle())
+    }
+
+    @ViewBuilder
+    private func playlistCollectionView(_ items: [Playlist], subtitlePrefix: String) -> some View {
+        if session.libGrid {
+            let cols = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
+            LazyVGrid(columns: cols, spacing: 16) {
+                ForEach(items) { pl in
+                    Button { vm.navigate(to: .playlist(id: pl.id)) } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            PlaylistMosaicCover(covers: pl.covers, hue: pl.hue, size: 160, cornerRadius: 20)
+                            Text(pl.title)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(theme.onSurface)
+                                .lineLimit(1)
+                            Text("\(subtitlePrefix) · \(pl.songCount)")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(theme.onSurfaceMuted)
+                        }
+                    }
+                    .buttonStyle(ScalePressStyle())
+                }
+            }
+            .padding(.horizontal, 22)
+        } else {
+            VStack(spacing: 10) {
+                ForEach(items) { pl in
+                    Button { vm.navigate(to: .playlist(id: pl.id)) } label: {
+                        HStack(spacing: 12) {
+                            PlaylistMosaicCover(covers: pl.covers, hue: pl.hue, size: 54, cornerRadius: 12)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pl.title)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(theme.onSurface)
+                                Text("\(subtitlePrefix) · \(pl.songCount) songs")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(theme.onSurfaceMuted)
+                        }
+                        .padding(10)
+                        .liquidGlass(cornerRadius: 16)
+                    }
+                    .buttonStyle(ScalePressStyle())
+                }
+            }
+            .padding(.horizontal, 22)
+        }
+    }
+}
+
+struct BlendFriendPickerSheet: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var friends: [FriendUser] = []
+    @State private var loading = true
+    @State private var creating = false
+
+    var body: some View {
+        ZStack {
+            theme.background.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Create a Blend")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                    Spacer()
+                    Button("Close") { dismiss() }
+                        .foregroundStyle(theme.accent)
+                }
+                .padding(.top, 16)
+
+                Text("Pick a friend to mix both of your top and liked songs into a shared 50-song playlist.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(theme.onSurfaceMuted)
+
+                if loading {
+                    ProgressView().tint(theme.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if friends.isEmpty {
+                    Text("Follow a friend first to create a Blend.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(theme.onSurfaceMuted)
+                        .padding(.top, 20)
+                    Spacer()
+                } else {
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            ForEach(friends) { f in
+                                Button {
+                                    guard !creating else { return }
+                                    creating = true
+                                    Task {
+                                        if let pid = try? await APIClient.shared.createBlendPlaylist(userId: f.id) {
+                                            await vm.refreshPlaylists()
+                                            dismiss()
+                                            vm.navigate(to: .playlist(id: pid))
+                                        } else {
+                                            vm.say("Could not create Blend")
+                                            creating = false
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        AvatarView(name: f.name, urlString: f.avatarUrl, size: 42)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(f.name)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(theme.onSurface)
+                                            Text(f.mutual ? "Mutual friend" : "Following")
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(theme.onSurfaceMuted)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "sparkles")
+                                            .foregroundStyle(theme.accent)
+                                    }
+                                    .padding(12)
+                                    .liquidGlass(cornerRadius: 14)
+                                }
+                                .buttonStyle(ScalePressStyle())
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .task {
+            loading = true
+            friends = (try? await APIClient.shared.friends()) ?? []
+            loading = false
+        }
     }
 }
 

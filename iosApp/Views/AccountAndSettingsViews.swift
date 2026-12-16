@@ -241,7 +241,7 @@ struct SettingsScreenView: View {
                         toggleRow("Autoplay", isOn: $session.autoplay)
                         toggleRow("Download on Wi-Fi only", isOn: $session.wifiOnly)
                         toggleRow("Offline mode", isOn: $session.offlineMode)
-                        toggleRow("Share my listening activity", isOn: $session.shareActivity)
+                        toggleRow("Show my song to friends", isOn: $session.shareActivity)
                         toggleRow("Show Request button", isOn: $session.showRequestButton)
                     }
                     .padding(.horizontal, 22)
@@ -1020,7 +1020,25 @@ struct SoundlyProScreenView: View {
                                         vm.proUpsellFeature = "Alternate App Icons"
                                         vm.showProUpsell = true
                                     } else {
-                                        vm.toast("\(icon) icon selected")
+                                        let altName: String? = {
+                                            switch icon {
+                                            case "Midnight", "Dark": return "AppIconMidnight"
+                                            case "Sunset", "Festive": return "AppIconSunset"
+                                            case "Neon": return "AppIconNeon"
+                                            case "Glass", "Minimal": return "AppIconGlass"
+                                            case "Mono": return "AppIconMono"
+                                            default: return nil
+                                            }
+                                        }()
+                                        UIApplication.shared.setAlternateIconName(altName) { err in
+                                            DispatchQueue.main.async {
+                                                if err == nil {
+                                                    vm.toast("\(icon) icon selected")
+                                                } else {
+                                                    vm.toast("Could not change icon")
+                                                }
+                                            }
+                                        }
                                     }
                                 } label: {
                                     VStack(spacing: 6) {
