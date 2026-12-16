@@ -337,16 +337,40 @@ struct FriendProfile: Hashable {
     let nowPlaying: FriendActivity?
 }
 
+struct MessageReaction: Hashable {
+    let userId: String
+    let emoji: String
+}
+
+struct ReplyPreview: Hashable {
+    let id: String
+    let from: String
+    let text: String
+    let kind: String
+}
+
+struct LinkPreviewData: Hashable {
+    let url: String
+    let title: String?
+    let description: String?
+    let image: String?
+    let siteName: String?
+}
+
 struct DirectMessage: Identifiable, Hashable {
     let id: String
     let from: String
     let to: String
-    let text: String
+    var text: String
     let at: Int64
     var readAt: Int64?
     var pending: Bool = false
     var kind: String = "text"
     var payload: [String: String]? = nil
+    var replyTo: String? = nil
+    var replyPreview: ReplyPreview? = nil
+    var editedAt: Int64? = nil
+    var reactions: [MessageReaction] = []
 }
 
 struct ChatThread: Identifiable, Hashable {

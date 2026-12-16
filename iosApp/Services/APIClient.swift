@@ -734,6 +734,19 @@ final class APIClient {
             }
             if !out.isEmpty { parsedPayload = out }
         }
+        let editedAtVal: Int64?
+        if let d = o["editedAt"] as? Double { editedAtVal = Int64(d) }
+        else if let i = o["editedAt"] as? Int { editedAtVal = Int64(i) }
+        else { editedAtVal = nil }
+        let replyTo = str(o, "replyTo")
+        var replyPreview: ReplyPreview? = nil
+        if let rp = o["replyPreview"] as? [String: Any], let rid = str(rp, "id") {
+            replyPreview = ReplyPreview(id: rid, from: str(rp, "from") ?? "", text: str(rp, "text") ?? "", kind: str(rp, "kind") ?? "text")
+        }
+        let reactions: [MessageReaction] = ((o["reactions"] as? [[String: Any]]) ?? []).compactMap { r in
+            guard let uid = str(r, "userId"), let em = str(r, "emoji") else { return nil }
+            return MessageReaction(userId: uid, emoji: em)
+        }
         return DirectMessage(
             id: id,
             from: str(o, "from") ?? "",
@@ -742,7 +755,11 @@ final class APIClient {
             at: atMs,
             readAt: readAtVal,
             kind: kind,
-            payload: parsedPayload
+            payload: parsedPayload,
+            replyTo: replyTo,
+            replyPreview: replyPreview,
+            editedAt: editedAtVal,
+            reactions: reactions
         )
     }
 
@@ -777,12 +794,46 @@ final class APIClient {
         return ((root["messages"] as? [[String: Any]]) ?? []).compactMap(parseDirectMessage)
     }
 
-    func sendDirectMessage(userId: String, text: String) async throws -> DirectMessage {
-        let root = try await callDict(method: "POST", path: "/api/chats/\(userId)", body: ["text": text])
+    func sendDirectMessage(userId: String, text: String, kind: String = "text", payload: [String: Any]? = nil, replyTo: String? = nil) async throws -> DirectMessage {
+        var body: [String: Any] = ["text": text, "kind": kind]
+        if let payload { body["payload"] = payload }
+        if let replyTo { body["replyTo"] = replyTo }
+        let root = try await callDict(method: "POST", path: "/api/chats/\(userId)", body: body)
         guard let msgObj = root["message"] as? [String: Any], let msg = parseDirectMessage(msgObj) else {
             throw APIError(code: -1, message: "Invalid message response")
         }
         return msg
+    }
+
+    func reactDirectMessage(messageId: String, emoji: String) async throws -> [MessageReaction] {
+        let root = try await callDict(method: "POST", path: "/api/chats/messages/\(messageId)/react", body: ["emoji": emoji])
+        return ((root["reactions"] as? [[String: Any]]) ?? []).compactMap { r in
+            guard let uid = str(r, "userId"), let em = str(r, "emoji") else { return nil }
+            return MessageReaction(userId: uid, emoji: em)
+        }
+    }
+
+    func editDirectMessage(messageId: String, text: String) async throws -> Int64 {
+        let root = try await callDict(method: "PATCH", path: "/api/chats/messages/\(messageId)", body: ["text": text])
+        return Int64((root["editedAt"] as? Double) ?? (root["editedAt"] as? Int).map(Double.init) ?? (Date().timeIntervalSince1970 * 1000))
+    }
+
+    func deleteDirectMessage(messageId: String, forEveryone: Bool) async throws {
+        let scope = forEveryone ? "everyone" : "me"
+        _ = try await callDict(method: "DELETE", path: "/api/chats/messages/\(messageId)?scope=\(scope)")
+    }
+
+    func fetchLinkPreview(url: String) async -> LinkPreviewData? {
+        guard let enc = url.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let root = try? await callDict(method: "GET", path: "/api/link-preview?url=\(enc)") else {
+            return nil
+        }
+        let title = str(root, "title")
+        let desc = str(root, "description")
+        let img = str(root, "image")
+        let site = str(root, "siteName")
+        if (title ?? "").isEmpty && (desc ?? "").isEmpty && (img ?? "").isEmpty { return nil }
+        return LinkPreviewData(url: str(root, "url") ?? url, title: title, description: desc, image: img, siteName: site)
     }
 
     func markChatRead(userId: String) async throws {

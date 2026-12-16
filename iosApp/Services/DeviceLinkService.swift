@@ -14,6 +14,9 @@ final class DeviceLinkService: ObservableObject {
     /// Real-time event hooks routed from `/api/live` (dm, dm_read, followed).
     var onDirectMessage: (([String: Any], [String: Any]?) -> Void)?
     var onDirectMessageRead: ((String, Int64) -> Void)?
+    var onDirectMessageEdit: ((String, String, Int64) -> Void)?
+    var onDirectMessageDelete: ((String) -> Void)?
+    var onDirectMessageReact: ((String, [[String: Any]]) -> Void)?
     var onFollowed: ((String, String, String?) -> Void)?
 
     var remoteDevice: LinkedDevice? {
@@ -353,6 +356,19 @@ final class DeviceLinkService: ObservableObject {
             if let by = o["by"] as? String {
                 let at = Int64((o["at"] as? Double) ?? (o["at"] as? Int).map(Double.init) ?? (Date().timeIntervalSince1970 * 1000))
                 onDirectMessageRead?(by, at)
+            }
+        case "dm_edit":
+            if let id = o["messageId"] as? String, let text = o["text"] as? String {
+                let editedAt = Int64((o["editedAt"] as? Double) ?? (o["editedAt"] as? Int).map(Double.init) ?? (Date().timeIntervalSince1970 * 1000))
+                onDirectMessageEdit?(id, text, editedAt)
+            }
+        case "dm_delete":
+            if let id = o["messageId"] as? String {
+                onDirectMessageDelete?(id)
+            }
+        case "dm_react":
+            if let id = o["messageId"] as? String, let arr = o["reactions"] as? [[String: Any]] {
+                onDirectMessageReact?(id, arr)
             }
 
         case "followed":

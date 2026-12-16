@@ -10,6 +10,8 @@ final class ChatService: ObservableObject {
     @Published var activePeerId: String? = nil
     @Published var banner: SocialBanner? = nil
     @Published var messagesByPeer: [String: [DirectMessage]] = [:]
+    @Published var linkPreviews: [String: LinkPreviewData] = [:]
+    private var linkPreviewTried = Set<String>()
 
     private var bannerDismissTask: Task<Void, Never>?
 
@@ -19,6 +21,19 @@ final class ChatService: ObservableObject {
         }
         DeviceLinkService.shared.onDirectMessageRead = { [weak self] byUserId, atMs in
             self?.handleIncomingRead(byUserId: byUserId, atMs: atMs)
+        }
+        DeviceLinkService.shared.onDirectMessageEdit = { [weak self] msgId, text, editedAt in
+            self?.handleIncomingEdit(messageId: msgId, text: text, editedAt: editedAt)
+        }
+        DeviceLinkService.shared.onDirectMessageDelete = { [weak self] msgId in
+            self?.handleIncomingDelete(messageId: msgId)
+        }
+        DeviceLinkService.shared.onDirectMessageReact = { [weak self] msgId, arr in
+            let list: [MessageReaction] = arr.compactMap { r in
+                guard let uid = r["userId"] as? String, let em = r["emoji"] as? String else { return nil }
+                return MessageReaction(userId: uid, emoji: em)
+            }
+            self?.handleIncomingReact(messageId: msgId, reactions: list)
         }
         DeviceLinkService.shared.onFollowed = { [weak self] id, name, avatar in
             self?.showBanner(.followed(userId: id, name: name, avatarUrl: avatar))
@@ -60,16 +75,16 @@ final class ChatService: ObservableObject {
         return loaded
     }
 
-    func send(myUserId: String, peerId: String, text: String) async throws -> DirectMessage {
+    func send(myUserId: String, peerId: String, text: String, replyTo: String? = nil, replyPreview: ReplyPreview? = nil) async throws -> DirectMessage {
         let tempId = "pending-\(UUID().uuidString)"
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let optimistic = DirectMessage(id: tempId, from: myUserId, to: peerId, text: text, at: nowMs, readAt: nil, pending: true)
+        let optimistic = DirectMessage(id: tempId, from: myUserId, to: peerId, text: text, at: nowMs, readAt: nil, pending: true, replyTo: replyTo, replyPreview: replyPreview)
         var list = messagesByPeer[peerId] ?? []
         list.append(optimistic)
         messagesByPeer[peerId] = list
 
         do {
-            let confirmed = try await APIClient.shared.sendDirectMessage(userId: peerId, text: text)
+            let confirmed = try await APIClient.shared.sendDirectMessage(userId: peerId, text: text, replyTo: replyTo)
             var updated = (messagesByPeer[peerId] ?? []).filter { $0.id != tempId && $0.id != confirmed.id }
             updated.append(confirmed)
             messagesByPeer[peerId] = updated.sorted { $0.at < $1.at }
@@ -83,6 +98,76 @@ final class ChatService: ObservableObject {
                 throw APIError(code: 429, message: "Too fast, wait a moment")
             }
             throw error
+        }
+    }
+
+    @discardableResult
+    func sendRich(myUserId: String, peerId: String, kind: String, text: String, payload: [String: String]? = nil, replyTo: String? = nil, replyPreview: ReplyPreview? = nil) async throws -> DirectMessage {
+        let tempId = "pending-\(UUID().uuidString)"
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let optimistic = DirectMessage(id: tempId, from: myUserId, to: peerId, text: text, at: nowMs, readAt: nil, pending: true, kind: kind, payload: payload, replyTo: replyTo, replyPreview: replyPreview)
+        var list = messagesByPeer[peerId] ?? []
+        list.append(optimistic)
+        messagesByPeer[peerId] = list
+        do {
+            let confirmed = try await APIClient.shared.sendDirectMessage(userId: peerId, text: text, kind: kind, payload: payload, replyTo: replyTo)
+            var updated = (messagesByPeer[peerId] ?? []).filter { $0.id != tempId && $0.id != confirmed.id }
+            updated.append(confirmed)
+            messagesByPeer[peerId] = updated.sorted { $0.at < $1.at }
+            return confirmed
+        } catch {
+            messagesByPeer[peerId] = (messagesByPeer[peerId] ?? []).filter { $0.id != tempId }
+            throw error
+        }
+    }
+
+    func react(messageId: String, emoji: String) async {
+        if let updated = try? await APIClient.shared.reactDirectMessage(messageId: messageId, emoji: emoji) {
+            handleIncomingReact(messageId: messageId, reactions: updated)
+        }
+    }
+
+    func editMessage(messageId: String, newText: String) async {
+        if let editedAt = try? await APIClient.shared.editDirectMessage(messageId: messageId, text: newText) {
+            handleIncomingEdit(messageId: messageId, text: newText, editedAt: editedAt)
+        }
+    }
+
+    func deleteMessage(messageId: String, forEveryone: Bool) async {
+        if (try? await APIClient.shared.deleteDirectMessage(messageId: messageId, forEveryone: forEveryone)) != nil {
+            handleIncomingDelete(messageId: messageId)
+        }
+    }
+
+    func loadLinkPreview(url: String) async {
+        guard !linkPreviewTried.contains(url) else { return }
+        linkPreviewTried.insert(url)
+        if let data = await APIClient.shared.fetchLinkPreview(url: url) {
+            linkPreviews[url] = data
+        }
+    }
+
+    private func handleIncomingEdit(messageId: String, text: String, editedAt: Int64) {
+        for peer in messagesByPeer.keys {
+            guard var list = messagesByPeer[peer], let idx = list.firstIndex(where: { $0.id == messageId }) else { continue }
+            list[idx].text = text
+            list[idx].editedAt = editedAt
+            messagesByPeer[peer] = list
+        }
+    }
+
+    private func handleIncomingDelete(messageId: String) {
+        for peer in messagesByPeer.keys {
+            guard let list = messagesByPeer[peer], list.contains(where: { $0.id == messageId }) else { continue }
+            messagesByPeer[peer] = list.filter { $0.id != messageId }
+        }
+    }
+
+    private func handleIncomingReact(messageId: String, reactions: [MessageReaction]) {
+        for peer in messagesByPeer.keys {
+            guard var list = messagesByPeer[peer], let idx = list.firstIndex(where: { $0.id == messageId }) else { continue }
+            list[idx].reactions = reactions
+            messagesByPeer[peer] = list
         }
     }
 

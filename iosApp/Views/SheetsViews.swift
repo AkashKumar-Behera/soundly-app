@@ -8,6 +8,9 @@ struct SongOptionsSheetView: View {
     @EnvironmentObject var theme: ThemeManager
     @EnvironmentObject var player: AudioPlayerService
     @ObservedObject var offline = OfflineManager.shared
+    @State private var pickingFriend = false
+    @State private var shareFriends: [FriendUser] = []
+    @State private var loadingFriends = false
     @Environment(\.dismiss) private var dismiss
 
     let song: Song
@@ -73,6 +76,59 @@ struct SongOptionsSheetView: View {
                             }
                         }
                     }
+                    if vm.isLive && !song.demo {
+                        if pickingFriend {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("Share to friend").font(.system(size: 15, weight: .bold)).foregroundStyle(theme.onSurface)
+                                    Spacer()
+                                    Button("Back") { pickingFriend = false }.font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.accent)
+                                }
+                                if loadingFriends {
+                                    ProgressView().tint(theme.accent).frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 10)
+                                } else if shareFriends.isEmpty {
+                                    Text("No friends found yet.").font(.system(size: 13)).foregroundStyle(theme.onSurfaceMuted)
+                                } else {
+                                    ForEach(shareFriends) { f in
+                                        Button {
+                                            Task {
+                                                _ = try? await ChatService.shared.sendRich(
+                                                    myUserId: vm.user.id,
+                                                    peerId: f.id,
+                                                    kind: "song",
+                                                    text: "\(song.title) · \(song.artist)",
+                                                    payload: ["id": song.id, "title": song.title, "artist": song.artist]
+                                                )
+                                                vm.toast("Sent to \(f.name)")
+                                            }
+                                            dismiss()
+                                        } label: {
+                                            HStack(spacing: 12) {
+                                                AvatarView(name: f.name, urlString: f.avatarUrl, size: 34)
+                                                Text(f.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.onSurface)
+                                                Spacer()
+                                                Image(systemName: "paperplane.fill").foregroundStyle(theme.accent)
+                                            }
+                                            .padding(10)
+                                            .liquidGlass(cornerRadius: 12)
+                                        }
+                                        .buttonStyle(ScalePressStyle())
+                                    }
+                                }
+                            }
+                        } else {
+                            optionRow("Share to friend", icon: "paperplane") {
+                                pickingFriend = true
+                                if shareFriends.isEmpty {
+                                    loadingFriends = true
+                                    Task {
+                                        shareFriends = (try? await APIClient.shared.friends()) ?? []
+                                        loadingFriends = false
+                                    }
+                                }
+                            }
+                        }
+                    }
                     optionRow("Song info", icon: "info.circle") {
                         dismiss(); vm.songInfoTarget = song
                     }
@@ -101,6 +157,9 @@ struct SongOptionsSheetView: View {
 struct SongInfoSheetView: View {
     @EnvironmentObject var theme: ThemeManager
     @ObservedObject var offline = OfflineManager.shared
+    @State private var pickingFriend = false
+    @State private var shareFriends: [FriendUser] = []
+    @State private var loadingFriends = false
     let song: Song
 
     var body: some View {

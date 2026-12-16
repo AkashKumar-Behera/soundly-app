@@ -422,6 +422,7 @@ struct DirectChatView: View {
     @EnvironmentObject var theme: ThemeManager
     @EnvironmentObject var player: AudioPlayerService
     @ObservedObject var chat = ChatService.shared
+    @ObservedObject var progress = AudioPlayerService.shared.progressState
 
     let peerId: String
     let peerName: String
@@ -432,6 +433,23 @@ struct DirectChatView: View {
     @State private var loadingOlder = false
     @State private var hasMore = true
     @State private var showMediaPicker = false
+    @State private var menuMsg: DirectMessage? = nil
+    @State private var replyingTo: DirectMessage? = nil
+    @State private var editingMsg: DirectMessage? = nil
+    @State private var forwardingMsg: DirectMessage? = nil
+    @State private var forwardFriends: [FriendUser] = []
+
+    private let quickEmojis = ["❤️", "😂", "😮", "😢", "🔥", "👍"]
+
+    private func extractSongId(from text: String) -> String? {
+        guard let range = text.range(of: #"/s/song/([A-Za-z0-9_-]+)"#, options: .regularExpression) else { return nil }
+        return String(text[range]).replacingOccurrences(of: "/s/song/", with: "")
+    }
+
+    private func extractFirstURL(from text: String) -> String? {
+        guard let range = text.range(of: #"https?://[^\s<>()]+"#, options: .regularExpression) else { return nil }
+        return String(text[range])
+    }
 
     private var messages: [DirectMessage] {
         chat.messagesByPeer[peerId] ?? []
@@ -471,10 +489,10 @@ struct DirectChatView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
 
-                // Thin top mini-player strip
+                // Thin top mini-player strip (live real-time progress)
                 if let curSong = player.currentSong {
-                    let dur = max(1, player.progressState.duration > 0 ? player.progressState.duration : Double(curSong.durationSec))
-                    let prog = min(1, max(0, player.progressState.currentTime / dur))
+                    let dur = max(1, progress.duration > 0 ? progress.duration : Double(curSong.durationSec))
+                    let prog = min(1, max(0, progress.currentTime / dur))
                     VStack(spacing: 0) {
                         HStack(spacing: 8) {
                             Image(systemName: "music.note")
@@ -639,32 +657,153 @@ struct DirectChatView: View {
                                             isMine ? theme.accent : theme.surfaceHigh,
                                             in: RoundedRectangle(cornerRadius: 18, style: .continuous)
                                         )
+                                    } else if let linkedSongId = extractSongId(from: m.text) {
+                                        let known = (vm.recent + vm.recentlyAdded + vm.likedSongs).first(where: { $0.id == linkedSongId })
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            Text("Listen to this")
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundStyle(theme.accent)
+                                            HStack(spacing: 10) {
+                                                CoverArtView(song: known, size: 46, cornerRadius: 8)
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(known?.title ?? "Shared song")
+                                                        .font(.system(size: 14, weight: .semibold))
+                                                        .foregroundStyle(theme.onSurface)
+                                                        .lineLimit(1)
+                                                    Text(known?.artist ?? "Soundly")
+                                                        .font(.system(size: 12))
+                                                        .foregroundStyle(theme.onSurfaceMuted)
+                                                        .lineLimit(1)
+                                                }
+                                                Spacer(minLength: 4)
+                                                Button {
+                                                    let s = known ?? Song(id: linkedSongId, title: "Shared song", artist: "Soundly", hasThumb: true, hue: stableHue(for: linkedSongId))
+                                                    player.playSingle(s, source: "Chat")
+                                                } label: {
+                                                    Image(systemName: "play.fill")
+                                                        .font(.system(size: 14, weight: .bold))
+                                                        .foregroundStyle(theme.onAccent)
+                                                        .frame(width: 34, height: 34)
+                                                        .background(theme.accent, in: Circle())
+                                                }
+                                            }
+                                        }
+                                        .padding(12)
+                                        .frame(maxWidth: 270, alignment: .leading)
+                                        .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                     } else {
-                                        Text(m.text)
-                                            .font(.system(size: 15))
-                                            .foregroundStyle(isMine ? theme.onAccent : theme.onSurface)
-                                            .padding(.horizontal, 14)
-                                            .padding(.vertical, 10)
-                                            .background(
-                                                isMine ? theme.accent : theme.surfaceHigh,
-                                                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                            )
-                                            .frame(maxWidth: 280, alignment: isMine ? .trailing : .leading)
+                                        VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
+                                            if let rp = m.replyPreview {
+                                                HStack(spacing: 6) {
+                                                    Capsule().fill(theme.accent).frame(width: 3, height: 24)
+                                                    VStack(alignment: .leading, spacing: 1) {
+                                                        Text(rp.from == vm.user.id ? "You" : peerName)
+                                                            .font(.system(size: 11, weight: .semibold))
+                                                            .foregroundStyle(theme.accent)
+                                                        Text(rp.text)
+                                                            .font(.system(size: 12))
+                                                            .foregroundStyle(theme.onSurfaceMuted)
+                                                            .lineLimit(1)
+                                                    }
+                                                }
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .background(theme.surfaceContainer, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            }
+                                            Text(m.text)
+                                                .font(.system(size: 15))
+                                                .foregroundStyle(isMine ? theme.onAccent : theme.onSurface)
+                                                .padding(.horizontal, 14)
+                                                .padding(.vertical, 10)
+                                                .background(
+                                                    isMine ? theme.accent : theme.surfaceHigh,
+                                                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                                )
+                                                .frame(maxWidth: 280, alignment: isMine ? .trailing : .leading)
+
+                                            if let firstUrl = extractFirstURL(from: m.text) {
+                                                if let preview = chat.linkPreviews[firstUrl] {
+                                                    Button {
+                                                        if let u = URL(string: preview.url) { UIApplication.shared.open(u) }
+                                                    } label: {
+                                                        VStack(alignment: .leading, spacing: 6) {
+                                                            if let imgStr = preview.image, let imgUrl = URL(string: imgStr) {
+                                                                AsyncImage(url: imgUrl) { phase in
+                                                                    if case .success(let img) = phase {
+                                                                        img.resizable().scaledToFill().frame(maxWidth: 270, maxHeight: 120).clipped()
+                                                                    }
+                                                                }
+                                                            }
+                                                            VStack(alignment: .leading, spacing: 2) {
+                                                                if let site = preview.siteName, !site.isEmpty {
+                                                                    Text(site.uppercased()).font(.system(size: 10, weight: .bold)).foregroundStyle(theme.accent)
+                                                                }
+                                                                if let title = preview.title, !title.isEmpty {
+                                                                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.onSurface).lineLimit(2)
+                                                                }
+                                                                if let desc = preview.description, !desc.isEmpty {
+                                                                    Text(desc).font(.system(size: 11)).foregroundStyle(theme.onSurfaceMuted).lineLimit(2)
+                                                                }
+                                                            }
+                                                            .padding(10)
+                                                        }
+                                                        .frame(maxWidth: 270, alignment: .leading)
+                                                        .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                                    }
+                                                    .buttonStyle(.plain)
+                                                } else {
+                                                    Color.clear.frame(height: 0).task { await chat.loadLinkPreview(url: firstUrl) }
+                                                }
+                                            }
+                                        }
                                     }
 
-                                    HStack(spacing: 6) {
+                                    if !m.reactions.isEmpty {
+                                        let grouped = Dictionary(grouping: m.reactions, by: \.emoji)
+                                        HStack(spacing: 4) {
+                                            ForEach(Array(grouped.keys.sorted()), id: \.self) { em in
+                                                let count = grouped[em]?.count ?? 1
+                                                Button {
+                                                    Task { await chat.react(messageId: m.id, emoji: em) }
+                                                } label: {
+                                                    Text(count > 1 ? "\(em) \(count)" : em)
+                                                        .font(.system(size: 12))
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.vertical, 3)
+                                                        .background(theme.surfaceHigh, in: Capsule())
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    HStack(spacing: 5) {
+                                        if m.editedAt != nil {
+                                            Text("edited")
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(theme.onSurfaceMuted)
+                                        }
                                         Text(formatChatTime(m.at))
                                             .font(.system(size: 10))
                                             .foregroundStyle(theme.onSurfaceMuted)
-                                        if isMine && m.id == lastMineId && m.readAt != nil {
-                                            Text("Seen")
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .foregroundStyle(theme.accent)
+                                        if isMine {
+                                            Image(systemName: m.pending ? "clock" : (m.readAt != nil ? "checkmark.circle.fill" : "checkmark"))
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(m.readAt != nil ? theme.accent : theme.onSurfaceMuted)
+                                            if m.id == lastMineId && m.readAt != nil {
+                                                Text("Seen")
+                                                    .font(.system(size: 10, weight: .semibold))
+                                                    .foregroundStyle(theme.accent)
+                                            }
                                         }
                                     }
                                     .padding(.horizontal, 4)
                                 }
                                 .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
+                                .contentShape(Rectangle())
+                                .onLongPressGesture {
+                                    Haptics.light()
+                                    menuMsg = m
+                                }
                                 .id(m.id)
                             }
                         }
@@ -681,6 +820,38 @@ struct DirectChatView: View {
                             }
                         }
                     }
+                }
+
+                // Reply or Edit banner
+                if editingMsg != nil || replyingTo != nil {
+                    HStack(spacing: 10) {
+                        Capsule().fill(theme.accent).frame(width: 3, height: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(editingMsg != nil ? "Editing message" : "Replying to \(replyingTo?.from == vm.user.id ? "yourself" : peerName)")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(theme.accent)
+                            Text(editingMsg?.text ?? replyingTo?.text ?? "")
+                                .font(.system(size: 13))
+                                .foregroundStyle(theme.onSurfaceMuted)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Button {
+                            if editingMsg != nil { draft = "" }
+                            editingMsg = nil
+                            replyingTo = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(theme.onSurfaceMuted)
+                                .frame(width: 28, height: 28)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 4)
                 }
 
                 // Input bar (Sticker/GIF picker + text + Voice hold-to-record / Send)
@@ -757,6 +928,94 @@ struct DirectChatView: View {
             )
             .presentationDetents([.medium, .large])
         }
+        .sheet(item: $menuMsg) { target in
+            let isMine = target.from == vm.user.id
+            VStack(spacing: 14) {
+                HStack(spacing: 12) {
+                    ForEach(quickEmojis, id: \.self) { emoji in
+                        Button {
+                            menuMsg = nil
+                            Task { await chat.react(messageId: target.id, emoji: emoji) }
+                        } label: {
+                            Text(emoji)
+                                .font(.system(size: 24))
+                                .frame(width: 44, height: 44)
+                                .background(theme.surfaceHigh, in: Circle())
+                        }
+                    }
+                }
+                .padding(.top, 12)
+
+                VStack(spacing: 6) {
+                    chatMenuRow("Reply", icon: "arrowshape.turn.up.left") {
+                        replyingTo = target
+                        editingMsg = nil
+                        menuMsg = nil
+                    }
+                    chatMenuRow("Forward", icon: "arrowshape.turn.up.right") {
+                        forwardingMsg = target
+                        menuMsg = nil
+                        Task { forwardFriends = (try? await APIClient.shared.friends()) ?? [] }
+                    }
+                    if !target.text.isEmpty {
+                        chatMenuRow("Copy", icon: "doc.on.doc") {
+                            UIPasteboard.general.string = target.text
+                            vm.toast("Copied")
+                            menuMsg = nil
+                        }
+                    }
+                    if isMine && target.kind == "text" {
+                        chatMenuRow("Edit", icon: "pencil") {
+                            editingMsg = target
+                            replyingTo = nil
+                            draft = target.text
+                            menuMsg = nil
+                        }
+                    }
+                    chatMenuRow("Delete for me", icon: "trash") {
+                        menuMsg = nil
+                        Task { await chat.deleteMessage(messageId: target.id, forEveryone: false) }
+                    }
+                    if isMine {
+                        chatMenuRow("Delete for everyone", icon: "trash.fill", destructive: true) {
+                            menuMsg = nil
+                            Task { await chat.deleteMessage(messageId: target.id, forEveryone: true) }
+                        }
+                    }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .background(theme.background)
+            .presentationDetents([.medium])
+        }
+        .sheet(item: $forwardingMsg) { fwd in
+            NavigationStack {
+                List(forwardFriends) { f in
+                    Button {
+                        forwardingMsg = nil
+                        Task {
+                            if fwd.kind == "text" {
+                                _ = try? await chat.send(myUserId: vm.user.id, peerId: f.id, text: fwd.text)
+                            } else {
+                                _ = try? await chat.sendRich(myUserId: vm.user.id, peerId: f.id, kind: fwd.kind, text: fwd.text, payload: fwd.payload)
+                            }
+                            vm.toast("Forwarded to \(f.name)")
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            AvatarView(name: f.name, urlString: f.avatarUrl, size: 36)
+                            Text(f.name).foregroundStyle(theme.onSurface)
+                            Spacer()
+                            Image(systemName: "paperplane.fill").foregroundStyle(theme.accent)
+                        }
+                    }
+                }
+                .navigationTitle("Forward to friend")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+            .presentationDetents([.medium])
+        }
         .onAppear {
             chat.activePeerId = peerId
         }
@@ -769,16 +1028,43 @@ struct DirectChatView: View {
         }
     }
 
+    private func chatMenuRow(_ title: String, icon: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .foregroundStyle(destructive ? Color.red : theme.accent)
+                    .frame(width: 24)
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(destructive ? Color.red : theme.onSurface)
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(ScalePressStyle())
+    }
+
     private func sendCurrent() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        let editTarget = editingMsg
+        let replyTarget = replyingTo
         draft = ""
+        editingMsg = nil
+        replyingTo = nil
         errorMsg = nil
         Task {
-            do {
-                _ = try await chat.send(myUserId: vm.user.id, peerId: peerId, text: text)
-            } catch {
-                errorMsg = error.localizedDescription
+            if let editTarget {
+                await chat.editMessage(messageId: editTarget.id, newText: text)
+            } else {
+                do {
+                    let rp = replyTarget.map { ReplyPreview(id: $0.id, from: $0.from, text: $0.text, kind: $0.kind) }
+                    _ = try await chat.send(myUserId: vm.user.id, peerId: peerId, text: text, replyTo: replyTarget?.id, replyPreview: rp)
+                } catch {
+                    errorMsg = error.localizedDescription
+                }
             }
         }
     }
