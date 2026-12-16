@@ -1,0 +1,52 @@
+# Round 3.2 Report (Soundly 1.6.2)
+
+## What Changed
+
+### Server (`C:\Development\soundly-missyou\api`)
+- **Migration `0038_chat_upgrade.sql`**:
+  - Added `reply_to TEXT`, `edited_at INTEGER`, and `deleted_for TEXT` columns to `direct_messages`.
+  - Created `dm_reactions (message_id, user_id, emoji, created_at)` table + index.
+  - Created `link_previews (url, title, description, image, site_name, fetched_at)` table for 24-hour metadata caching.
+- **Chat routes (`api/src/routes/chats.ts`)**:
+  - `GET /api/chats/:userId`: filters out messages deleted for the current user (`deleted_for`), returns `replyTo`, `replyPreview`, `editedAt`, and `reactions` (backward compatible with 1.6 / 1.6.1).
+  - `POST /api/chats/:userId`: accepts optional `replyTo` and returns `replyPreview` + empty `reactions`.
+  - `POST /api/chats/messages/:id/react`: toggles or sets a per-user emoji reaction and pushes `dm_react` live over AgentHub.
+  - `PATCH /api/chats/messages/:id`: edits own text messages, sets `edited_at`, and pushes `dm_edit` live.
+  - `DELETE /api/chats/messages/:id?scope=me|everyone`: deletes for self (`deleted_for`) or hard-deletes for everyone (no placeholder), pushing `dm_delete` live.
+- **Link preview route (`api/src/routes/link-preview.ts`, mounted at `/api/link-preview`)**:
+  - `GET /api/link-preview?url=...`: validates `http:`/`https:`, blocks `localhost`, `.local`, `.internal`, and IP literals, fetches with a 5 s timeout, reads up to 512 KB of HTML, parses `og:*`, `twitter:*`, and `<title>`, and caches in D1 `link_previews` for 24 hours.
+- Verified with `npx tsc --noEmit` (passed with 0 errors).
+
+### Android & iOS (`C:\Development\soundly-android`)
+1. **Long-press message menu**: React (quick emoji row), Reply (with quoted preview in bubble & composer banner), Forward (friend picker), Copy, Edit (own text messages only, shows `edited`), Delete for me, and Delete for everyone (removes completely with no placeholder). Live updates via `dm_edit`, `dm_delete`, and `dm_react` over realtime socket.
+2. **Seen / delivered / sent ticks**: Status ticks on own messages using `pending` and `readAt`, updating live when the friend opens the chat.
+3. **"Listen to this" song card & song link rendering**: Added `"Share to friend"` in song options menus (player & song rows) with a friend picker that sends a playable song card. Also detects Soundly song links (`/s/song/<id>`) in message text and renders them as playable song cards.
+4. **WhatsApp-style link previews**: Non-Soundly `http(s)` URLs in chat messages fetch metadata from `GET /api/link-preview`, cache locally, and render a tappable preview card (image, site name, title, description).
+5. **Live top mini-player seek bar on chat screen**: Bound the chat screen's top mini-player progress bar to real-time playback position (`vm.player.pos` on Android, `AudioPlayerService.shared.progressState` on iOS).
+6. **Release prep**: Bumped Android to `versionCode = 10`, `versionName = "1.6.2"` and iOS to `1.6.2` (`CFBundleVersion: "10"`).
+
+## Migrations Added
+- `C:\Development\soundly-missyou\api\migrations\0038_chat_upgrade.sql`
+
+## New Routes
+- `POST /api/chats/messages/:id/react`
+- `PATCH /api/chats/messages/:id`
+- `DELETE /api/chats/messages/:id?scope=me|everyone`
+- `GET /api/link-preview?url=...`
+
+## Files Touched
+- Server: `api/migrations/0038_chat_upgrade.sql`, `api/src/routes/chats.ts`, `api/src/routes/link-preview.ts`, `api/src/index.ts`
+- Android: `app/src/main/java/com/zemx/soundly/data/ChatRepository.kt`, `app/src/main/java/com/zemx/soundly/player/DeviceLink.kt`, `app/src/main/java/com/zemx/soundly/AppVm.kt`, `app/src/main/java/com/zemx/soundly/ui/screens/SocialScreens.kt`, `app/src/main/java/com/zemx/soundly/ui/screens/Sheets.kt`, `app/build.gradle.kts`
+- iOS: `iosApp/Models/Models.swift`, `iosApp/Services/APIClient.swift`, `iosApp/Services/DeviceLinkService.swift`, `iosApp/Services/ChatService.swift`, `iosApp/Views/SocialViews.swift`, `iosApp/Views/SheetsViews.swift`, `iosApp/project.yml`
+
+## Anything Not Done
+- None. Server TypeScript check passes; iOS Swift symbols and iOS 16 compatibility verified statically (macOS CI is the compiler).
+
+## What's New (Update Dialog Lines)
+- Long-press any chat message to react, reply, forward, copy, edit, or delete
+- Delete for everyone removes messages cleanly for both people
+- Sent, delivered, and seen ticks on your chat messages that update live
+- Share any song directly to a friend as a playable "Listen to this" card
+- Soundly song links in chat now render as playable song cards
+- Rich link preview cards for shared web links in chat
+- Fixed the chat screen's top mini-player progress bar to move in real time
