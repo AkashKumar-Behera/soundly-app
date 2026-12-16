@@ -171,7 +171,7 @@ struct SignInOverlayView: View {
     }
 }
 
-// MARK: - Update Overlay (version.json + "Kya naya hai" + /apps IPA download)
+// MARK: - Update Overlay (version.json + "What's new" + /apps IPA download)
 
 struct UpdateOverlayView: View {
     @EnvironmentObject var vm: AppViewModel
@@ -206,7 +206,7 @@ struct UpdateOverlayView: View {
 
                 if !info.changes.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Kya naya hai")
+                        Text("What's new")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(theme.accent)
                         ForEach(info.changes, id: \.self) { point in

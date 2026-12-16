@@ -47,7 +47,7 @@ fun UpdateOverlay(info: UpdateInfo, required: Boolean, onDismiss: () -> Unit) {
             if (info.notes.isNotBlank()) Txt(info.notes, ST.BodyMd, maxLines = 6)
             if (info.changes.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Txt("Kya naya hai", ST.TitleMd, SC.Primary)
+                    Txt("What's new", ST.TitleMd, SC.Primary)
                     info.changes.forEach { item ->
                         Txt("• $item", ST.BodyMd, SC.OnSurface, maxLines = 3)
                     }
