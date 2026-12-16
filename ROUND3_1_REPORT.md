@@ -22,10 +22,21 @@
 - Bumped Android to `versionCode = 9`, `versionName = "1.6.1"` in `app/build.gradle.kts`.
 - Bumped iOS to `CFBundleShortVersionString: "1.6.1"`, `CFBundleVersion: "9"` in `iosApp/project.yml`.
 
+### 4. "Check for updates" Button in Settings (Android & iOS)
+- **Android**: Added `checkingUpdate` state and `checkForUpdateManual()` in `AppVm.kt`, plus a "Check for updates" row in `Account.kt` (`SettingsContent`) with a loading spinner. Fetches `version.json`, opens the update dialog if a newer `versionCode` exists, shows `"You're on the latest version (1.6.1)"` if up to date, or an offline error message on failure.
+- **iOS**: Added `fetchLatestInfo(baseURL:)` in `UpdaterService.swift`, `checkingUpdate` + `checkForUpdateManual()` in `AppViewModel.swift`, and a "Check for updates" button with `ProgressView` spinner in `AccountAndSettingsViews.swift`.
+
+### 5. Chat History Stickers / Media Fix (Android & iOS)
+- **Android**: Updated `ChatRepository.kt` (`parseDm` and `sendRich`) with `parsePayload()` so `payload` is parsed whether returned as a JSON object or a JSON-encoded string, preserving `kind` and `payload` on chat reopen.
+- **iOS**: Fixed `APIClient.swift` (`parseDirectMessage`) which previously dropped `kind` and `payload` when loading chat history or incoming messages; now parses both `kind` and `payload` (dict or JSON string) so stickers, GIFs, voice notes, and song cards render properly after reopening a chat.
+
 ## Files Touched
 - `app/src/main/java/com/zemx/soundly/data/Models.kt`
 - `app/src/main/java/com/zemx/soundly/data/Api.kt`
+- `app/src/main/java/com/zemx/soundly/data/ChatRepository.kt`
+- `app/src/main/java/com/zemx/soundly/AppVm.kt`
 - `app/src/main/java/com/zemx/soundly/ui/screens/LyricsQueue.kt`
+- `app/src/main/java/com/zemx/soundly/ui/screens/Account.kt`
 - `app/src/main/java/com/zemx/soundly/ui/theme/Color.kt`
 - `app/src/main/java/com/zemx/soundly/ui/components/Cover.kt`
 - `app/src/main/java/com/zemx/soundly/ui/screens/Home.kt`
@@ -33,20 +44,24 @@
 - `app/build.gradle.kts`
 - `iosApp/Models/Models.swift`
 - `iosApp/Services/APIClient.swift`
+- `iosApp/Services/UpdaterService.swift`
+- `iosApp/ViewModels/AppViewModel.swift`
 - `iosApp/Views/PlayerViews.swift`
 - `iosApp/Services/ThemeManager.swift`
 - `iosApp/Views/MainTabsViews.swift`
+- `iosApp/Views/AccountAndSettingsViews.swift`
 - `iosApp/Views/Components/DesignComponents.swift`
 - `iosApp/project.yml`
 
 ## Anything Not Done
-- None. All 3 parts are implemented for Android and iOS. iOS compilation is verified via static symbol and iOS 16 API audit (macOS CI is the compiler).
+- None. All 5 parts are implemented for Android and iOS. iOS compilation is verified via static symbol and iOS 16 API audit (macOS CI is the compiler).
 
 ## What's New (Update Dialog Lines)
 - Word-by-word synced lyrics with live glow and smooth auto-scroll
 - New Lyrics and Queue pill tabs right inside the lyrics panel
 - Richer Dynamic theme with vivid album accents and full-screen gradients
 - Redesigned Home screen with a Now Playing hero card and glass playlist tiles
-- Playlist tiles on Home now show song counts alongside 2x2 cover collages
 - Refreshed glass mini player with quick friends, devices, and bottom progress bar
 - Bottom navigation now displays labels for every tab in your active accent colour
+- New "Check for updates" button in Settings
+- Fixed stickers and media in chat showing as plain text after reopening a conversation
