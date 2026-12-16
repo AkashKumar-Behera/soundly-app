@@ -142,6 +142,14 @@ suspend fun Api.chatsUnreadCount(): Int {
     return root.int("count") ?: 0
 }
 
+private fun parsePayload(raw: kotlinx.serialization.json.JsonElement?): JsonObject? = when (raw) {
+    is JsonObject -> raw
+    is JsonPrimitive -> raw.content.takeIf { it.trimStart().startsWith("{") }?.let {
+        runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it).obj() }.getOrNull()
+    }
+    else -> null
+}
+
 private fun parseDm(o: JsonObject): DirectMessage? {
     val id = o.str("id") ?: return null
     val at = (o["at"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: System.currentTimeMillis()
@@ -153,6 +161,8 @@ private fun parseDm(o: JsonObject): DirectMessage? {
         text = o.str("text") ?: "",
         at = at,
         readAt = readAt,
+        kind = o.str("kind") ?: "text",
+        payload = parsePayload(o["payload"]),
     )
 }
 
@@ -237,7 +247,7 @@ class ChatRepository(private val api: Api) {
                     at = (m["at"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: System.currentTimeMillis(),
                     readAt = (m["readAt"] as? JsonPrimitive)?.doubleOrNull?.toLong(),
                     kind = m.str("kind") ?: kind,
-                    payload = m["payload"].obj() ?: payload,
+                    payload = parsePayload(m["payload"]) ?: payload,
                 )
             } else optimistic.copy(pending = false)
             messagesByPeer[peerId] = messagesByPeer[peerId].orEmpty()

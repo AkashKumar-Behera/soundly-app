@@ -715,13 +715,34 @@ final class APIClient {
         if let d = o["readAt"] as? Double { readAtVal = Int64(d) }
         else if let i = o["readAt"] as? Int { readAtVal = Int64(i) }
         else { readAtVal = nil }
+        let kind = str(o, "kind") ?? "text"
+        var parsedPayload: [String: String]? = nil
+        if let dict = o["payload"] as? [String: Any] {
+            var out: [String: String] = [:]
+            for (k, v) in dict {
+                if let s = v as? String { out[k] = s }
+                else if let n = v as? NSNumber { out[k] = n.stringValue }
+            }
+            if !out.isEmpty { parsedPayload = out }
+        } else if let rawStr = o["payload"] as? String,
+                  let data = rawStr.data(using: .utf8),
+                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            var out: [String: String] = [:]
+            for (k, v) in dict {
+                if let s = v as? String { out[k] = s }
+                else if let n = v as? NSNumber { out[k] = n.stringValue }
+            }
+            if !out.isEmpty { parsedPayload = out }
+        }
         return DirectMessage(
             id: id,
             from: str(o, "from") ?? "",
             to: str(o, "to") ?? "",
             text: str(o, "text") ?? "",
             at: atMs,
-            readAt: readAtVal
+            readAt: readAtVal,
+            kind: kind,
+            payload: parsedPayload
         )
     }
 
