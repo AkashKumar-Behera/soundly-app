@@ -27,7 +27,12 @@
    - Added a Refresh/Repair icon button on the right of the song menu sheet title row (Android `Sheets.kt`, iOS `SheetsViews.swift`). On tap, clears any cached offline copy, retries playback once if currently playing, and calls `POST /api/songs/:id/repair`.
    - Server (`songs.ts`, `admin.ts`, migration `0039_song_repairs.sql`) rate-limits reports (5 per 10 min per user), checks the stored R2 object (existence, size, expected size, bitrate/duration sanity, content type), deletes ONLY that one confirmed-broken R2 file and queues it via the existing `createUpgradeJob` + `wakeAgent` pipeline, or marks it `retry only` if the file looks fine.
    - Added a dedicated `"Repair list"` tab in the Admin panel (Android `Admin.kt`, iOS `AdminAndAuthViews.swift`) showing song, reporter, time, status, and a manual `"Re-download"` action (`POST /api/admin/repairs/:id/redownload`).
-7. **Release prep**: Bumped Android to `versionCode = 10`, `versionName = "1.6.2"` and iOS to `1.6.2` (`CFBundleVersion: "10"`).
+7. **Home-screen widgets (Android + iOS)**:
+   - Replaced emoji text characters in `SoundlyWidget.kt` with crisp Material vector drawables (`ic_widget_play`, `ic_widget_pause`, `ic_widget_prev`, `ic_widget_next`, `ic_widget_heart`, `ic_widget_heart_outline`) tinted from the active theme palette (including custom dynamic seed colour).
+   - Added optimistic play/pause flip on widget tap and live Glance `updateAll` on every play, pause, skip, song change, seek, and like/unlike in `SoundlyApp.kt`.
+   - Added `refreshFriendsWidget` in `FriendsNowWidget.kt`.
+   - Updated iOS `FriendsNowWidget.swift` to use the active theme accent colour from the App Group `UserDefaults` with iOS 16 `#available(iOS 17.0, *)` compatibility, and wired `WidgetCenter.shared.reloadAllTimelines()` on theme and playback state changes (`ThemeManager.swift`, `AudioPlayerService.swift`).
+8. **Release prep**: Bumped Android to `versionCode = 10`, `versionName = "1.6.2"` and iOS to `1.6.2` (`CFBundleVersion: "10"`).
 
 ## Migrations Added
 - `C:\Development\soundly-missyou\api\migrations\0038_chat_upgrade.sql`

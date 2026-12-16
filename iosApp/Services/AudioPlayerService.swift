@@ -1,4 +1,5 @@
 import Foundation
+import WidgetKit
 import AVFoundation
 import MediaPlayer
 import UIKit
@@ -257,6 +258,7 @@ final class AudioPlayerService: ObservableObject {
     func togglePlayPause() {
         if remoteIntercept?("toggle", 0) == true { return }
         if isPlaying { pause() } else { resume() }
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func pause() {
@@ -291,6 +293,7 @@ final class AudioPlayerService: ObservableObject {
         if remoteIntercept?("next", 0) == true { return }
         onUserAction?("next", progressState.currentTime)
         nextLocal()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func nextLocal() {

@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 enum SoundlyThemePreset: String, CaseIterable, Identifiable {
     case dark = "dark"
@@ -83,20 +84,33 @@ final class ThemeManager: ObservableObject {
     private let kCustomBg = "soundly_custom_bg_hex"
 
     @Published var preset: SoundlyThemePreset {
-        didSet { defaults.set(preset.rawValue, forKey: kPreset) }
+        didSet {
+            defaults.set(preset.rawValue, forKey: kPreset)
+            syncWidgetAccent()
+        }
     }
     @Published var dynamicStyle: DynamicStyle {
         didSet { defaults.set(dynamicStyle.rawValue, forKey: kDynamicStyle) }
     }
     @Published var customAccentHex: String {
-        didSet { defaults.set(customAccentHex, forKey: kCustomAccent) }
+        didSet {
+            defaults.set(customAccentHex, forKey: kCustomAccent)
+            syncWidgetAccent()
+        }
     }
     @Published var customBgHex: String {
         didSet { defaults.set(customBgHex, forKey: kCustomBg) }
     }
 
     /// Updated when the currently playing song changes (hue-based ambient glow).
-    @Published var activeSongHue: Int = 14
+    @Published var activeSongHue: Int = 14 {
+        didSet { syncWidgetAccent() }
+    }
+
+    private func syncWidgetAccent() {
+        UserDefaults(suiteName: "group.com.zemx.soundly")?.set(accent.toHex(), forKey: "soundly_widget_accent_hex")
+        WidgetCenter.shared.reloadAllTimelines()
+    }
 
     private init() {
         let savedPreset = defaults.string(forKey: kPreset) ?? "dark"

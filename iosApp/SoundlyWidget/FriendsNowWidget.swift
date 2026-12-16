@@ -50,11 +50,24 @@ struct FriendsNowProvider: TimelineProvider {
 struct FriendsNowWidgetView: View {
     let entry: FriendsTimelineEntry
 
+    private var accentColor: Color {
+        let hex = UserDefaults(suiteName: "group.com.zemx.soundly")?.string(forKey: "soundly_widget_accent_hex") ?? "#1DB954"
+        let clean = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var val: UInt64 = 0
+        Scanner(string: clean).scanHexInt64(&val)
+        guard clean.count == 6 else { return Color(red: 0.11, green: 0.73, blue: 0.33) }
+        return Color(
+            red: Double((val >> 16) & 0xFF) / 255.0,
+            green: Double((val >> 8) & 0xFF) / 255.0,
+            blue: Double(val & 0xFF) / 255.0
+        )
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let content = VStack(alignment: .leading, spacing: 6) {
             Text("Friends listening")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Color(red: 0.11, green: 0.73, blue: 0.33))
+                .foregroundStyle(accentColor)
             if entry.friends.isEmpty {
                 Spacer()
                 Text("No friends playing right now")
@@ -76,17 +89,24 @@ struct FriendsNowWidgetView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
-                            Image(systemName: f.playing ? "waveform" : "pause.fill")
+                            Image(systemName: f.playing ? "play.fill" : "pause.fill")
                                 .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Color(red: 0.11, green: 0.73, blue: 0.33))
+                                .foregroundStyle(accentColor)
                         }
                     }
                 }
             }
         }
         .padding(14)
-        .containerBackground(for: .widget) {
-            Color(red: 0.08, green: 0.08, blue: 0.10)
+
+        if #available(iOS 17.0, *) {
+            content.containerBackground(for: .widget) {
+                Color(red: 0.08, green: 0.08, blue: 0.10)
+            }
+        } else {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(red: 0.08, green: 0.08, blue: 0.10))
         }
     }
 }
