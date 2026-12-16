@@ -574,7 +574,7 @@ struct SearchTabView: View {
                             .font(.system(size: 14))
                             .foregroundStyle(theme.onSurfaceMuted)
                     } else {
-                        let inJam = JamService.shared.isConnected
+                        let inJam = JamService.shared.state != nil
                         ForEach(vm.ytResults) { yt in
                             let notInLibrary = yt.songId == nil
                             let requested = yt.requestStatus != nil
@@ -1486,7 +1486,7 @@ private struct JamFriendsSectionView: View {
             }
 
             ForEach(friends) { f in
-                let now = vm.friendsNow.first(where: { $0.userId == f.id })
+                let now = DeviceLinkService.shared.friendsNow.first(where: { $0.userId == f.id })
                 let thread = chat.threads.first(where: { $0.peerId == f.id })
                 let unread = thread?.unread ?? 0
                 HStack(spacing: 12) {

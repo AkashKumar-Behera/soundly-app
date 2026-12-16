@@ -300,6 +300,11 @@ final class AppViewModel: ObservableObject {
 
     // MARK: - Data Refresh
 
+    func refreshPlaylists() async {
+        guard isLive else { return }
+        if let list = try? await APIClient.shared.playlists() { playlists = list }
+    }
+
     func refreshAll() async {
         guard isLive else { return }
         isLoadingHome = true

@@ -46,9 +46,21 @@ final class DeviceLinkService: ObservableObject {
     }
 
     func start() {
-        guard !wanted, APIClient.shared.bearerToken != nil else { return }
+        guard APIClient.shared.bearerToken != nil else { return }
+        if wanted, let s = socket, s.state == .running { return }
         wanted = true
         openSocket()
+    }
+
+    func ensureConnected() {
+        guard APIClient.shared.bearerToken != nil else { return }
+        if !wanted || socket == nil || socket?.state != .running {
+            wanted = true
+            attempts = 0
+            openSocket()
+        } else {
+            sendHello()
+        }
     }
 
     func stop() {
@@ -74,8 +86,18 @@ final class DeviceLinkService: ObservableObject {
         let task = URLSession.shared.webSocketTask(with: req)
         socket = task
         task.resume()
+        PlaybackLogger.shared.log("DeviceLink connecting /api/live as '\(myName)'")
         sendHello()
         startBeat()
+
+        // Re-send hello shortly after handshake in case the initial queued frame was missed
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await MainActor.run {
+                guard let self, self.socket === task, task.state == .running else { return }
+                self.sendHello()
+            }
+        }
 
         receiveTask = Task { [weak self] in
             await self?.receiveLoop(task: task)

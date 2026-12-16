@@ -38,10 +38,8 @@ struct SoundlyApp: App {
                 .task {
                     await vm.bootstrap()
                 }
-                .onChange(of: scenePhase) { phase in
-                    if phase == .active {
-                        DeviceLinkService.shared.ensureConnected()
-                    }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    DeviceLinkService.shared.ensureConnected()
                 }
                 .onOpenURL { url in
                     vm.handleDeepLink(url)
@@ -379,6 +377,7 @@ struct FloatingTabBar: View {
 // MARK: - Floating Mini Player (Isolated Progress Ring)
 
 struct MiniPlayerProgressRing: View {
+    @EnvironmentObject var vm: AppViewModel
     @ObservedObject var progress = AudioPlayerService.shared.progressState
     @EnvironmentObject var theme: ThemeManager
     let isLoading: Bool
