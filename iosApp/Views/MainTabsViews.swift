@@ -11,15 +11,18 @@ struct HomeTabView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 26) {
-                // Header
+                // Header: small-caps accent greeting + big bold 2-line title + round avatar
                 HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(vm.greeting)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(theme.onSurfaceMuted)
-                        Text(vm.user.firstName)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(vm.greeting.uppercased())
+                            .font(.system(size: 12, weight: .bold))
+                            .tracking(1.4)
+                            .foregroundStyle(theme.accent)
+                        let first = vm.user.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Text(first.isEmpty ? "Ready to listen?" : "\(first), ready to listen?")
                             .font(.system(size: 30, weight: .bold))
-                            .foregroundStyle(theme.onSurface)
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
                     }
                     Spacer()
                     Button {
@@ -27,45 +30,132 @@ struct HomeTabView: View {
                         vm.navigate(to: .profile)
                     } label: {
                         AvatarView(name: vm.user.name, urlString: vm.user.avatarUrl, size: 44)
+                            .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1.5))
                     }
                     .buttonStyle(ScalePressStyle())
                 }
                 .padding(.horizontal, 22)
                 .padding(.top, 12)
 
+                // Big NOW PLAYING glass card
+                if let hero = player.currentSong ?? vm.recent.first ?? vm.recentlyAdded.first {
+                    let isCurrent = player.currentSong?.id == hero.id
+                    let isHeroPlaying = isCurrent && player.isPlaying
+                    HStack(spacing: 16) {
+                        CoverArtView(song: hero, size: 104, cornerRadius: 16)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(isCurrent ? "NOW PLAYING" : "PICK UP WHERE YOU LEFT OFF")
+                                .font(.system(size: 11, weight: .bold))
+                                .tracking(1.2)
+                                .foregroundStyle(theme.accent)
+                            Text(hero.title)
+                                .font(.system(size: 19, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                            Text(hero.artist)
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color.white.opacity(0.72))
+                                .lineLimit(1)
+                            Button {
+                                Haptics.light()
+                                if isCurrent {
+                                    player.togglePlayPause()
+                                } else {
+                                    let list = !vm.recent.isEmpty ? vm.recent : (!vm.recentlyAdded.isEmpty ? vm.recentlyAdded : [hero])
+                                    let idx = list.firstIndex(where: { $0.id == hero.id }) ?? 0
+                                    player.play(songs: list, startIndex: idx, source: "Home")
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: isHeroPlaying ? "pause.fill" : "play.fill")
+                                        .font(.system(size: 13, weight: .bold))
+                                    Text(isHeroPlaying ? "Pause" : "Play")
+                                        .font(.system(size: 14, weight: .bold))
+                                }
+                                .foregroundStyle(theme.onAccent)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 8)
+                                .background(theme.accent, in: Capsule())
+                                .shadow(color: theme.accent.opacity(0.45), radius: 10, x: 0, y: 4)
+                            }
+                            .buttonStyle(ScalePressStyle())
+                            .padding(.top, 2)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(16)
+                    .background(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [theme.accent.opacity(0.22), Color.white.opacity(0.08)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 22)
+                    .onTapGesture {
+                        if isCurrent {
+                            vm.showPlayer = true
+                        } else {
+                            let list = !vm.recent.isEmpty ? vm.recent : (!vm.recentlyAdded.isEmpty ? vm.recentlyAdded : [hero])
+                            let idx = list.firstIndex(where: { $0.id == hero.id }) ?? 0
+                            player.play(songs: list, startIndex: idx, source: "Home")
+                        }
+                    }
+                }
+
+                // Quick Access 2-Column Glass Grid
+                quickAccessGrid
+                    .padding(.horizontal, 22)
+
                 // Wrapped Banner
-                if let year = vm.wrappedYear {
+                if vm.wrappedYear != nil {
                     Button {
                         vm.navigate(to: .wrapped)
                     } label: {
                         HStack(spacing: 14) {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(theme.onAccent)
+                                .foregroundStyle(theme.accent)
                                 .frame(width: 44, height: 44)
-                                .background(theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .background(theme.accent.opacity(0.20), in: Circle())
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Your \(String(year)) Wrapped")
+                                Text("Your Soundly Wrapped")
                                     .font(.system(size: 16, weight: .bold))
-                                    .foregroundStyle(theme.onSurface)
-                                Text("See your top songs, artists & listening persona")
+                                    .foregroundStyle(.white)
+                                Text("See what you listened to most, as a story.")
                                     .font(.system(size: 13))
-                                    .foregroundStyle(theme.onSurfaceMuted)
+                                    .foregroundStyle(Color.white.opacity(0.72))
                             }
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .foregroundStyle(theme.onSurfaceMuted)
+                                .foregroundStyle(Color.white.opacity(0.72))
                         }
                         .padding(14)
-                        .liquidGlass(cornerRadius: 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [theme.accent.opacity(0.22), Color.white.opacity(0.08)],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                        )
                     }
                     .buttonStyle(ScalePressStyle())
                     .padding(.horizontal, 22)
                 }
-
-                // Quick Access 2-Column Grid
-                quickAccessGrid
-                    .padding(.horizontal, 22)
 
                 // Because you played A
                 if let simA = vm.similarA, !simA.songs.isEmpty {
@@ -208,16 +298,23 @@ struct HomeTabView: View {
                             .foregroundStyle(.white)
                     }
                     .frame(width: 52, height: 52)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                    Text("Liked Songs")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(theme.onSurface)
-                        .lineLimit(2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Liked Songs")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text("\(vm.likedSongs.count) songs")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.white.opacity(0.68))
+                            .lineLimit(1)
+                    }
                     Spacer(minLength: 4)
                 }
-                .padding(6)
-                .plainCard(cornerRadius: 16)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 1))
             }
             .buttonStyle(ScalePressStyle())
 
@@ -226,15 +323,22 @@ struct HomeTabView: View {
                     vm.navigate(to: .playlist(id: pl.id))
                 } label: {
                     HStack(spacing: 10) {
-                        PlaylistMosaicCover(covers: pl.covers, hue: pl.hue, size: 52, cornerRadius: 12)
-                        Text(pl.title)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(theme.onSurface)
-                            .lineLimit(2)
+                        PlaylistMosaicCover(covers: pl.covers, hue: pl.hue, size: 52, cornerRadius: 10)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(pl.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text("\(pl.songCount) songs")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color.white.opacity(0.68))
+                                .lineLimit(1)
+                        }
                         Spacer(minLength: 4)
                     }
-                    .padding(6)
-                    .plainCard(cornerRadius: 16)
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 1))
                 }
                 .buttonStyle(ScalePressStyle())
             }

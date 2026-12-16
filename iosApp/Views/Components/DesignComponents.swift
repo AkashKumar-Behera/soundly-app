@@ -452,16 +452,30 @@ struct AmbientGlowBackdrop: View {
     @ObservedObject var theme = ThemeManager.shared
     var body: some View {
         ZStack {
-            theme.background
-            RadialGradient(
-                colors: [theme.ambientGlow.opacity(0.24), Color.clear],
-                center: .top,
-                startRadius: 20,
-                endRadius: 340
-            )
-            .animation(.easeInOut(duration: 0.65), value: theme.activeSongHue)
-            .animation(.easeInOut(duration: 0.45), value: theme.preset)
+            if theme.preset == .dynamic {
+                LinearGradient(
+                    colors: [theme.dynamicTopGlow, theme.dynamicMidTone, theme.dynamicDeepTone],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                RadialGradient(
+                    colors: [theme.ambientGlow.opacity(0.32), Color.clear],
+                    center: .top,
+                    startRadius: 10,
+                    endRadius: 360
+                )
+            } else {
+                theme.background
+                RadialGradient(
+                    colors: [theme.ambientGlow.opacity(0.24), Color.clear],
+                    center: .top,
+                    startRadius: 20,
+                    endRadius: 340
+                )
+            }
         }
+        .animation(.easeInOut(duration: 0.65), value: theme.activeSongHue)
+        .animation(.easeInOut(duration: 0.45), value: theme.preset)
         .drawingGroup()
         .ignoresSafeArea()
         .allowsHitTesting(false)

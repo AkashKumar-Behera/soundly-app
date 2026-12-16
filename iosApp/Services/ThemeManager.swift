@@ -151,7 +151,7 @@ final class ThemeManager: ObservableObject {
         case .halloween: return Color(hex: "#FF7A1A")
         case .batman: return Color(hex: "#F5C518")
         case .christmas: return Color(hex: "#E53935")
-        case .dynamic: return Color(hue: Double(activeSongHue) / 360.0, saturation: 0.72, brightness: 0.95)
+        case .dynamic: return Color(hue: Double(activeSongHue) / 360.0, saturation: 0.85, brightness: 0.96)
         case .custom: return Color(hex: customAccentHex)
         }
     }
@@ -160,9 +160,21 @@ final class ThemeManager: ObservableObject {
 
     var ambientGlow: Color {
         if preset == .dynamic {
-            return Color(hue: Double(activeSongHue) / 360.0, saturation: 0.65, brightness: 0.85)
+            return Color(hue: Double(activeSongHue) / 360.0, saturation: 0.78, brightness: 0.82)
         }
         return accent
+    }
+
+    var dynamicTopGlow: Color {
+        Color(hue: Double(activeSongHue) / 360.0, saturation: 0.72, brightness: 0.34)
+    }
+
+    var dynamicMidTone: Color {
+        Color(hue: Double((activeSongHue + 14) % 360) / 360.0, saturation: 0.58, brightness: 0.20)
+    }
+
+    var dynamicDeepTone: Color {
+        Color(hue: Double(activeSongHue) / 360.0, saturation: 0.36, brightness: 0.09)
     }
 
     var dynamicTintName: String {
