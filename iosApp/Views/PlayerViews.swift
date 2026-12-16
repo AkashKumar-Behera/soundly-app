@@ -391,16 +391,72 @@ struct LyricsOverlayContent: View {
     @EnvironmentObject var theme: ThemeManager
     @EnvironmentObject var player: AudioPlayerService
     @ObservedObject var progress = AudioPlayerService.shared.progressState
+    @State private var activeTab: String = "lyrics"
 
     private var activeIndex: Int? {
         guard vm.lyrics.synced else { return nil }
+        let tNow = progress.currentTime + 0.25
         var lastMatch: Int? = nil
         for (idx, line) in vm.lyrics.lines.enumerated() {
-            if let t = line.timeSec, t <= progress.currentTime + 0.25 {
+            if let t = line.timeSec, t <= tNow {
                 lastMatch = idx
             }
         }
         return lastMatch
+    }
+
+    private func resolvedWords(for index: Int) -> [LyricWord] {
+        let lines = vm.lyrics.lines
+        guard index >= 0 && index < lines.count else { return [] }
+        let line = lines[index]
+        if !line.words.isEmpty { return line.words }
+        guard let start = line.timeSec else { return [] }
+        let nextT = (index + 1 < lines.count) ? lines[index + 1].timeSec : nil
+        let rawDur = nextT != nil ? (nextT! - start) : 4.0
+        let dur = min(8.0, max(0.8, rawDur))
+        let span = dur * 0.9
+        let source = line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "♪" : line.text
+        let tokens = source.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !tokens.isEmpty else { return [] }
+        func weight(_ w: String) -> Int {
+            w.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.count + 1
+        }
+        let total = max(1, tokens.reduce(0) { $0 + weight($1) })
+        var acc = 0
+        return tokens.map { token in
+            let wt = start + (Double(acc) / Double(total)) * span
+            let wWeight = weight(token)
+            acc += wWeight
+            let wd = max(0.22, (Double(wWeight) / Double(total)) * span)
+            return LyricWord(timeSec: wt, durationSec: wd, text: token)
+        }
+    }
+
+    private func wordByWordText(for index: Int, nowSec: Double) -> Text {
+        let words = resolvedWords(for: index)
+        guard !words.isEmpty else {
+            return Text(vm.lyrics.lines[index].text)
+                .font(.system(size: 26, weight: .bold))
+                .foregroundColor(.white)
+        }
+        var combined = Text("")
+        for (idx, w) in words.enumerated() {
+            let frac: Double
+            if nowSec >= w.timeSec + w.durationSec {
+                frac = 1.0
+            } else if nowSec <= w.timeSec {
+                frac = 0.0
+            } else {
+                frac = min(1.0, max(0.0, (nowSec - w.timeSec) / w.durationSec))
+            }
+            let alpha = 0.36 + 0.64 * frac
+            let suffix = idx < words.count - 1 ? " " : ""
+            let part = Text(w.text + suffix)
+                .font(.system(size: 26, weight: frac > 0.2 ? .bold : .semibold))
+                .foregroundColor(Color.white.opacity(alpha))
+            combined = combined + part
+        }
+        return combined
     }
 
     var body: some View {
@@ -443,7 +499,30 @@ struct LyricsOverlayContent: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
 
-            if vm.lyricsLoading {
+            // Lyrics | Queue pill tabs
+            HStack(spacing: 4) {
+                ForEach(["lyrics", "queue"], id: \.self) { tab in
+                    let isSelected = activeTab == tab
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { activeTab = tab }
+                    } label: {
+                        Text(tab == "lyrics" ? "Lyrics" : "Queue")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.6))
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 7)
+                            .background(
+                                Capsule().fill(isSelected ? Color.white.opacity(0.18) : Color.clear)
+                            )
+                    }
+                }
+            }
+            .padding(4)
+            .background(Capsule().fill(Color.white.opacity(0.08)))
+
+            if activeTab == "queue" {
+                QueueSheetView()
+            } else if vm.lyricsLoading {
                 Spacer()
                 ProgressView("Loading lyrics…")
                     .tint(theme.accent)
@@ -456,28 +535,42 @@ struct LyricsOverlayContent: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 18) {
+                        LazyVStack(alignment: .leading, spacing: 20) {
+                            let nowSec = progress.currentTime + 0.25
                             ForEach(Array(vm.lyrics.lines.enumerated()), id: \.element.id) { idx, line in
-                                let isActive = activeIndex == idx
-                                Text(line.text)
-                                    .font(.system(size: isActive ? 26 : 21, weight: isActive ? .bold : .semibold))
-                                    .foregroundStyle(isActive ? theme.onSurface : theme.onSurfaceMuted.opacity(0.65))
-                                    .scaleEffect(isActive ? 1.02 : 1.0, anchor: .leading)
-                                    .animation(.easeInOut(duration: 0.25), value: isActive)
-                                    .id(idx)
-                                    .onTapGesture {
-                                        if let t = line.timeSec {
-                                            Haptics.light()
-                                            player.seek(to: t)
-                                        }
+                                let isActive = vm.lyrics.synced && activeIndex == idx
+                                let isPast = vm.lyrics.synced && (activeIndex != nil && idx < activeIndex!)
+                                Group {
+                                    if isActive {
+                                        wordByWordText(for: idx, nowSec: nowSec)
+                                            .shadow(color: Color.white.opacity(0.35), radius: 10, x: 0, y: 0)
+                                    } else {
+                                        Text(line.text)
+                                            .font(.system(size: 21, weight: .semibold))
+                                            .foregroundStyle(
+                                                !vm.lyrics.synced
+                                                    ? Color.white.opacity(0.85)
+                                                    : (isPast ? Color.white.opacity(0.30) : Color.white.opacity(0.42))
+                                            )
                                     }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .scaleEffect(isActive ? 1.02 : 1.0, anchor: .leading)
+                                .animation(.easeInOut(duration: 0.2), value: isActive)
+                                .id(idx)
+                                .onTapGesture {
+                                    if let t = line.timeSec {
+                                        Haptics.light()
+                                        player.seek(to: t)
+                                    }
+                                }
                             }
                         }
                         .padding(.horizontal, 26)
-                        .padding(.vertical, 32)
+                        .padding(.vertical, 64)
                     }
                     .onChange(of: activeIndex) { newIdx in
-                        if let newIdx {
+                        if let newIdx, activeTab == "lyrics" {
                             withAnimation(.easeInOut(duration: 0.35)) {
                                 proxy.scrollTo(newIdx, anchor: .center)
                             }

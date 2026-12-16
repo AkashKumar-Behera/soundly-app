@@ -89,18 +89,27 @@ struct SnackMessage: Identifiable, Equatable {
     var route: AppRoute? = nil
 }
 
+struct LyricWord: Identifiable, Hashable {
+    let id = UUID()
+    let timeSec: Double
+    let durationSec: Double
+    let text: String
+}
+
 struct LyricLine: Identifiable, Hashable {
     let id = UUID()
     let timeSec: Double?
     let text: String
+    var words: [LyricWord] = []
 }
 
 struct LyricsData: Hashable {
     let lines: [LyricLine]
     let synced: Bool
     let found: Bool
+    var enhanced: Bool = false
 
-    static let empty = LyricsData(lines: [], synced: false, found: false)
+    static let empty = LyricsData(lines: [], synced: false, found: false, enhanced: false)
 }
 
 struct UserInfo: Identifiable, Hashable, Codable {

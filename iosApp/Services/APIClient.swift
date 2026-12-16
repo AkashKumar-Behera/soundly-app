@@ -398,12 +398,19 @@ final class APIClient {
         if let synced = o["synced"] as? [[String: Any]], !synced.isEmpty {
             let lines: [LyricLine] = synced.compactMap { l in
                 let text = (l["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                guard !text.isEmpty else { return nil }
                 let t = (l["time"] as? Double) ?? (l["t"] as? Double) ?? (l["start"] as? Double)
-                return LyricLine(timeSec: t, text: text)
+                let rawWords = (l["words"] as? [[String: Any]]) ?? []
+                let words: [LyricWord] = rawWords.compactMap { w in
+                    guard let wt = w["t"] as? Double, let wText = w["w"] as? String else { return nil }
+                    let wd = max(0.05, (w["d"] as? Double) ?? 0.25)
+                    return LyricWord(timeSec: wt, durationSec: wd, text: wText)
+                }
+                guard !text.isEmpty || !words.isEmpty else { return nil }
+                return LyricLine(timeSec: t, text: text, words: words)
             }
             if !lines.isEmpty {
-                return LyricsData(lines: lines, synced: lines.contains { $0.timeSec != nil }, found: true)
+                let enhanced = (o["enhanced"] as? Bool) ?? lines.contains { !$0.words.isEmpty }
+                return LyricsData(lines: lines, synced: lines.contains { $0.timeSec != nil }, found: true, enhanced: enhanced)
             }
         }
         if let plain = str(o, "plain"), !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -411,7 +418,7 @@ final class APIClient {
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
                 .map { LyricLine(timeSec: nil, text: $0) }
-            return LyricsData(lines: lines, synced: false, found: true)
+            return LyricsData(lines: lines, synced: false, found: true, enhanced: false)
         }
         return .empty
     }
