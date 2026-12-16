@@ -78,14 +78,32 @@ fun NowPlayingScreen(vm: AppVm, onBack: () -> Unit, onLyrics: () -> Unit, onQueu
     val posState = vm.player.pos.collectAsState()
     val kar by vm.player.karaoke.collectAsState()
     var kStatus by remember(ui.song?.id) { mutableStateOf("none") }
+    var confirmKaraoke by remember { mutableStateOf(false) }
     LaunchedEffect(ui.song?.id) { kStatus = ui.song?.let { vm.karaokeStatus(it) } ?: "none" }
     val song = ui.song
     val karaoke = KaraokeUi(
         kStatus, kar.on && kar.songId == song?.id, kar.loading, kar.mix, vm.user.role != "listener" && !(song?.demo ?: true),
         onToggle = { song?.let { if (kar.on) vm.player.stopKaraoke() else vm.player.startKaraoke(it.id) } },
         onMix = vm.player::setKaraokeMix,
-        onRequest = { song?.let { s -> vm.requestKaraoke(s) { kStatus = it } } },
+        onRequest = { if (song != null) confirmKaraoke = true },
     )
+    if (confirmKaraoke && song != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmKaraoke = false },
+            containerColor = SC.Surface,
+            title = { Txt("Request karaoke version?", ST.TitleLg) },
+            text = { Txt("Send a karaoke request for \"${song.title}\"?", ST.BodyMd, SC.OnSurfaceVariant) },
+            confirmButton = {
+                Pill("Request", {
+                    confirmKaraoke = false
+                    vm.requestKaraoke(song) { kStatus = it }
+                }, kind = 0, height = 38.dp, hPad = 18.dp, textStyle = ST.LabelLg)
+            },
+            dismissButton = {
+                Pill("Cancel", { confirmKaraoke = false }, kind = 2, height = 38.dp, hPad = 16.dp, textStyle = ST.LabelLg)
+            },
+        )
+    }
     NowPlayingContent(
         ui = ui, pos = { posState.value }, tint = tint, dynamic = vm.themeMode == com.zemx.soundly.ui.theme.ThemeMode.Dynamic, karaoke = karaoke,
         dynamicStyle = vm.dynamicStyle, visualMode = if (vm.dataSaver) "off" else vm.visualMode, audioSessionId = vm.player.exo.audioSessionId,

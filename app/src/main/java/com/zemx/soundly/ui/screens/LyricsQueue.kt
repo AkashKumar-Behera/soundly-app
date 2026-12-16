@@ -105,18 +105,6 @@ fun LyricsScreen(vm: AppVm, onBack: () -> Unit, onMenu: () -> Unit) {
             ctx.startActivity(android.content.Intent.createChooser(i, "Share lyrics"))
         },
         onLineTap = { vm.player.seekTo(it) },
-        queueContent = {
-            QueueUpNextList(
-                ui = ui,
-                onJump = vm.player::jumpTo,
-                onRemove = vm.player::removeAt,
-                onMove = vm.player::move,
-                userQueued = vm.player.userQueued,
-                modifier = Modifier.fillMaxSize(),
-                showNowPlaying = true,
-                onLoadMore = vm.player::loadMoreUpNext,
-            )
-        },
     )
 }
 
@@ -132,12 +120,10 @@ fun LyricsContent(
     onSeek: (Float) -> Unit,
     onShare: () -> Unit,
     onLineTap: (Long) -> Unit = {},
-    queueContent: (@Composable () -> Unit)? = null,
 ) {
     val song = ui.song
     val lines = lyrics?.lines.orEmpty()
     val synced = lyrics?.synced == true
-    var activeTab by remember { mutableStateOf("lyrics") }
     // The line index only changes a few times a minute, so derive it and let the clock read stay inside this one State.
     val current by remember(lines, synced) {
         androidx.compose.runtime.derivedStateOf {
@@ -147,8 +133,8 @@ fun LyricsContent(
         }
     }
     val list = rememberLazyListState()
-    LaunchedEffect(current, activeTab) {
-        if (activeTab == "lyrics" && current >= 0) {
+    LaunchedEffect(current) {
+        if (current >= 0) {
             list.animateScrollToItem(current, scrollOffset = -280)
         }
     }
@@ -167,42 +153,14 @@ fun LyricsContent(
                     }
                     IconBtn("more_vert", "More options", onMenu)
                 }
-                if (queueContent != null) {
-                    Row(
-                        Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(top = 12.dp, bottom = 8.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        listOf("lyrics" to "Lyrics", "queue" to "Queue").forEach { (id, label) ->
-                            val selected = activeTab == id
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent)
-                                    .tap({ activeTab = id }, 0.96f)
-                                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Txt(label, ST.LabelLg, if (selected) Color.White else Color.White.copy(alpha = 0.6f))
-                            }
-                        }
-                    }
-                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (activeTab == "queue" && queueContent != null) {
-                        queueContent()
-                    } else {
-                        when {
-                            lyrics == null -> LoadingBlob(Modifier.align(Alignment.Center), tint.color)
-                            lines.isEmpty() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MIcon("lyrics", 30.dp, SC.OnSurfaceVariant)
-                                Txt("No lyrics for this song yet", ST.TitleMd, SC.OnSurfaceVariant)
-                            }
-                            else -> LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 140.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                    when {
+                        lyrics == null -> LoadingBlob(Modifier.align(Alignment.Center), tint.color)
+                        lines.isEmpty() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MIcon("lyrics", 30.dp, SC.OnSurfaceVariant)
+                            Txt("No lyrics for this song yet", ST.TitleMd, SC.OnSurfaceVariant)
+                        }
+                        else -> LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 140.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                                 itemsIndexed(lines, contentType = { _, _ -> "line" }) { i, l ->
                                     val isCurrent = synced && i == current
                                     val isPast = synced && current >= 0 && i < current
@@ -254,7 +212,6 @@ fun LyricsContent(
                                     }
                                 }
                             }
-                        }
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

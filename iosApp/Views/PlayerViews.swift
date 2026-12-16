@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: - Full-Screen Player Overlay (Now Playing + Lyrics + Queue)
 
 struct PlayerOverlayView: View {
+    @State private var confirmKaraoke = false
     @EnvironmentObject var vm: AppViewModel
     @EnvironmentObject var theme: ThemeManager
     @EnvironmentObject var player: AudioPlayerService
@@ -322,7 +323,13 @@ struct PlayerOverlayView: View {
                 toolbarBtn("quote.bubble") { vm.showLyrics = true }
                 toolbarBtn("list.bullet") { vm.showQueue = true }
                 if vm.karaoke.status == "done" || vm.karaoke.canRequest {
-                    toolbarBtn("mic.fill", active: vm.karaoke.on) { vm.toggleKaraoke() }
+                    toolbarBtn("mic.fill", active: vm.karaoke.on) {
+                        if vm.karaoke.status == "done" {
+                            vm.toggleKaraoke()
+                        } else {
+                            confirmKaraoke = true
+                        }
+                    }
                 }
                 toolbarBtn("moon.zzz", active: player.sleepTimerEnd != nil || player.sleepAtEndOfSong) { vm.showSleepSheet = true }
                 if let song {
@@ -339,6 +346,12 @@ struct PlayerOverlayView: View {
             .soundlyGlass(in: Capsule())
             .padding(.horizontal, 22)
             .padding(.bottom, 14)
+        }
+        .alert("Request karaoke version?", isPresented: $confirmKaraoke) {
+            Button("Request") { vm.toggleKaraoke() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Send a karaoke request for \"\(player.currentSong?.title ?? "this song")\"?")
         }
     }
 
@@ -387,11 +400,11 @@ struct PlayerSeekSection: View {
 // MARK: - Lyrics Screen Overlay
 
 struct LyricsOverlayContent: View {
+    @State private var confirmKaraoke = false
     @EnvironmentObject var vm: AppViewModel
     @EnvironmentObject var theme: ThemeManager
     @EnvironmentObject var player: AudioPlayerService
     @ObservedObject var progress = AudioPlayerService.shared.progressState
-    @State private var activeTab: String = "lyrics"
 
     private var activeIndex: Int? {
         guard vm.lyrics.synced else { return nil }
@@ -499,30 +512,7 @@ struct LyricsOverlayContent: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
 
-            // Lyrics | Queue pill tabs
-            HStack(spacing: 4) {
-                ForEach(["lyrics", "queue"], id: \.self) { tab in
-                    let isSelected = activeTab == tab
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { activeTab = tab }
-                    } label: {
-                        Text(tab == "lyrics" ? "Lyrics" : "Queue")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.6))
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 7)
-                            .background(
-                                Capsule().fill(isSelected ? Color.white.opacity(0.18) : Color.clear)
-                            )
-                    }
-                }
-            }
-            .padding(4)
-            .background(Capsule().fill(Color.white.opacity(0.08)))
-
-            if activeTab == "queue" {
-                QueueSheetView()
-            } else if vm.lyricsLoading {
+            if vm.lyricsLoading {
                 Spacer()
                 ProgressView("Loading lyrics…")
                     .tint(theme.accent)
@@ -570,7 +560,7 @@ struct LyricsOverlayContent: View {
                         .padding(.vertical, 64)
                     }
                     .onChange(of: activeIndex) { newIdx in
-                        if let newIdx, activeTab == "lyrics" {
+                        if let newIdx {
                             withAnimation(.easeInOut(duration: 0.35)) {
                                 proxy.scrollTo(newIdx, anchor: .center)
                             }
@@ -628,6 +618,7 @@ struct LyricsOverlayContent: View {
 // MARK: - Queue Sheet
 
 struct QueueSheetView: View {
+    @State private var confirmKaraoke = false
     @EnvironmentObject var vm: AppViewModel
     @EnvironmentObject var theme: ThemeManager
     @EnvironmentObject var player: AudioPlayerService
@@ -712,6 +703,7 @@ struct QueueSheetView: View {
 // MARK: - MiniPlayer Long-Press Menu Sheet
 
 struct MiniPlayerMenuSheetView: View {
+    @State private var confirmKaraoke = false
     @EnvironmentObject var vm: AppViewModel
     @EnvironmentObject var theme: ThemeManager
     @EnvironmentObject var player: AudioPlayerService

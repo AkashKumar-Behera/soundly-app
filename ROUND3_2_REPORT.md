@@ -32,7 +32,10 @@
    - Added optimistic play/pause flip on widget tap and live Glance `updateAll` on every play, pause, skip, song change, seek, and like/unlike in `SoundlyApp.kt`.
    - Added `refreshFriendsWidget` in `FriendsNowWidget.kt`.
    - Updated iOS `FriendsNowWidget.swift` to use the active theme accent colour from the App Group `UserDefaults` with iOS 16 `#available(iOS 17.0, *)` compatibility, and wired `WidgetCenter.shared.reloadAllTimelines()` on theme and playback state changes (`ThemeManager.swift`, `AudioPlayerService.swift`).
-8. **Release prep**: Bumped Android to `versionCode = 10`, `versionName = "1.6.2"` and iOS to `1.6.2` (`CFBundleVersion: "10"`).
+8. **Lyrics screen + Karaoke confirm (Android + iOS)**:
+   - Made the full-screen lyrics view Lyrics-only (`LyricsQueue.kt` on Android, `PlayerViews.swift` on iOS) by removing the Lyrics/Queue pill tab switcher; Queue stays reachable from the player's Queue button.
+   - Added a `"Request karaoke version?"` confirmation dialog (Request / Cancel, with song title) before sending a karaoke request from the mic button (`NowPlaying.kt` on Android, `PlayerViews.swift` on iOS).
+9. **Release prep**: Bumped Android to `versionCode = 10`, `versionName = "1.6.2"` and iOS to `1.6.2` (`CFBundleVersion: "10"`).
 
 ## Migrations Added
 - `C:\Development\soundly-missyou\api\migrations\0038_chat_upgrade.sql`
