@@ -304,7 +304,7 @@ struct AdminPanelView: View {
     @EnvironmentObject var theme: ThemeManager
     @Environment(\.dismiss) private var dismiss
 
-    private let tabs = ["Overview", "Queue", "Songs", "Users", "Invites", "Artists", "Categories", "Lyrics", "Karaoke", "Settings", "Activity"]
+    private let tabs = ["Overview", "Queue", "Songs", "Repair list", "Users", "Invites", "Artists", "Categories", "Lyrics", "Karaoke", "Settings", "Activity"]
     @State private var selectedTab = "Overview"
     @State private var payload: [String: Any] = [:]
     @State private var secondaryPayload: [String: Any] = [:]
@@ -474,6 +474,50 @@ struct AdminPanelView: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .plainCard(cornerRadius: 16)
+            }
+
+        case "Repair list":
+            let repairs = (payload["items"] as? [[String: Any]]) ?? []
+            if repairs.isEmpty {
+                EmptyStateView(icon: "wrench.and.screwdriver", title: "No repair reports", message: "Broken song reports from listeners will appear here.")
+            } else {
+                ForEach(Array(repairs.enumerated()), id: \.offset) { _, r in
+                    let id = (r["id"] as? String) ?? ""
+                    let title = (r["title"] as? String) ?? (r["songId"] as? String) ?? "Song"
+                    let artist = (r["artist"] as? String) ?? ""
+                    let by = (r["reportedBy"] as? String) ?? "Listener"
+                    let status = (r["status"] as? String) ?? "checking"
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(theme.onSurface).lineLimit(1)
+                                Text("\(artist.isEmpty ? "" : "\(artist) · ")by \(by)").font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted).lineLimit(1)
+                            }
+                            Spacer()
+                            Text(status)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(status == "failed" ? Color.red : theme.accent)
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .background((status == "failed" ? Color.red : theme.accent).opacity(0.16), in: Capsule())
+                        }
+                        HStack {
+                            Spacer()
+                            Button("Re-download") {
+                                Task {
+                                    _ = try? await APIClient.shared.adminCall(method: "POST", path: "/repairs/\(id)/redownload")
+                                    vm.toast("Queued for re-download")
+                                    await loadTab()
+                                }
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(theme.onAccent)
+                            .padding(.horizontal, 14).padding(.vertical, 6)
+                            .background(theme.accent, in: Capsule())
+                        }
+                    }
+                    .padding(14)
+                    .plainCard(cornerRadius: 16)
+                }
             }
 
         case "Songs":
@@ -694,6 +738,8 @@ struct AdminPanelView: View {
                 secondaryPayload = (try? await a) ?? [:]
             case "Queue":
                 payload = try await APIClient.shared.adminCall(method: "GET", path: "/requests")
+            case "Repair list":
+                payload = try await APIClient.shared.adminCall(method: "GET", path: "/repairs")
             case "Songs":
                 let q = songSearch.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
                 payload = try await APIClient.shared.adminCall(method: "GET", path: "/songs?limit=100&q=\(q)")

@@ -29,6 +29,30 @@ struct SongOptionsSheetView: View {
                                 .font(.system(size: 13)).foregroundStyle(theme.onSurfaceMuted).lineLimit(1)
                         }
                         Spacer()
+                        if vm.isLive && !song.demo && !song.isYouTube {
+                            Button {
+                                if offline.isSaved(song.id) { offline.remove(song.id) }
+                                if player.currentSong?.id == song.id { player.playSingle(song, source: "Retry") }
+                                Task {
+                                    let res = try? await APIClient.shared.callDict(method: "POST", path: "/api/songs/\(song.id)/repair")
+                                    let st = res?["status"] as? String
+                                    switch st {
+                                    case "re-downloading": vm.toast("Broken file detected — queued for re-download")
+                                    case "retry only": vm.toast("Retried playback (server file looks fine)")
+                                    case nil: vm.toast("Could not report song right now")
+                                    default: vm.toast("Repair status: \(st ?? "")")
+                                    }
+                                }
+                                dismiss()
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(theme.accent)
+                                    .frame(width: 38, height: 38)
+                                    .background(theme.surfaceHigh, in: Circle())
+                            }
+                            .buttonStyle(ScalePressStyle())
+                        }
                     }
                     .padding(.bottom, 6)
 
