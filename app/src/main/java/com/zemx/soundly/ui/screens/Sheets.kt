@@ -110,6 +110,24 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
                 }
             } else null,
             loadFriends = { runCatching { vm.api.friendsList() }.getOrDefault(emptyList()) },
+            onRepair = if (vm.live && !song.demo && !com.zemx.soundly.player.YtEngine.isYt(song.id)) {
+                {
+                    // Retry once locally (clear any partial offline cache + reload if playing) and report to server
+                    if (vm.offline.has(song.id)) vm.offline.delete(song.id)
+                    if (vm.player.ui.value.song?.id == song.id) vm.player.play(listOf(song), 0, "Retry")
+                    scope.launch {
+                        val res = runCatching { vm.api.call("POST", "/api/songs/${song.id}/repair").obj() }.getOrNull()
+                        val st = res?.str("status")
+                        when (st) {
+                            "re-downloading" -> vm.say("Broken file detected — queued for re-download")
+                            "retry only" -> vm.say("Retried playback (server file looks fine)")
+                            null -> vm.say("Could not report song right now")
+                            else -> vm.say("Repair status: $st")
+                        }
+                    }
+                    onDismiss()
+                }
+            } else null,
             onDownload = { if (!song.demo) vm.saveOffline(song) else vm.say("Demo songs have no audio to save"); onDismiss() },
             onInfo = { onDismiss(); vm.infoSong = song },
         )
@@ -124,6 +142,7 @@ fun SongOptionsContent(
     canRequestSong: Boolean = false, requested: Boolean = false, onRequestSong: () -> Unit = {},
     onShareToFriend: ((com.zemx.soundly.data.FriendUser) -> Unit)? = null,
     loadFriends: (suspend () -> List<com.zemx.soundly.data.FriendUser>)? = null,
+    onRepair: (() -> Unit)? = null,
 ) {
     var pickingFriend by remember { mutableStateOf(false) }
     var friends by remember { mutableStateOf<List<com.zemx.soundly.data.FriendUser>>(emptyList()) }
@@ -137,6 +156,9 @@ fun SongOptionsContent(
             Column(Modifier.weight(1f)) {
                 Txt(song.title, ST.TitleLg)
                 Txt(listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" · "), ST.BodyMd, SC.OnSurfaceVariant)
+            }
+            if (onRepair != null) {
+                IconBtn("refresh", "Refresh / Repair song", onRepair, bg = SC.SurfaceHigh, iconSize = 20.dp)
             }
         }
         Divider()

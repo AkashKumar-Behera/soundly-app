@@ -61,7 +61,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-private val TABS = listOf("Overview", "Queue", "Songs", "Users", "Invites", "Artists", "Categories", "Lyrics", "Karaoke", "Settings", "Activity")
+private val TABS = listOf("Overview", "Queue", "Songs", "Repair list", "Users", "Invites", "Artists", "Categories", "Lyrics", "Karaoke", "Settings", "Activity")
 
 @Composable
 fun AdminScreen(vm: AppVm, onBack: () -> Unit) {
@@ -77,8 +77,65 @@ fun AdminScreen(vm: AppVm, onBack: () -> Unit) {
         }
         AnimatedContent(tab, Modifier.weight(1f), transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "adminTab") { t ->
             when (t) {
-                0 -> OverviewTab(vm); 1 -> QueueTab(vm); 2 -> SongsTab(vm); 3 -> UsersTab(vm); 4 -> InvitesTab(vm); 5 -> ArtistsTab(vm)
-                6 -> CategoriesTab(vm); 7 -> LyricsTab(vm); 8 -> KaraokeTab(vm); 9 -> SettingsTab(vm); else -> ActivityTab(vm)
+                0 -> OverviewTab(vm); 1 -> QueueTab(vm); 2 -> SongsTab(vm); 3 -> RepairListTab(vm); 4 -> UsersTab(vm); 5 -> InvitesTab(vm); 6 -> ArtistsTab(vm)
+                7 -> CategoriesTab(vm); 8 -> LyricsTab(vm); 9 -> KaraokeTab(vm); 10 -> SettingsTab(vm); else -> ActivityTab(vm)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepairListTab(vm: AppVm) {
+    val scope = rememberCoroutineScope()
+    Loaded(vm, { vm.api.admin("GET", "/repairs") }) { data, reload ->
+        val items = data.l("items")
+        if (items.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(24.dp)) {
+                EmptyBlock("build", "No repair reports", "Broken song reports from listeners will appear here.")
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(items.size) { i ->
+                    val r = items[i]
+                    val id = r.s("id")
+                    val title = r.s("title").ifBlank { r.s("songId") }
+                    val artist = r.s("artist")
+                    val by = r.s("reportedBy").ifBlank { "Listener" }
+                    val status = r.s("status").ifBlank { "checking" }
+                    val createdMs = r.dbl("createdAt").toLong()
+                    val dateStr = if (createdMs > 0L) java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(createdMs)) else ""
+                    Column(
+                        Modifier.fillMaxWidth().clip(SS.Lg).background(SC.Surface).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Txt(title, ST.TitleMd, maxLines = 1)
+                                Txt(listOf(artist, "by $by", dateStr).filter { it.isNotBlank() }.joinToString(" · "), ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1)
+                            }
+                            Box(
+                                Modifier.clip(SS.Full).background(
+                                    when (status) {
+                                        "fixed", "re-downloading" -> SC.Primary.copy(alpha = 0.2f)
+                                        "failed" -> SC.Error.copy(alpha = 0.2f)
+                                        else -> SC.SurfaceHigh
+                                    },
+                                ).padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Txt(status, ST.LabelSm, if (status == "failed") SC.Error else SC.Primary)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Pill("Re-download", {
+                                scope.launch {
+                                    runCatching { vm.api.admin("POST", "/repairs/$id/redownload") }
+                                        .onSuccess { vm.say("Queued for re-download"); reload() }
+                                        .onFailure { vm.say("Could not queue re-download") }
+                                }
+                            }, kind = 1, height = 34.dp, hPad = 14.dp, textStyle = ST.LabelSm)
+                        }
+                    }
+                }
             }
         }
     }
