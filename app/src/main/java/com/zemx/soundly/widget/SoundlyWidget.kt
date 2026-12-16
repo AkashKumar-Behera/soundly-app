@@ -84,7 +84,7 @@ class SoundlyWidget : GlanceAppWidget() {
                 if (bmp != null && isYt) YtEngine.cropSquare(bmp) else bmp
             }.getOrNull()
         }
-        val pal = resolvePalette(ThemeMode.of(app.session.theme), app.session.dynamicSeed, cover, song?.hue)
+        val pal = resolvePalette(ThemeMode.of(app.session.theme), "", cover, song?.hue)
         val shownPlaying = widgetPlayingOverride ?: ui.playing
         provideContent {
             Content(
