@@ -33,10 +33,16 @@ class SoundlyApp : Application(), ImageLoaderFactory {
         kotlinx.coroutines.MainScope().launch {
             session.token.collect { t -> if (t != null) runCatching { com.zemx.soundly.util.CrashReporter.uploadPending(api) } }
         }
-        // Keep the widget in step with what plays (only when the song or play state changes).
+        // Keep the widget in step with play, pause, skip, song change, seek, and like/unlike.
         kotlinx.coroutines.MainScope().launch {
             var last = ""
-            player.ui.collect { u -> val k = "${u.song?.id}|${u.playing}"; if (k != last) { last = k; runCatching { com.zemx.soundly.widget.refreshWidget(this@SoundlyApp) } } }
+            player.ui.collect { u ->
+                val k = "${u.song?.id}|${u.playing}|${u.song?.liked}|${u.positionMs / 5000}"
+                if (k != last) {
+                    last = k
+                    runCatching { com.zemx.soundly.widget.refreshWidget(this@SoundlyApp, clearOverride = true) }
+                }
+            }
         }
     }
 

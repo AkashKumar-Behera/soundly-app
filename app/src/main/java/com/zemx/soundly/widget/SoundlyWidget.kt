@@ -7,10 +7,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import com.zemx.soundly.R
+import com.zemx.soundly.ui.theme.parseHexColorOrNull
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -81,13 +84,14 @@ class SoundlyWidget : GlanceAppWidget() {
                 if (bmp != null && isYt) YtEngine.cropSquare(bmp) else bmp
             }.getOrNull()
         }
-        val pal = resolvePalette(ThemeMode.of(app.session.theme), cover, song?.hue)
+        val pal = resolvePalette(ThemeMode.of(app.session.theme), app.session.dynamicSeed, cover, song?.hue)
+        val shownPlaying = widgetPlayingOverride ?: ui.playing
         provideContent {
             Content(
                 context = context,
                 title = song?.title ?: "Nothing playing",
                 artist = song?.artist ?: "Tap to open Soundly",
-                playing = ui.playing,
+                playing = shownPlaying,
                 liked = song?.liked == true,
                 progress = progress,
                 cover = cover,
@@ -96,20 +100,22 @@ class SoundlyWidget : GlanceAppWidget() {
         }
     }
 
-    private fun resolvePalette(mode: ThemeMode, cover: Bitmap?, hue: Int?): Pal {
-        val picked = cover?.let { bmp ->
+    private fun resolvePalette(mode: ThemeMode, customSeedHex: String, cover: Bitmap?, hue: Int?): Pal {
+        val customSeed = parseHexColorOrNull(customSeedHex)
+        val picked = customSeed ?: cover?.let { bmp ->
             runCatching {
                 val p = androidx.palette.graphics.Palette.from(bmp).generate()
                 val rgb = p.getVibrantColor(p.getLightVibrantColor(p.getMutedColor(0)))
                 if (rgb != 0) Color(rgb) else null
             }.getOrNull()
-        } ?: hue?.let { Color.hsv(it.toFloat() % 360f, 0.55f, 0.85f) }
+        } ?: hue?.let { Color.hsv(it.toFloat() % 360f, 0.65f, 0.88f) }
         return when (mode) {
             ThemeMode.Amoled -> AmoledPal
             ThemeMode.Halloween -> HalloweenPal
             ThemeMode.Batman -> BatmanPal
             ThemeMode.Christmas -> ChristmasPal
-            ThemeMode.Dynamic, ThemeMode.Dark -> if (picked != null) dynamicPal(picked) else DarkPal
+            ThemeMode.Dynamic -> if (picked != null) dynamicPal(picked) else DarkPal
+            ThemeMode.Dark -> DarkPal
         }
     }
 
@@ -149,18 +155,28 @@ class SoundlyWidget : GlanceAppWidget() {
             }
             Spacer(GlanceModifier.height(14.dp))
             Row(GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.Horizontal.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
-                ControlBtn("⏮", fg, PrevAction::class.java)
+                ControlIconBtn(R.drawable.ic_widget_prev, "Previous", fg, PrevAction::class.java)
                 Spacer(GlanceModifier.width(12.dp))
                 Box(
                     GlanceModifier.width(72.dp).height(44.dp).background(accent).cornerRadius(22.dp).clickable(actionRunCallback(PlayAction::class.java)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(if (playing) "⏸" else "▶", style = TextStyle(color = onAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                    Image(
+                        provider = ImageProvider(if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play),
+                        contentDescription = if (playing) "Pause" else "Play",
+                        modifier = GlanceModifier.size(24.dp),
+                        colorFilter = ColorFilter.tint(onAccent),
+                    )
                 }
                 Spacer(GlanceModifier.width(12.dp))
-                ControlBtn("⏭", fg, NextAction::class.java)
+                ControlIconBtn(R.drawable.ic_widget_next, "Next", fg, NextAction::class.java)
                 Spacer(GlanceModifier.width(12.dp))
-                ControlBtn(if (liked) "♥" else "♡", if (liked) accent else dim, LikeAction::class.java)
+                ControlIconBtn(
+                    if (liked) R.drawable.ic_widget_heart else R.drawable.ic_widget_heart_outline,
+                    if (liked) "Unlike" else "Like",
+                    if (liked) accent else dim,
+                    LikeAction::class.java,
+                )
             }
         }
     }
@@ -180,7 +196,12 @@ class SoundlyWidget : GlanceAppWidget() {
                     GlanceModifier.size(42.dp).background(ColorProvider(pal.primary)).cornerRadius(21.dp).clickable(actionRunCallback(PlayAction::class.java)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(if (playing) "⏸" else "▶", style = TextStyle(color = ColorProvider(pal.onPrimary), fontSize = 18.sp, fontWeight = FontWeight.Bold))
+                    Image(
+                        provider = ImageProvider(if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play),
+                        contentDescription = if (playing) "Pause" else "Play",
+                        modifier = GlanceModifier.size(22.dp),
+                        colorFilter = ColorFilter.tint(ColorProvider(pal.onPrimary)),
+                    )
                 }
             }
         }
@@ -204,24 +225,59 @@ class SoundlyWidget : GlanceAppWidget() {
                 GlanceModifier.size(40.dp).background(accent).cornerRadius(20.dp).clickable(actionRunCallback(PlayAction::class.java)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(if (playing) "⏸" else "▶", style = TextStyle(color = ColorProvider(pal.onPrimary), fontSize = 17.sp, fontWeight = FontWeight.Bold))
+                Image(
+                    provider = ImageProvider(if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play),
+                    contentDescription = if (playing) "Pause" else "Play",
+                    modifier = GlanceModifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(ColorProvider(pal.onPrimary)),
+                )
             }
             Spacer(GlanceModifier.width(4.dp))
-            ControlBtn("⏭", fg, NextAction::class.java)
+            ControlIconBtn(R.drawable.ic_widget_next, "Next", fg, NextAction::class.java)
         }
     }
 
     @Composable
-    private fun ControlBtn(label: String, color: ColorProvider, cb: Class<out ActionCallback>) {
+    private fun ControlIconBtn(resId: Int, desc: String, color: ColorProvider, cb: Class<out ActionCallback>) {
         Box(GlanceModifier.size(40.dp).cornerRadius(20.dp).clickable(actionRunCallback(cb)), contentAlignment = Alignment.Center) {
-            Text(label, style = TextStyle(color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+            Image(
+                provider = ImageProvider(resId),
+                contentDescription = desc,
+                modifier = GlanceModifier.size(22.dp),
+                colorFilter = ColorFilter.tint(color),
+            )
         }
     }
 }
 
-class PlayAction : ActionCallback { override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) { android.os.Handler(android.os.Looper.getMainLooper()).post { SoundlyApp.instance.player.toggle() } } }
-class NextAction : ActionCallback { override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) { android.os.Handler(android.os.Looper.getMainLooper()).post { SoundlyApp.instance.player.next() } } }
-class PrevAction : ActionCallback { override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) { android.os.Handler(android.os.Looper.getMainLooper()).post { SoundlyApp.instance.player.previous() } } }
+@Volatile
+private var widgetPlayingOverride: Boolean? = null
+
+class PlayAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val player = SoundlyApp.instance.player
+        widgetPlayingOverride = !player.ui.value.playing
+        refreshWidget(context)
+        android.os.Handler(android.os.Looper.getMainLooper()).post { player.toggle() }
+    }
+}
+
+class NextAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        widgetPlayingOverride = null
+        android.os.Handler(android.os.Looper.getMainLooper()).post { SoundlyApp.instance.player.next() }
+        refreshWidget(context)
+    }
+}
+
+class PrevAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        widgetPlayingOverride = null
+        android.os.Handler(android.os.Looper.getMainLooper()).post { SoundlyApp.instance.player.previous() }
+        refreshWidget(context)
+    }
+}
+
 class LikeAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val app = SoundlyApp.instance
@@ -237,4 +293,7 @@ class LikeAction : ActionCallback {
 
 class SoundlyWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = SoundlyWidget() }
 
-suspend fun refreshWidget(context: Context) = SoundlyWidget().updateAll(context)
+suspend fun refreshWidget(context: Context, clearOverride: Boolean = false) {
+    if (clearOverride) widgetPlayingOverride = null
+    runCatching { SoundlyWidget().updateAll(context) }
+}

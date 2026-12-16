@@ -15,6 +15,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
@@ -130,4 +131,9 @@ private fun FriendsWidgetBody(context: Context, entries: List<WidgetFriendEntry>
 
 class FriendsNowWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = FriendsNowWidget()
+}
+
+
+suspend fun refreshFriendsWidget(context: Context) {
+    runCatching { FriendsNowWidget().updateAll(context) }
 }
