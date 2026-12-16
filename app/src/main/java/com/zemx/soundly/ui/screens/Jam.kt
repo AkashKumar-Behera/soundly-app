@@ -103,10 +103,6 @@ fun JamScreen(vm: AppVm, go: (String) -> Unit) {
         item {
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 if (jam == null) {
-                    EmptyBlock(
-                        "group", "Listen together", "Start a Jam and everyone in it hears the same song at the same time. Share the code to invite friends.",
-                        "Start a Jam", vm::createJam,
-                    )
                     if (vm.jamError != null) Txt(vm.jamError!!, ST.LabelMd, SC.Error)
                     JoinField(onJoin = vm::joinJam)
 
@@ -288,10 +284,6 @@ fun JamContent(jam: JamState?, me: String, error: String?, menu: List<MenuEntry>
         item {
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
                 if (jam == null) {
-                    EmptyBlock(
-                        "group", "Listen together", "Start a Jam and everyone in it hears the same song at the same time. Share the code to invite friends.",
-                        "Start a Jam", onStart,
-                    )
                     if (error != null) Txt(error, ST.LabelMd, SC.Error)
                     JoinField(onJoin = onJoin)
                 } else {

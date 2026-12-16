@@ -1504,15 +1504,6 @@ struct JamTabView: View {
                         }
                     }
                 } else {
-                    EmptyStateView(
-                        icon: "person.2.wave.2.fill",
-                        title: "Listen together",
-                        message: "Start a live Jam room and sync playback with friends in real time.",
-                        buttonTitle: "Start a Jam"
-                    ) {
-                        Task { await jam.createAndJoin() }
-                    }
-
                     if let err = jam.error {
                         Text(err)
                             .font(.system(size: 13))

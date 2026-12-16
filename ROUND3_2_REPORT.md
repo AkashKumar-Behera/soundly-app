@@ -35,7 +35,9 @@
 8. **Lyrics screen + Karaoke confirm (Android + iOS)**:
    - Made the full-screen lyrics view Lyrics-only (`LyricsQueue.kt` on Android, `PlayerViews.swift` on iOS) by removing the Lyrics/Queue pill tab switcher; Queue stays reachable from the player's Queue button.
    - Added a `"Request karaoke version?"` confirmation dialog (Request / Cancel, with song title) before sending a karaoke request from the mic button (`NowPlaying.kt` on Android, `PlayerViews.swift` on iOS).
-9. **Release prep**: Bumped Android to `versionCode = 10`, `versionName = "1.6.2"` and iOS to `1.6.2` (`CFBundleVersion: "10"`).
+9. **Jam tab top (Android + iOS)**:
+   - Removed the big `"Listen together"` card from the Jam tab (`Jam.kt` on Android, `MainTabsViews.swift` on iOS) so `"Join a friend's Jam"` and the Friends list move right up to the top. `"Start a Jam"` stays in the top-right 3-dots menu.
+10. **Release prep**: Bumped Android to `versionCode = 10`, `versionName = "1.6.2"` and iOS to `1.6.2` (`CFBundleVersion: "10"`).
 
 ## Migrations Added
 - `C:\Development\soundly-missyou\api\migrations\0038_chat_upgrade.sql`
