@@ -1591,7 +1591,7 @@ private struct JamFriendsSectionView: View {
 
             ForEach(friends) { f in
                 let now = DeviceLinkService.shared.friendsNow.first(where: { $0.userId == f.id })
-                let thread = chat.threads.first(where: { $0.peerId == f.id })
+                let thread = chat.threads.first(where: { $0.userId == f.id })
                 let unread = thread?.unread ?? 0
                 HStack(spacing: 12) {
                     ZStack(alignment: .bottomTrailing) {
