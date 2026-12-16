@@ -544,14 +544,97 @@ fun DirectChatScreen(
                     Modifier.fillMaxWidth(),
                     horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
                 ) {
-                    Box(
-                        Modifier
-                            .widthIn(max = 280.dp)
-                            .clip(RoundedCornerShape(18.dp, 18.dp, if (isMine) 4.dp else 18.dp, if (isMine) 18.dp else 4.dp))
-                            .background(if (isMine) SC.Primary else SC.SurfaceHigh)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) {
-                        Txt(m.text, ST.BodyMd, if (isMine) SC.OnPrimary else SC.OnSurface, maxLines = 20)
+                    when (m.kind) {
+                        "sticker" -> {
+                            val sha = m.payload?.get("id")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: ""
+                            if (sha.isNotBlank()) {
+                                coil.compose.AsyncImage(
+                                    model = "${vm.api.base}/api/chat-media/stickers/$sha",
+                                    contentDescription = "Sticker",
+                                    modifier = Modifier.size(140.dp),
+                                )
+                            } else {
+                                Txt(m.text, ST.BodyMd, SC.OnSurface)
+                            }
+                        }
+                        "gif" -> {
+                            val gifUrl = m.payload?.get("url")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: ""
+                            if (gifUrl.isNotBlank()) {
+                                coil.compose.AsyncImage(
+                                    model = gifUrl,
+                                    contentDescription = "GIF",
+                                    modifier = Modifier.widthIn(max = 240.dp).heightIn(max = 200.dp).clip(SS.Lg),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                )
+                            } else {
+                                Txt(m.text, ST.BodyMd, SC.OnSurface)
+                            }
+                        }
+                        "song" -> {
+                            val p = m.payload
+                            val sid = (p?.get("id") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
+                            val sTitle = (p?.get("title") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: m.text
+                            val sArtist = (p?.get("artist") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
+                            Column(
+                                Modifier
+                                    .widthIn(max = 270.dp)
+                                    .clip(SS.Lg)
+                                    .background(SC.SurfaceHigh)
+                                    .border(1.dp, SC.OutlineVariant, SS.Lg)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Txt("Listen to this", ST.LabelSm, SC.Primary)
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (sid.isNotBlank()) {
+                                        coil.compose.AsyncImage(
+                                            model = "${vm.api.base}/api/thumb/$sid",
+                                            contentDescription = sTitle,
+                                            modifier = Modifier.size(48.dp).clip(SS.Md),
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        )
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Txt(sTitle, ST.TitleMd, SC.OnSurface, maxLines = 1)
+                                        if (sArtist.isNotBlank()) Txt(sArtist, ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1)
+                                    }
+                                    if (sid.isNotBlank()) {
+                                        Box(
+                                            Modifier.size(36.dp).clip(CircleShape).background(SC.Primary).tap({ vm.playSongId(sid) }),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            MIcon("play_arrow", 20.dp, SC.OnPrimary, filled = true)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "voice" -> {
+                            val durSec = (m.payload?.get("durationSec") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
+                            Row(
+                                Modifier
+                                    .widthIn(min = 160.dp, max = 260.dp)
+                                    .clip(RoundedCornerShape(18.dp, 18.dp, if (isMine) 4.dp else 18.dp, if (isMine) 18.dp else 4.dp))
+                                    .background(if (isMine) SC.Primary else SC.SurfaceHigh)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MIcon("mic", 18.dp, if (isMine) SC.OnPrimary else SC.Primary)
+                                Txt("Voice note · ${durSec}s", ST.BodyMd, if (isMine) SC.OnPrimary else SC.OnSurface)
+                            }
+                        }
+                        else -> {
+                            Box(
+                                Modifier
+                                    .widthIn(max = 280.dp)
+                                    .clip(RoundedCornerShape(18.dp, 18.dp, if (isMine) 4.dp else 18.dp, if (isMine) 18.dp else 4.dp))
+                                    .background(if (isMine) SC.Primary else SC.SurfaceHigh)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Txt(m.text, ST.BodyMd, if (isMine) SC.OnPrimary else SC.OnSurface, maxLines = 20)
+                            }
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp)) {
                         Txt(formatShortTime(m.at), ST.LabelSm, SC.OnSurfaceVariant)

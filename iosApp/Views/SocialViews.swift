@@ -548,16 +548,88 @@ struct DirectChatView: View {
                                 }
                                 let isMine = m.from == vm.user.id
                                 VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
-                                    Text(m.text)
-                                        .font(.system(size: 15))
-                                        .foregroundStyle(isMine ? theme.onAccent : theme.onSurface)
+                                    if m.kind == "sticker", let sha = m.payload?["id"], !sha.isEmpty,
+                                       let url = URL(string: "\(APIClient.shared.baseURL)/api/chat-media/stickers/\(sha)") {
+                                        AsyncImage(url: url) { img in
+                                            img.resizable().scaledToFit()
+                                        } placeholder: {
+                                            ProgressView().tint(theme.accent)
+                                        }
+                                        .frame(width: 140, height: 140)
+                                    } else if m.kind == "gif", let u = m.payload?["url"], let url = URL(string: u) {
+                                        AsyncImage(url: url) { img in
+                                            img.resizable().scaledToFill()
+                                        } placeholder: {
+                                            ProgressView().tint(theme.accent)
+                                        }
+                                        .frame(maxWidth: 240, maxHeight: 200)
+                                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    } else if m.kind == "song", let sid = m.payload?["id"], !sid.isEmpty {
+                                        let sTitle = m.payload?["title"] ?? m.text
+                                        let sArtist = m.payload?["artist"] ?? ""
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            Text("Listen to this")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundStyle(theme.accent)
+                                            HStack(spacing: 10) {
+                                                let s = Song(id: sid, title: sTitle, artist: sArtist, hasThumb: true, hue: stableHue(for: sid + sTitle))
+                                                CoverArtView(song: s, size: 46, cornerRadius: 10)
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(sTitle)
+                                                        .font(.system(size: 14, weight: .semibold))
+                                                        .foregroundStyle(theme.onSurface)
+                                                        .lineLimit(1)
+                                                    if !sArtist.isEmpty {
+                                                        Text(sArtist)
+                                                            .font(.system(size: 12))
+                                                            .foregroundStyle(theme.onSurfaceMuted)
+                                                            .lineLimit(1)
+                                                    }
+                                                }
+                                                Spacer()
+                                                Button {
+                                                    let s = Song(id: sid, title: sTitle, artist: sArtist, hasThumb: true, hue: stableHue(for: sid + sTitle))
+                                                    player.playSingle(s, source: "Chat")
+                                                } label: {
+                                                    Image(systemName: "play.fill")
+                                                        .font(.system(size: 14, weight: .bold))
+                                                        .foregroundStyle(theme.onAccent)
+                                                        .frame(width: 34, height: 34)
+                                                        .background(theme.accent, in: Circle())
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+                                        .padding(12)
+                                        .frame(maxWidth: 270, alignment: .leading)
+                                        .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    } else if m.kind == "voice" {
+                                        let durSec = m.payload?["durationSec"] ?? "0"
+                                        HStack(spacing: 8) {
+                                            Image(systemName: "mic.fill")
+                                                .foregroundStyle(isMine ? theme.onAccent : theme.accent)
+                                            Text("Voice note · \(durSec)s")
+                                                .font(.system(size: 14, weight: .medium))
+                                                .foregroundStyle(isMine ? theme.onAccent : theme.onSurface)
+                                        }
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
                                         .background(
                                             isMine ? theme.accent : theme.surfaceHigh,
                                             in: RoundedRectangle(cornerRadius: 18, style: .continuous)
                                         )
-                                        .frame(maxWidth: 280, alignment: isMine ? .trailing : .leading)
+                                    } else {
+                                        Text(m.text)
+                                            .font(.system(size: 15))
+                                            .foregroundStyle(isMine ? theme.onAccent : theme.onSurface)
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 10)
+                                            .background(
+                                                isMine ? theme.accent : theme.surfaceHigh,
+                                                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                            )
+                                            .frame(maxWidth: 280, alignment: isMine ? .trailing : .leading)
+                                    }
 
                                     HStack(spacing: 6) {
                                         Text(formatChatTime(m.at))

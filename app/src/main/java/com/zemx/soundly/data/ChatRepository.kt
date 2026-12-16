@@ -36,7 +36,11 @@ data class DirectMessage(
     val at: Long,
     val readAt: Long?,
     val pending: Boolean = false,
+    val kind: String = "text",
+    val payload: JsonObject? = null,
 )
+
+data class GifItem(val id: String, val title: String, val previewUrl: String, val url: String, val width: Int, val height: Int)
 
 data class ChatThread(
     val userId: String,
@@ -204,6 +208,45 @@ class ChatRepository(private val api: Api) {
             unreadCount = threads.sumOf { it.unread }
         }
         return loaded
+    }
+
+    suspend fun sendRich(
+        myUserId: String,
+        peerId: String,
+        kind: String,
+        text: String,
+        payload: JsonObject? = null,
+    ): Result<DirectMessage> {
+        val tempId = "pending-${System.nanoTime()}"
+        val optimistic = DirectMessage(tempId, myUserId, peerId, text, System.currentTimeMillis(), null, pending = true, kind = kind, payload = payload)
+        messagesByPeer[peerId] = messagesByPeer[peerId].orEmpty() + optimistic
+        return try {
+            val body = buildJsonObject {
+                put("text", text)
+                put("kind", kind)
+                if (payload != null) put("payload", payload)
+            }
+            val root = api.call("POST", "/api/chats/$peerId", body).obj()
+            val m = root?.get("message").obj()
+            val confirmed = if (m != null) {
+                DirectMessage(
+                    id = m.str("id") ?: tempId,
+                    from = m.str("from") ?: myUserId,
+                    to = m.str("to") ?: peerId,
+                    text = m.str("text") ?: text,
+                    at = (m["at"] as? JsonPrimitive)?.doubleOrNull?.toLong() ?: System.currentTimeMillis(),
+                    readAt = (m["readAt"] as? JsonPrimitive)?.doubleOrNull?.toLong(),
+                    kind = m.str("kind") ?: kind,
+                    payload = m["payload"].obj() ?: payload,
+                )
+            } else optimistic.copy(pending = false)
+            messagesByPeer[peerId] = messagesByPeer[peerId].orEmpty()
+                .filterNot { it.id == tempId || it.id == confirmed.id } + confirmed
+            Result.success(confirmed)
+        } catch (e: Exception) {
+            messagesByPeer[peerId] = messagesByPeer[peerId].orEmpty().filterNot { it.id == tempId }
+            Result.failure(e)
+        }
     }
 
     suspend fun send(myUserId: String, peerId: String, text: String): Result<DirectMessage> {

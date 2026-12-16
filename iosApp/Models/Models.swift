@@ -336,6 +336,8 @@ struct DirectMessage: Identifiable, Hashable {
     let at: Int64
     var readAt: Int64?
     var pending: Bool = false
+    var kind: String = "text"
+    var payload: [String: String]? = nil
 }
 
 struct ChatThread: Identifiable, Hashable {
