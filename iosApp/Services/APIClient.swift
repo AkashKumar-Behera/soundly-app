@@ -632,6 +632,13 @@ final class APIClient {
         _ = try? await callDict(method: "POST", path: "/api/rooms/\(enc(code))/decline", body: ["inviterId": inviterId])
     }
 
+    func createBlendPlaylist(userId: String, playlistId: String? = nil) async throws -> String? {
+        var body: [String: Any] = ["userId": userId]
+        if let playlistId, !playlistId.isEmpty { body["playlistId"] = playlistId }
+        let o = try await callDict(method: "POST", path: "/api/playlists/blend", body: body)
+        return str(o, "id")
+    }
+
     func friendProfile(userId: String) async throws -> FriendProfile? {
         let root = try await callDict(method: "GET", path: "/api/friends/\(userId)/profile")
         guard let u = root["user"] as? [String: Any] else { return nil }

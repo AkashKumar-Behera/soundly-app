@@ -85,6 +85,12 @@ fun LibraryContent(
     onGrid: (Boolean) -> Unit, onSort: (String) -> Unit, onGo: (String) -> Unit, initiallyOpen: Boolean = false, showWrapped: Boolean = false,
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(initiallyOpen) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("soundly_lib_sections", android.content.Context.MODE_PRIVATE) }
+    var myOpen by remember { mutableStateOf(prefs.getBoolean("my_open", true)) }
+    var pubOpen by remember { mutableStateOf(prefs.getBoolean("pub_open", true)) }
+    val myPlaylists = remember(playlists) { playlists.filter { it.isOwner || !it.isPublic } }
+    val publicPlaylists = remember(playlists) { playlists.filter { !it.isOwner && it.isPublic } }
     val menu = listOf(
         MenuEntry("Sort: recently added", "schedule", { onSort("recent") }, sort == "recent"),
         MenuEntry("Sort: A to Z", "sort_by_alpha", { onSort("alpha") }, sort == "alpha"),
@@ -136,19 +142,59 @@ fun LibraryContent(
                         }
                         MIcon("chevron_right", 20.dp, SC.OnSurfaceVariant)
                     }
-                    SectionTitle("Playlists")
+                    Row(
+                        Modifier.fillMaxWidth().clip(SS.Md).tap({
+                            myOpen = !myOpen
+                            prefs.edit().putBoolean("my_open", myOpen).apply()
+                        }).padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SectionTitle("My playlists (${myPlaylists.size})")
+                        MIcon(if (myOpen) "expand_less" else "expand_more", 20.dp, SC.OnSurfaceVariant)
+                    }
                     if (playlists.isEmpty()) EmptyBlock("queue_music", "No playlists yet", "Create one to start collecting songs.", "New playlist", onNew)
                 }
             }
-            if (grid) items(playlists, key = { it.id }) { pl ->
-                Column(Modifier.animateItem().tap({ onPlaylist(pl) }, 0.96f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PlaylistCover(pl, Modifier.fillMaxWidth().aspectRatio(1f), SS.Lg)
-                    Column { Txt(pl.title, ST.TitleMd); Txt("Playlist · ${songCountText(pl.songCount)}", ST.LabelMd, SC.OnSurfaceVariant) }
+            if (myOpen) {
+                if (grid) items(myPlaylists, key = { "my_${it.id}" }) { pl ->
+                    Column(Modifier.animateItem().tap({ onPlaylist(pl) }, 0.96f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PlaylistCover(pl, Modifier.fillMaxWidth().aspectRatio(1f), SS.Lg)
+                        Column { Txt(pl.title, ST.TitleMd); Txt("Playlist · ${songCountText(pl.songCount)}", ST.LabelMd, SC.OnSurfaceVariant) }
+                    }
+                } else items(myPlaylists, key = { "my_${it.id}" }) { pl ->
+                    Column(Modifier.animateItem()) {
+                        Divider()
+                        PlaylistRow(pl, "Playlist · ${songCountText(pl.songCount)}", { onPlaylist(pl) })
+                    }
                 }
-            } else items(playlists, key = { it.id }) { pl ->
-                Column(Modifier.animateItem()) {
-                    Divider()
-                    PlaylistRow(pl, "Playlist · ${songCountText(pl.songCount)}", { onPlaylist(pl) })
+            }
+            if (publicPlaylists.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp).clip(SS.Md).tap({
+                            pubOpen = !pubOpen
+                            prefs.edit().putBoolean("pub_open", pubOpen).apply()
+                        }).padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SectionTitle("Public playlists (${publicPlaylists.size})")
+                        MIcon(if (pubOpen) "expand_less" else "expand_more", 20.dp, SC.OnSurfaceVariant)
+                    }
+                }
+                if (pubOpen) {
+                    if (grid) items(publicPlaylists, key = { "pub_${it.id}" }) { pl ->
+                        Column(Modifier.animateItem().tap({ onPlaylist(pl) }, 0.96f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlaylistCover(pl, Modifier.fillMaxWidth().aspectRatio(1f), SS.Lg)
+                            Column { Txt(pl.title, ST.TitleMd); Txt("Public · ${songCountText(pl.songCount)}", ST.LabelMd, SC.OnSurfaceVariant) }
+                        }
+                    } else items(publicPlaylists, key = { "pub_${it.id}" }) { pl ->
+                        Column(Modifier.animateItem()) {
+                            Divider()
+                            PlaylistRow(pl, "Public · ${songCountText(pl.songCount)}", { onPlaylist(pl) })
+                        }
+                    }
                 }
             }
         }

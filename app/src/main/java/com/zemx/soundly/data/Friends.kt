@@ -125,6 +125,15 @@ suspend fun Api.declineJamInvite(code: String, inviterId: String) {
     call("POST", "/api/rooms/$code/decline", buildJsonObject { put("inviterId", inviterId) })
 }
 
+/** POST /api/playlists/blend { userId, playlistId? } — create or refresh a collaborative Blend playlist. */
+suspend fun Api.createBlendPlaylist(userId: String, playlistId: String? = null): String? {
+    val body = buildJsonObject {
+        put("userId", userId)
+        if (!playlistId.isNullOrBlank()) put("playlistId", playlistId)
+    }
+    return call("POST", "/api/playlists/blend", body).obj()?.str("id")
+}
+
 /** "Friends listening now" panel for Home and Profile. */
 @Composable
 fun FriendsListeningPanel(friends: List<FriendNow>, onPlay: (Song) -> Unit, modifier: Modifier = Modifier) {

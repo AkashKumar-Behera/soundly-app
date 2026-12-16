@@ -13,11 +13,11 @@ enum SoundlyThemePreset: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .dark: return "Warm Charcoal"
-        case .amoled: return "AMOLED Black"
+        case .dark: return "Dark"
+        case .amoled: return "Amoled"
         case .halloween: return "Halloween"
-        case .batman: return "Gotham"
-        case .christmas: return "Festive"
+        case .batman: return "Batman"
+        case .christmas: return "Christmas"
         case .dynamic: return "Dynamic"
         case .custom: return "Custom"
         }
@@ -25,37 +25,37 @@ enum SoundlyThemePreset: String, CaseIterable, Identifiable {
 
     var blurb: String {
         switch self {
-        case .dark: return "Default warm charcoal canvas with coral-orange accent."
-        case .amoled: return "Pure #000000 black for OLED displays."
-        case .halloween: return "Spooky pumpkin glow and deep midnight purple."
-        case .batman: return "Stealth slate with signal-gold highlights."
-        case .christmas: return "Warm evergreen and holiday crimson."
-        case .dynamic: return "Adapts ambient glow and accents to the current album art."
+        case .dark: return "Graphite and Soundly green."
+        case .amoled: return "Pure black, saves battery on OLED."
+        case .halloween: return "Purple night, pumpkin light, bats and cobwebs."
+        case .batman: return "Gotham night, Bat-Signal yellow, rain and lightning."
+        case .christmas: return "Pine night, gold and red lights, falling snow."
+        case .dynamic: return "Colours from the song that is playing, across the whole app."
         case .custom: return "Your own accent and background colours, saved on this device."
         }
     }
 
     var previewBgHex: String {
         switch self {
-        case .dark: return "#0E0D0C"
+        case .dark: return "#121214"
         case .amoled: return "#000000"
         case .halloween: return "#120B18"
         case .batman: return "#0A0C10"
         case .christmas: return "#0B1410"
-        case .dynamic: return "#141118"
-        case .custom: return "#0E0D0C"
+        case .dynamic: return "#121214"
+        case .custom: return "#121214"
         }
     }
 
     var previewAccentHex: String {
         switch self {
-        case .dark: return "#FF6B4A"
-        case .amoled: return "#FF6B4A"
+        case .dark: return "#1DB954"
+        case .amoled: return "#1DB954"
         case .halloween: return "#FF7A1A"
         case .batman: return "#F5C518"
         case .christmas: return "#E53935"
-        case .dynamic: return "#FF6B4A"
-        case .custom: return "#FF6B4A"
+        case .dynamic: return "#1DB954"
+        case .custom: return "#1DB954"
         }
     }
 }

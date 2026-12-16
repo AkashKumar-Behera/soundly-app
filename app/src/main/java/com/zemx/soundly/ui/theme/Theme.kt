@@ -62,6 +62,24 @@ private fun scheme(p: Pal) = darkColorScheme(
 /** Lets tests (and nothing else) force a theme on previews that wrap themselves in the default one. */
 val LocalThemeOverride = androidx.compose.runtime.staticCompositionLocalOf<ThemeMode?> { null }
 
+/** Parse a #RRGGBB hex string into a Compose Color, or null if invalid. */
+fun parseHexColorOrNull(hex: String): Color? {
+    val clean = hex.trim().removePrefix("#")
+    if (clean.length != 6) return null
+    val rgb = clean.toLongOrNull(16) ?: return null
+    return Color((0xFF000000L or rgb).toInt())
+}
+
+/** Built-in seed colour presets for the Dynamic theme custom colour picker. */
+val DynamicSeedPresets: List<Pair<String, String>> = listOf(
+    "Soundly Green" to "#1DB954",
+    "Sunset Coral" to "#FF6B4A",
+    "Electric Violet" to "#8B5CF6",
+    "Ocean Cyan" to "#06B6D4",
+    "Amber Gold" to "#F59E0B",
+    "Rose Pink" to "#EC4899",
+)
+
 @Composable
 fun SoundlyTheme(requested: ThemeMode = ThemeMode.Dark, accent: Color? = null, content: @Composable () -> Unit) {
     val mode = LocalThemeOverride.current ?: requested
