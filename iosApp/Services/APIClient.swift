@@ -622,6 +622,16 @@ final class APIClient {
         _ = try await callDict(method: follow ? "POST" : "DELETE", path: "/api/friends/\(userId)")
     }
 
+    func inviteToJam(code: String, userId: String) async throws -> String {
+        let c = code.isEmpty ? "new" : code
+        let o = try await callDict(method: "POST", path: "/api/rooms/\(enc(c))/invite", body: ["userId": userId])
+        return str(o, "code") ?? c
+    }
+
+    func declineJamInvite(code: String, inviterId: String) async {
+        _ = try? await callDict(method: "POST", path: "/api/rooms/\(enc(code))/decline", body: ["inviterId": inviterId])
+    }
+
     func friendProfile(userId: String) async throws -> FriendProfile? {
         let root = try await callDict(method: "GET", path: "/api/friends/\(userId)/profile")
         guard let u = root["user"] as? [String: Any] else { return nil }

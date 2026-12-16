@@ -47,6 +47,9 @@ import com.zemx.soundly.data.JamMember
 import com.zemx.soundly.data.JamState
 import com.zemx.soundly.data.Song
 import com.zemx.soundly.data.formatTime
+import com.zemx.soundly.data.friends
+import com.zemx.soundly.data.inviteToJam
+import kotlinx.coroutines.launch
 import com.zemx.soundly.ui.components.*
 import com.zemx.soundly.ui.theme.JetBrainsMono
 import com.zemx.soundly.ui.theme.SC
@@ -95,7 +98,7 @@ fun JamScreen(vm: AppVm, go: (String) -> Unit) {
         MenuEntry("Leave Jam", "logout", vm::leaveJam),
     )
 
-    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 180.dp)) {
+    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 220.dp)) {
         item { LargeHeader("Jam", end = { MoreMenu("Jam options", menu) }) }
         item {
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -106,6 +109,9 @@ fun JamScreen(vm: AppVm, go: (String) -> Unit) {
                     )
                     if (vm.jamError != null) Txt(vm.jamError!!, ST.LabelMd, SC.Error)
                     JoinField(onJoin = vm::joinJam)
+
+                    // Friends section inside Jam tab
+                    JamFriendsSection(vm = vm, go = go)
                 } else {
                     SessionCard(jam, vm.user.name, { inviteOpen = true }, vm::leaveJam)
                     // Segmented Tabs: Queue | Chat | Members
@@ -277,7 +283,7 @@ fun JamScreen(vm: AppVm, go: (String) -> Unit) {
 
 @Composable
 fun JamContent(jam: JamState?, me: String, error: String?, menu: List<MenuEntry>, state: androidx.compose.foundation.lazy.LazyListState, onStart: () -> Unit, onInvite: () -> Unit, onLeave: () -> Unit, onAdd: () -> Unit, onPlay: (Int) -> Unit, onJoin: (String) -> Unit = {}) {
-    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 180.dp)) {
+    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 220.dp)) {
         item { LargeHeader("Jam", end = { MoreMenu("Jam options", menu) }) }
         item {
             Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -509,6 +515,103 @@ private fun AddTrackSheet(vm: AppVm, onDismiss: () -> Unit) {
                 items(songs.size, contentType = { "song" }) { i ->
                     if (i > 0) Divider()
                     SongRow(songs[i], { vm.jamEnqueue(songs[i]); vm.toast = "Added ${songs[i].title}"; onDismiss() }) { MIcon("add", 20.dp, SC.Primary) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JamFriendsSection(vm: AppVm, go: (String) -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var friendsList by remember { mutableStateOf<List<com.zemx.soundly.data.FriendUser>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        loading = true
+        friendsList = runCatching { vm.api.friends() }.getOrDefault(emptyList())
+        loading = false
+    }
+    val nowByUser = vm.friendsNow.associateBy { it.userId }
+    val threadsByPeer = vm.chatRepo.threads.associateBy { it.userId }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            SectionTitle("Friends")
+            Pill("Find", { vm.friendsOpen = true }, kind = 1, height = 32.dp, hPad = 12.dp, textStyle = ST.LabelSm)
+        }
+        if (!loading && friendsList.isEmpty()) {
+            Txt("Follow friends to chat or start a Jam together.", ST.BodyMd, SC.OnSurfaceVariant)
+        }
+        friendsList.forEach { f ->
+            val now = nowByUser[f.id]
+            val thread = threadsByPeer[f.id]
+            val unread = thread?.unread ?: 0
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(SS.Lg)
+                    .background(SC.Surface)
+                    .tap({ go(Routes.directChat(f.id, f.name, f.avatarUrl)) })
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    Avatar(f.name, f.avatarUrl, Modifier.size(44.dp), hue = (f.name.hashCode() and 0xffff) % 360)
+                    if (now != null) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(SC.Graphite)
+                                .padding(2.dp)
+                                .clip(CircleShape)
+                                .background(SC.Primary)
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Txt(f.name, ST.TitleMd, maxLines = 1)
+                        if (unread > 0) {
+                            Box(Modifier.clip(CircleShape).background(SC.Primary).padding(horizontal = 6.dp, vertical = 1.dp)) {
+                                Txt("$unread", ST.LabelSm, SC.OnPrimary)
+                            }
+                        }
+                    }
+                    val sub = now?.song?.let { "${it.title} · ${it.artist}" }
+                        ?: thread?.lastText?.takeIf { it.isNotBlank() }
+                        ?: if (f.mutual) "Mutual friend" else "Following"
+                    Txt(sub, ST.LabelMd, SC.OnSurfaceVariant, maxLines = 1)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill(
+                        text = "Chat",
+                        onClick = { go(Routes.directChat(f.id, f.name, f.avatarUrl)) },
+                        kind = 1,
+                        height = 34.dp,
+                        hPad = 12.dp,
+                        textStyle = ST.LabelSm,
+                    )
+                    Pill(
+                        text = "Jam",
+                        onClick = {
+                            scope.launch {
+                                val code = runCatching { vm.api.inviteToJam(vm.jam?.code.orEmpty(), f.id) }.getOrNull()
+                                if (code != null) {
+                                    if (vm.jam == null) vm.joinJam(code)
+                                    vm.say("Invited ${f.name} to Jam")
+                                } else {
+                                    vm.say("Could not send Jam invite")
+                                }
+                            }
+                        },
+                        kind = 0,
+                        height = 34.dp,
+                        hPad = 12.dp,
+                        textStyle = ST.LabelSm,
+                    )
                 }
             }
         }

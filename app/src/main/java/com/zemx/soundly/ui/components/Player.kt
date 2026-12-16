@@ -1,5 +1,7 @@
 package com.zemx.soundly.ui.components
 
+import androidx.compose.ui.layout.onSizeChanged
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
@@ -413,9 +415,21 @@ val NavItems = listOf(
 /** Each item is one tap target: the whole quarter of the bar (icon, label and the space around them) with a ripple. */
 @Composable
 fun BottomNav(current: String?, onSelect: (String) -> Unit) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var barWidthPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var dragOffsetX by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var isDragging by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var lastCrossedIdx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(-1) }
+    val activeIdx = NavItems.indexOfFirst { it.route == current }.coerceAtLeast(0)
+
     Column(Modifier.fillMaxWidth().background(SC.SurfaceLow.copy(alpha = 0.96f)).navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(68.dp)) {
-            NavItems.forEach { item ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .onSizeChanged { barWidthPx = it.width.toFloat() },
+        ) {
+            NavItems.forEachIndexed { idx, item ->
                 val active = current == item.route
                 val pill by androidx.compose.animation.animateColorAsState(if (active) SC.Primary.copy(alpha = 0.2f) else Color.Transparent, tween(220), label = "pill")
                 val fg by androidx.compose.animation.animateColorAsState(if (active) SC.Primary else SC.OnSurfaceVariant, tween(220), label = "fg")
@@ -427,10 +441,47 @@ fun BottomNav(current: String?, onSelect: (String) -> Unit) {
                         .semantics { contentDescription = item.label },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    // The press ripple lives on the pill only, clipped to it and tinted with the theme accent: no square, no white flash.
-                    // Only the selected tab shows its label, inside the pill next to the icon; the pill grows and shrinks smoothly.
+                    val dragMod = if (active) {
+                        Modifier
+                            .graphicsLayer { translationX = if (isDragging) dragOffsetX else 0f }
+                            .pointerInput(activeIdx, barWidthPx) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        isDragging = true
+                                        dragOffsetX = 0f
+                                        lastCrossedIdx = activeIdx
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val tabW = (barWidthPx / NavItems.size.coerceAtLeast(1)).coerceAtLeast(1f)
+                                        val minOff = -activeIdx * tabW
+                                        val maxOff = (NavItems.lastIndex - activeIdx) * tabW
+                                        dragOffsetX = (dragOffsetX + dragAmount).coerceIn(minOff, maxOff)
+                                        val hovered = ((activeIdx * tabW + tabW / 2f + dragOffsetX) / tabW)
+                                            .toInt().coerceIn(0, NavItems.lastIndex)
+                                        if (hovered != lastCrossedIdx) {
+                                            lastCrossedIdx = hovered
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val target = lastCrossedIdx.coerceIn(0, NavItems.lastIndex)
+                                        isDragging = false
+                                        dragOffsetX = 0f
+                                        if (target != activeIdx) onSelect(NavItems[target].route)
+                                    },
+                                    onDragCancel = {
+                                        isDragging = false
+                                        dragOffsetX = 0f
+                                    },
+                                )
+                            }
+                    } else Modifier
+
                     Row(
-                        Modifier.height(36.dp).clip(CircleShape).background(pill)
+                        Modifier
+                            .then(dragMod)
+                            .height(36.dp).clip(CircleShape).background(pill)
                             .indication(src, androidx.compose.material3.ripple(bounded = true, color = SC.Primary))
                             .padding(horizontal = 12.dp).animateContentSize(tween(240)),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,

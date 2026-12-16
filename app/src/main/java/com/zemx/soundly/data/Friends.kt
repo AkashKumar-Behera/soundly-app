@@ -113,6 +113,18 @@ suspend fun Api.setShareActivity(on: Boolean) {
     if (Friends.ENABLED) call("PUT", "/api/me/privacy", buildJsonObject { put("shareActivity", on) })
 }
 
+/** POST /api/rooms/:code/invite { userId } — invite a friend to a Jam room. */
+suspend fun Api.inviteToJam(code: String, userId: String): String? {
+    val c = code.ifBlank { "new" }
+    val root = call("POST", "/api/rooms/$c/invite", buildJsonObject { put("userId", userId) }).obj()
+    return root?.str("code")
+}
+
+/** POST /api/rooms/:code/decline { inviterId } — decline a Jam invite. */
+suspend fun Api.declineJamInvite(code: String, inviterId: String) {
+    call("POST", "/api/rooms/$code/decline", buildJsonObject { put("inviterId", inviterId) })
+}
+
 /** "Friends listening now" panel for Home and Profile. */
 @Composable
 fun FriendsListeningPanel(friends: List<FriendNow>, onPlay: (Song) -> Unit, modifier: Modifier = Modifier) {

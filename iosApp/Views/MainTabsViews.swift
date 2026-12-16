@@ -1295,9 +1295,133 @@ struct JamTabView: View {
                     .padding(18)
                     .liquidGlass(cornerRadius: 20)
                     .padding(.horizontal, 22)
+
+                    JamFriendsSectionView()
+                        .padding(.horizontal, 22)
                 }
             }
-            .padding(.bottom, 165)
+            .padding(.bottom, 200)
+        }
+    }
+}
+
+private struct JamFriendsSectionView: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var theme: ThemeManager
+    @ObservedObject var jam = JamService.shared
+    @ObservedObject var chat = ChatService.shared
+    @State private var friends: [FriendUser] = []
+    @State private var loading = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Friends")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(theme.onSurface)
+                Spacer()
+                Button("Find") {
+                    vm.showFriendsSheet = true
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(theme.onSurface)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(theme.surfaceHigh, in: Capsule())
+            }
+
+            if !loading && friends.isEmpty {
+                Text("Follow friends to chat or start a Jam together.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(theme.onSurfaceMuted)
+            }
+
+            ForEach(friends) { f in
+                let now = vm.friendsNow.first(where: { $0.userId == f.id })
+                let thread = chat.threads.first(where: { $0.peerId == f.id })
+                let unread = thread?.unread ?? 0
+                HStack(spacing: 12) {
+                    ZStack(alignment: .bottomTrailing) {
+                        AvatarView(name: f.name, urlString: f.avatarUrl, size: 42)
+                        if now != nil {
+                            Circle()
+                                .fill(theme.accent)
+                                .frame(width: 11, height: 11)
+                                .overlay(Circle().stroke(theme.background, lineWidth: 2))
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(f.name)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(theme.onSurface)
+                                .lineLimit(1)
+                            if unread > 0 {
+                                Text("\(unread)")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(theme.onAccent)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(theme.accent, in: Capsule())
+                            }
+                        }
+                        let sub: String = {
+                            if let title = now?.songTitle {
+                                return "\(title) · \(now?.songArtist ?? "")"
+                            }
+                            if let last = thread?.lastText, !last.isEmpty {
+                                return last
+                            }
+                            return f.mutual ? "Mutual friend" : "Following"
+                        }()
+                        Text(sub)
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.onSurfaceMuted)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    Button("Chat") {
+                        vm.navigate(to: .chat(userId: f.id, name: f.name, avatarUrl: f.avatarUrl))
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.onSurface)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(theme.surfaceHigh, in: Capsule())
+
+                    Button("Jam") {
+                        Task {
+                            let curCode = jam.state?.code ?? ""
+                            if let code = try? await APIClient.shared.inviteToJam(code: curCode, userId: f.id) {
+                                if jam.state == nil { jam.join(code: code) }
+                                vm.say("Invited \(f.name) to Jam")
+                            } else {
+                                vm.say("Could not send Jam invite")
+                            }
+                        }
+                    }
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(theme.onAccent)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(theme.accent, in: Capsule())
+                }
+                .padding(12)
+                .liquidGlass(cornerRadius: 16)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    vm.navigate(to: .chat(userId: f.id, name: f.name, avatarUrl: f.avatarUrl))
+                }
+            }
+        }
+        .task {
+            loading = true
+            friends = (try? await APIClient.shared.friends()) ?? []
+            loading = false
+            await chat.refreshThreads()
         }
     }
 }

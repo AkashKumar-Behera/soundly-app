@@ -293,45 +293,82 @@ struct FloatingTabBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let namespace: Namespace.ID
 
-    private var isInDirectChat: Bool {
-        if case .chat = vm.navPath.last { return true }
-        return false
-    }
+    @State private var dragOffsetX: CGFloat = 0
+    @State private var isDragging = false
+    @State private var lastCrossedIndex: Int = -1
+
+    private var tabs: [MainTab] { MainTab.allCases }
+    private var selectedIndex: Int { tabs.firstIndex(of: vm.selectedTab) ?? 0 }
 
     var body: some View {
         SoundlyGlassContainer(spacing: 8) {
-            HStack(spacing: 4) {
-                ForEach(MainTab.allCases) { tab in
-                    let selected = vm.selectedTab == tab
-                    Button {
-                        Haptics.selection()
-                        vm.selectedTab = tab
-                        CrashReporter.shared.currentScreen = tab.rawValue
-                    } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: tab.icon)
-                                .font(.system(size: 18, weight: selected ? .bold : .medium))
-                            Text(tab.title)
-                                .font(.system(size: 10, weight: selected ? .semibold : .medium))
-                        }
-                        .foregroundStyle(selected ? theme.accent : theme.onSurfaceMuted)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                        .background {
-                            if selected {
-                                Capsule()
-                                    .fill(theme.accent.opacity(0.18))
-                                    .matchedGeometryEffect(id: "tab_bubble", in: namespace)
-                                    .soundlyGlassID("tab_bubble", in: namespace)
-                                    .allowsHitTesting(false)
+            GeometryReader { geo in
+                let count = max(1, tabs.count)
+                let tabW = geo.size.width / CGFloat(count)
+                let baseX = CGFloat(selectedIndex) * tabW
+                let clampedX = min(max(0, baseX + dragOffsetX), CGFloat(count - 1) * tabW)
+
+                ZStack(alignment: .leading) {
+                    // Draggable highlight bubble on the selected tab
+                    Capsule()
+                        .fill(theme.accent.opacity(0.18))
+                        .frame(width: max(0, tabW - 4), height: geo.size.height)
+                        .offset(x: clampedX + 2)
+                        .soundlyGlassID("tab_bubble", in: namespace)
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    isDragging = true
+                                    dragOffsetX = value.translation.width
+                                    let center = baseX + tabW / 2 + value.translation.width
+                                    let hovered = min(count - 1, max(0, Int(center / tabW)))
+                                    if hovered != lastCrossedIndex {
+                                        lastCrossedIndex = hovered
+                                        Haptics.light()
+                                    }
+                                }
+                                .onEnded { value in
+                                    let center = baseX + tabW / 2 + value.translation.width
+                                    let target = min(count - 1, max(0, Int(center / tabW)))
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82)) {
+                                        isDragging = false
+                                        dragOffsetX = 0
+                                        if target != selectedIndex {
+                                            vm.selectedTab = tabs[target]
+                                            CrashReporter.shared.currentScreen = tabs[target].rawValue
+                                        }
+                                    }
+                                    lastCrossedIndex = -1
+                                }
+                        )
+
+                    HStack(spacing: 0) {
+                        ForEach(tabs) { tab in
+                            let selected = vm.selectedTab == tab
+                            Button {
+                                Haptics.selection()
+                                vm.selectedTab = tab
+                                CrashReporter.shared.currentScreen = tab.rawValue
+                            } label: {
+                                VStack(spacing: 3) {
+                                    Image(systemName: tab.icon)
+                                        .font(.system(size: 18, weight: selected ? .bold : .medium))
+                                    Text(tab.title)
+                                        .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                                }
+                                .foregroundStyle(selected ? theme.accent : theme.onSurfaceMuted)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .padding(.vertical, 6)
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(ScalePressStyle())
+                            .allowsHitTesting(!selected)
                         }
                     }
-                    .buttonStyle(ScalePressStyle())
                 }
             }
-            .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82), value: vm.selectedTab)
+            .frame(height: 56)
+            .animation(isDragging || reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82), value: vm.selectedTab)
             .padding(.horizontal, 6)
             .padding(.vertical, 5)
             .soundlyGlass(in: Capsule(), interactive: false)
