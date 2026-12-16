@@ -55,14 +55,21 @@ object Friends {
     const val ENABLED = true
 }
 
-data class FriendUser(val id: String, val name: String, val avatarUrl: String?, val following: Boolean, val username: String = "")
+data class FriendUser(
+    val id: String,
+    val name: String,
+    val avatarUrl: String?,
+    val following: Boolean,
+    val username: String = "",
+    val mutual: Boolean = false,
+)
 data class FriendNow(val userId: String, val name: String, val avatarUrl: String?, val song: Song?, val playing: Boolean, val at: Long)
 
-/** GET /api/friends/ (list followed) or GET /api/friends/search?q= (min 2 chars). */
+/** GET /api/friends (list followed with mutual flag) or GET /api/friends/search?q= (min 2 chars). */
 suspend fun Api.friends(q: String = ""): List<FriendUser> {
     if (!Friends.ENABLED) return emptyList()
     val trimmed = q.trim()
-    val path = if (trimmed.length >= 2) "/api/friends/search?q=${enc(trimmed)}" else "/api/friends/"
+    val path = if (trimmed.length >= 2) "/api/friends/search?q=${enc(trimmed)}" else "/api/friends"
     val root = call("GET", path).obj()
     val arr = (root?.get("users").arr() ?: root?.get("friends").arr()).orEmpty()
     return arr.mapNotNull { e ->
@@ -73,6 +80,7 @@ suspend fun Api.friends(q: String = ""): List<FriendUser> {
             avatarUrl = o.str("avatarUrl") ?: o.str("avatar_url"),
             following = o.bool("isFollowing") || o.bool("following"),
             username = o.str("username") ?: "",
+            mutual = o.bool("mutual"),
         )
     }
 }
@@ -127,8 +135,7 @@ fun FriendsListeningPanel(friends: List<FriendNow>, onPlay: (Song) -> Unit, modi
     }
 }
 
-/** Follow / unfollow people on your Soundly server. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Follow / unfollow people on your Soundly server — full-screen view with Mutuals & Following sections. */
 @Composable
 fun FriendsSheet(
     vm: AppVm,
@@ -146,55 +153,107 @@ fun FriendsSheet(
         list = runCatching { vm.api.friends(q) }.getOrDefault(emptyList())
         loading = false
     }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SC.Surface, shape = SS.SheetTop, scrimColor = SC.Scrim.copy(alpha = 0.6f), dragHandle = null, contentWindowInsets = { WindowInsets(0) },
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 600.dp)
+            .background(SC.Graphite)
+            .padding(top = 40.dp)
+            .imePadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) { SheetHandle() }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Txt("Friends", ST.HeadlineMd)
-                val unread = vm.chatRepo.unreadCount
-                Pill(
-                    text = if (unread > 0) "Chats ($unread)" else "Chats",
-                    onClick = onOpenChats,
-                    kind = if (unread > 0) 0 else 1,
-                    height = 36.dp,
-                    hPad = 14.dp,
-                    textStyle = ST.LabelMd,
-                )
-            }
-            Box(Modifier.fillMaxWidth().height(48.dp).clip(SS.Full).background(SC.SurfaceHigh).border(1.dp, SC.OutlineVariant, SS.Full).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                if (q.isEmpty()) Txt("Search people on Soundly...", ST.BodyLg, SC.OnSurfaceVariant)
-                BasicTextField(q, { q = it }, singleLine = true, textStyle = ST.BodyLg.copy(color = SC.OnSurface), cursorBrush = SolidColor(SC.Primary), modifier = Modifier.fillMaxWidth())
-            }
-            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!loading && list.isEmpty()) {
-                    Txt(if (q.isBlank()) "You are not following anyone yet. Search by name to find friends." else "No people match \"$q\".", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.size(40.dp).clip(SS.Full).background(SC.SurfaceHigh).tap(onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MIcon("arrow_back", 20.dp, SC.OnSurface)
                 }
-                list.forEach { u ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(SS.Lg).background(SC.SurfaceHigh).tap({ onOpenProfile(u.id) }).padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Avatar(u.name, u.avatarUrl, Modifier.size(40.dp), hue = (u.name.hashCode() and 0xffff) % 360)
-                        Column(Modifier.weight(1f)) {
-                            Txt(u.name, ST.TitleMd, maxLines = 1)
-                            if (u.username.isNotBlank()) Txt("@${u.username}", ST.LabelSm, SC.OnSurfaceVariant, maxLines = 1)
-                        }
-                        Pill(if (u.following) "Following" else "Follow", {
-                            val next = !u.following
+                Txt("Friends", ST.HeadlineMd)
+            }
+            val unread = vm.chatRepo.unreadCount
+            Pill(
+                text = if (unread > 0) "Chats ($unread)" else "Chats",
+                onClick = onOpenChats,
+                kind = if (unread > 0) 0 else 1,
+                height = 36.dp,
+                hPad = 14.dp,
+                textStyle = ST.LabelMd,
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(48.dp).clip(SS.Full).background(SC.SurfaceHigh).border(1.dp, SC.OutlineVariant, SS.Full).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+            if (q.isEmpty()) Txt("Search people on Soundly...", ST.BodyLg, SC.OnSurfaceVariant)
+            BasicTextField(q, { q = it }, singleLine = true, textStyle = ST.BodyLg.copy(color = SC.OnSurface), cursorBrush = SolidColor(SC.Primary), modifier = Modifier.fillMaxWidth())
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!loading && list.isEmpty()) {
+                Txt(if (q.isBlank()) "You are not following anyone yet. Search by name to find friends." else "No people match \"$q\".", ST.BodyMd, SC.OnSurfaceVariant, maxLines = 3)
+            } else if (q.isBlank()) {
+                val mutuals = list.filter { it.mutual }
+                val followingOnly = list.filter { !it.mutual }
+                if (mutuals.isNotEmpty()) {
+                    SectionTitle("Mutuals")
+                    mutuals.forEach { u ->
+                        FriendUserRow(u, onOpenProfile) { next ->
                             list = list.map { if (it.id == u.id) it.copy(following = next) else it }
                             scope.launch {
                                 val ok = runCatching { if (next) vm.api.followUser(u.id) else vm.api.unfollowUser(u.id); true }.getOrDefault(false)
                                 if (!ok) list = list.map { if (it.id == u.id) it.copy(following = !next) else it }
                                 else vm.refreshFriendsNow()
                             }
-                        }, kind = if (u.following) 1 else 0, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd)
+                        }
+                    }
+                }
+                if (followingOnly.isNotEmpty()) {
+                    SectionTitle("Following")
+                    followingOnly.forEach { u ->
+                        FriendUserRow(u, onOpenProfile) { next ->
+                            list = list.map { if (it.id == u.id) it.copy(following = next) else it }
+                            scope.launch {
+                                val ok = runCatching { if (next) vm.api.followUser(u.id) else vm.api.unfollowUser(u.id); true }.getOrDefault(false)
+                                if (!ok) list = list.map { if (it.id == u.id) it.copy(following = !next) else it }
+                                else vm.refreshFriendsNow()
+                            }
+                        }
+                    }
+                }
+            } else {
+                list.forEach { u ->
+                    FriendUserRow(u, onOpenProfile) { next ->
+                        list = list.map { if (it.id == u.id) it.copy(following = next) else it }
+                        scope.launch {
+                            val ok = runCatching { if (next) vm.api.followUser(u.id) else vm.api.unfollowUser(u.id); true }.getOrDefault(false)
+                            if (!ok) list = list.map { if (it.id == u.id) it.copy(following = !next) else it }
+                            else vm.refreshFriendsNow()
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FriendUserRow(
+    u: FriendUser,
+    onOpenProfile: (String) -> Unit,
+    onToggleFollow: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(SS.Lg).background(SC.SurfaceHigh).tap({ onOpenProfile(u.id) }).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(u.name, u.avatarUrl, Modifier.size(40.dp), hue = (u.name.hashCode() and 0xffff) % 360)
+        Column(Modifier.weight(1f)) {
+            Txt(u.name, ST.TitleMd, maxLines = 1)
+            if (u.username.isNotBlank()) Txt("@${u.username}", ST.LabelSm, SC.OnSurfaceVariant, maxLines = 1)
+            else if (u.mutual) Txt("Mutual", ST.LabelSm, SC.Primary, maxLines = 1)
+        }
+        Pill(if (u.following) "Following" else "Follow", { onToggleFollow(!u.following) }, kind = if (u.following) 1 else 0, height = 36.dp, hPad = 14.dp, textStyle = ST.LabelMd)
     }
 }

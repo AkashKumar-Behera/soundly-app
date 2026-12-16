@@ -26,6 +26,7 @@ struct SoundlyApp: App {
     @StateObject private var vm = AppViewModel.shared
     @StateObject private var theme = ThemeManager.shared
     @StateObject private var player = AudioPlayerService.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -36,6 +37,11 @@ struct SoundlyApp: App {
                 .preferredColorScheme(.dark)
                 .task {
                     await vm.bootstrap()
+                }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active {
+                        DeviceLinkService.shared.ensureConnected()
+                    }
                 }
                 .onOpenURL { url in
                     vm.handleDeepLink(url)
@@ -51,6 +57,11 @@ struct RootShellView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var tabNamespace
     @Namespace private var playerNamespace
+
+    private var isInDirectChat: Bool {
+        if case .chat = vm.navPath.last { return true }
+        return false
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -88,7 +99,7 @@ struct RootShellView: View {
                 .padding(.horizontal, 14)
                 .padding(.bottom, 2)
                 .zIndex(10)
-            } else if let song = player.currentSong, !vm.showSignIn {
+            } else if let song = player.currentSong, !vm.showSignIn, !isInDirectChat {
                 MiniPlayerBar(song: song, namespace: playerNamespace, isSource: !vm.showPlayer)
                     .opacity(vm.showPlayer ? 0 : 1)
                     .allowsHitTesting(!vm.showPlayer)
@@ -217,10 +228,8 @@ struct RootShellView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $vm.showFriendsSheet) {
+        .fullScreenCover(isPresented: $vm.showFriendsSheet) {
             FriendsSheetView()
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $vm.showJamChatSheet) {
             JamChatSheetView()
@@ -284,6 +293,11 @@ struct FloatingTabBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let namespace: Namespace.ID
 
+    private var isInDirectChat: Bool {
+        if case .chat = vm.navPath.last { return true }
+        return false
+    }
+
     var body: some View {
         SoundlyGlassContainer(spacing: 8) {
             HStack(spacing: 4) {
@@ -333,6 +347,11 @@ struct MiniPlayerProgressRing: View {
     let isLoading: Bool
     let isPlaying: Bool
 
+    private var isInDirectChat: Bool {
+        if case .chat = vm.navPath.last { return true }
+        return false
+    }
+
     var body: some View {
         ZStack {
             Circle()
@@ -363,6 +382,11 @@ struct MiniPlayerBar: View {
     let song: Song
     let namespace: Namespace.ID
     let isSource: Bool
+
+    private var isInDirectChat: Bool {
+        if case .chat = vm.navPath.last { return true }
+        return false
+    }
 
     var body: some View {
         HStack(spacing: 8) {

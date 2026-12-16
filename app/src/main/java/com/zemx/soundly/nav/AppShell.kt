@@ -231,7 +231,7 @@ fun AppShell(vm: AppVm, startOnSignIn: Boolean, onWelcomeSeen: () -> Unit) {
                     }
                 }
                 // Floating Mini Player + translucent Bottom Nav overlaid above scrolling content (hidden on DirectChat so input bar is usable)
-                if (navRoute?.startsWith("chat/") != true) {
+                if (route != "chat") {
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                         BottomChrome(
                             ui, vm.player, navRoute, !land,

@@ -154,11 +154,12 @@ final class AudioPlayerService: ObservableObject {
             guard let self else { return }
             Task { @MainActor in
                 let sec = time.seconds
-                if sec.isFinite && sec >= 0 {
-                    self.progressState.currentTime = sec
-                }
-                if let dur = self.player.currentItem?.duration.seconds, dur.isFinite && dur > 0 {
+                let dur = self.resolvedDuration(for: self.currentSong, item: self.player.currentItem)
+                if dur > 0 {
                     self.progressState.duration = dur
+                }
+                if sec.isFinite && sec >= 0 {
+                    self.progressState.currentTime = dur > 0 ? min(sec, dur) : sec
                 }
                 self.updateNowPlayingElapsed()
                 self.checkPlayReport()
@@ -174,11 +175,11 @@ final class AudioPlayerService: ObservableObject {
                     self.isPlaying = true
                     self.isLoading = false
                     self.loadTimeoutTask?.cancel()
-                    self.updateNowPlayingInfo()
+                    self.updateNowPlayingPlaybackState()
                     self.onStateChanged?()
                 case .paused:
                     self.isPlaying = false
-                    self.updateNowPlayingInfo()
+                    self.updateNowPlayingPlaybackState()
                     self.onStateChanged?()
                 case .waitingToPlayAtSpecifiedRate:
                     break
@@ -261,7 +262,7 @@ final class AudioPlayerService: ObservableObject {
     func pause() {
         player.pause()
         isPlaying = false
-        updateNowPlayingInfo()
+        updateNowPlayingPlaybackState()
         onUserAction?("pause", progressState.currentTime)
         onStateChanged?()
     }
@@ -274,14 +275,16 @@ final class AudioPlayerService: ObservableObject {
             return
         }
         player.play()
-        updateNowPlayingInfo()
+        isPlaying = true
+        updateNowPlayingPlaybackState()
         onUserAction?("resume", progressState.currentTime)
         onStateChanged?()
     }
 
     func setPlayingLocal(_ play: Bool) {
         if play { player.play() } else { player.pause() }
-        updateNowPlayingInfo()
+        isPlaying = play
+        updateNowPlayingPlaybackState()
     }
 
     func next() {
@@ -612,29 +615,80 @@ final class AudioPlayerService: ObservableObject {
         }
     }
 
+    /// Single source of truth for track duration: prefer server/catalog duration when > 0,
+    /// falling back to AVPlayerItem duration only when server duration is absent.
+    /// Avoids AVFoundation reporting 2x duration on fragmented/SBR m4a streams.
+    private func resolvedDuration(for song: Song?, item: AVPlayerItem?) -> Double {
+        if let s = song, s.durationSec > 0 {
+            return Double(s.durationSec)
+        }
+        if let d = item?.duration.seconds, d.isFinite, d > 0 {
+            return d
+        }
+        return progressState.duration > 0 ? progressState.duration : 0
+    }
+
     // MARK: - Lock Screen Now Playing
 
-    private func updateNowPlayingInfo() {
+    private var nowPlayingSongId: String?
+    private var cachedNowPlayingArtwork: MPMediaItemArtwork?
+    private var nowPlayingArtworkTask: Task<Void, Never>?
+
+    private func updateNowPlayingPlaybackState() {
         guard let song = currentSong else {
+            nowPlayingSongId = nil
+            cachedNowPlayingArtwork = nil
+            nowPlayingArtworkTask?.cancel()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
         }
+        if nowPlayingSongId == song.id, MPNowPlayingInfoCenter.default().nowPlayingInfo != nil {
+            updateNowPlayingElapsed()
+        } else {
+            updateNowPlayingInfo()
+        }
+    }
+
+    private func updateNowPlayingInfo() {
+        guard let song = currentSong else {
+            nowPlayingSongId = nil
+            cachedNowPlayingArtwork = nil
+            nowPlayingArtworkTask?.cancel()
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        if nowPlayingSongId == song.id, MPNowPlayingInfoCenter.default().nowPlayingInfo != nil {
+            updateNowPlayingElapsed()
+            return
+        }
+
+        let songId = song.id
+        nowPlayingSongId = songId
+        cachedNowPlayingArtwork = nil
+        nowPlayingArtworkTask?.cancel()
+
+        let dur = resolvedDuration(for: song, item: player.currentItem)
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: song.title,
             MPMediaItemPropertyArtist: song.artist,
             MPMediaItemPropertyAlbumTitle: song.album,
-            MPMediaItemPropertyPlaybackDuration: progressState.duration > 0 ? progressState.duration : Double(song.durationSec),
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: progressState.currentTime,
+            MPMediaItemPropertyPlaybackDuration: dur,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: dur > 0 ? min(progressState.currentTime, dur) : progressState.currentTime,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
         ]
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
 
         if let thumbURL = APIClient.shared.thumbURL(for: song) {
-            Task {
-                if let image = await ImageDiskCache.shared.loadImage(url: thumbURL, targetSize: CGSize(width: 300, height: 300)) {
+            nowPlayingArtworkTask = Task { [weak self] in
+                guard let image = await ImageDiskCache.shared.loadImage(url: thumbURL, targetSize: CGSize(width: 300, height: 300)) else { return }
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard let self, self.nowPlayingSongId == songId else { return }
                     let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                    info[MPMediaItemPropertyArtwork] = artwork
-                    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+                    self.cachedNowPlayingArtwork = artwork
+                    var current = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? info
+                    current[MPMediaItemPropertyArtwork] = artwork
+                    MPNowPlayingInfoCenter.default().nowPlayingInfo = current
                 }
             }
         }
@@ -642,10 +696,14 @@ final class AudioPlayerService: ObservableObject {
 
     private func updateNowPlayingElapsed() {
         guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = progressState.currentTime
+        if info[MPMediaItemPropertyArtwork] == nil, let cached = cachedNowPlayingArtwork {
+            info[MPMediaItemPropertyArtwork] = cached
+        }
+        let dur = resolvedDuration(for: currentSong, item: player.currentItem)
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = dur > 0 ? min(progressState.currentTime, dur) : progressState.currentTime
         info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
-        if progressState.duration > 0 {
-            info[MPMediaItemPropertyPlaybackDuration] = progressState.duration
+        if dur > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = dur
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }

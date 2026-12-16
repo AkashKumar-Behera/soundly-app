@@ -272,6 +272,7 @@ struct FriendUser: Identifiable, Hashable, Codable {
     let username: String
     let avatarUrl: String?
     var following: Bool
+    var mutual: Bool = false
 }
 
 struct FriendActivity: Identifiable, Hashable {

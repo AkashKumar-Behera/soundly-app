@@ -574,7 +574,10 @@ struct SearchTabView: View {
                             .font(.system(size: 14))
                             .foregroundStyle(theme.onSurfaceMuted)
                     } else {
+                        let inJam = JamService.shared.isConnected
                         ForEach(vm.ytResults) { yt in
+                            let notInLibrary = yt.songId == nil
+                            let requested = yt.requestStatus != nil
                             HStack(spacing: 12) {
                                 CoverArtView(song: yt.toSong(), size: 48, cornerRadius: 10)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -582,21 +585,42 @@ struct SearchTabView: View {
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(theme.onSurface)
                                         .lineLimit(1)
-                                    Text("\(yt.channel) · \(formatTime(yt.durationSec))")
-                                        .font(.system(size: 12, design: .monospaced))
-                                        .foregroundStyle(theme.onSurfaceMuted)
-                                        .lineLimit(1)
+                                    HStack(spacing: 6) {
+                                        Text("\(yt.channel) · \(formatTime(yt.durationSec))")
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .foregroundStyle(theme.onSurfaceMuted)
+                                            .lineLimit(1)
+                                        if inJam && notInLibrary {
+                                            Text("Not in Jam")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundStyle(theme.onSurfaceMuted)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(theme.surfaceHigh, in: Capsule())
+                                        }
+                                    }
                                 }
                                 Spacer()
-                                if session.showRequestButton && vm.user.role != "listener" && yt.songId == nil {
-                                    Button("Request") {
-                                        vm.requestYouTubeSong(yt)
+                                if inJam && notInLibrary {
+                                    Button(requested ? "Requested" : "Request") {
+                                        if !requested { vm.requestYouTubeSong(yt) }
                                     }
+                                    .disabled(requested)
                                     .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(theme.onAccent)
+                                    .foregroundStyle(requested ? theme.onSurfaceMuted : theme.onAccent)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
-                                    .background(theme.accent, in: Capsule())
+                                    .background(requested ? theme.surfaceHigh : theme.accent, in: Capsule())
+                                } else if !inJam && session.showRequestButton && vm.user.role != "listener" && notInLibrary {
+                                    Button(requested ? "Requested" : "Request") {
+                                        if !requested { vm.requestYouTubeSong(yt) }
+                                    }
+                                    .disabled(requested)
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(requested ? theme.onSurfaceMuted : theme.onAccent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(requested ? theme.surfaceHigh : theme.accent, in: Capsule())
                                 }
                                 Button {
                                     vm.openOptions(for: yt.toSong())
@@ -609,7 +633,11 @@ struct SearchTabView: View {
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 vm.recordSearchHistory(vm.searchQuery)
-                                player.playSingle(yt.toSong(), source: "YouTube")
+                                if inJam && notInLibrary {
+                                    vm.say("YouTube songs can't play in Jam — tap Request to save to library")
+                                } else {
+                                    player.playSingle(yt.toSong(), source: "YouTube")
+                                }
                             }
                             .padding(.vertical, 4)
                         }

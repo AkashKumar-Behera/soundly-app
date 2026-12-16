@@ -35,6 +35,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -460,6 +461,38 @@ fun DirectChatScreen(
             ) {
                 Avatar(peerName, peerAvatar, Modifier.size(36.dp), hue = (peerName.hashCode() and 0xffff) % 360)
                 Txt(peerName, ST.TitleMd, maxLines = 1)
+            }
+        }
+
+        // Thin top mini-player strip
+        val pUi = vm.shownPlayer(vm.player.ui.collectAsState().value)
+        pUi.song?.let { curSong ->
+            val prog = if (pUi.durationMs > 0L) (pUi.positionMs.toFloat() / pUi.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .clip(SS.Md)
+                    .background(SC.SurfaceHigh)
+                    .tap({ vm.playerOpen = true }),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MIcon("music_note", 15.dp, SC.Primary)
+                    Txt(curSong.title, ST.LabelMd, SC.OnSurface, maxLines = 1, modifier = Modifier.weight(1f))
+                    Box(Modifier.size(32.dp).clip(CircleShape).tap({ vm.player.toggle() }), contentAlignment = Alignment.Center) {
+                        MIcon(if (pUi.playing) "pause" else "play_arrow", 18.dp, SC.OnSurface)
+                    }
+                    Box(Modifier.size(32.dp).clip(CircleShape).tap({ vm.player.next() }), contentAlignment = Alignment.Center) {
+                        MIcon("skip_next", 18.dp, SC.OnSurface)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(2.dp).background(SC.OutlineVariant.copy(alpha = 0.4f))) {
+                    Box(Modifier.fillMaxWidth(prog).height(2.dp).background(SC.Primary))
+                }
             }
         }
 

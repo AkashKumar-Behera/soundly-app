@@ -400,6 +400,7 @@ struct ChatsListView: View {
 struct DirectChatView: View {
     @EnvironmentObject var vm: AppViewModel
     @EnvironmentObject var theme: ThemeManager
+    @EnvironmentObject var player: AudioPlayerService
     @ObservedObject var chat = ChatService.shared
 
     let peerId: String
@@ -448,6 +449,59 @@ struct DirectChatView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
+
+                // Thin top mini-player strip
+                if let curSong = player.currentSong {
+                    let dur = max(1, player.progressState.duration > 0 ? player.progressState.duration : Double(curSong.durationSec))
+                    let prog = min(1, max(0, player.progressState.currentTime / dur))
+                    VStack(spacing: 0) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(theme.accent)
+                            Text(curSong.title)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(theme.onSurface)
+                                .lineLimit(1)
+                            Spacer()
+                            Button {
+                                player.togglePlayPause()
+                            } label: {
+                                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(theme.onSurface)
+                                    .frame(width: 32, height: 32)
+                            }
+                            .buttonStyle(.plain)
+                            Button {
+                                player.next()
+                            } label: {
+                                Image(systemName: "forward.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(theme.onSurface)
+                                    .frame(width: 32, height: 32)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(theme.onSurfaceMuted.opacity(0.25))
+                                Rectangle().fill(theme.accent).frame(width: g.size.width * prog)
+                            }
+                        }
+                        .frame(height: 2)
+                    }
+                    .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                    .onTapGesture {
+                        vm.showPlayer = true
+                    }
+                }
 
                 if let errorMsg {
                     Text(errorMsg)

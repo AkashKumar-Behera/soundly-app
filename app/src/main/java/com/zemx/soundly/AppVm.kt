@@ -865,6 +865,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun jamEnqueue(song: Song) {
+        if (song.id.startsWith("yt:")) {
+            say("YouTube songs can't be added to Jam yet — request it to add to the library")
+            return
+        }
         if (song.demo || !live) { jam = jam?.copy(queue = (jam?.queue.orEmpty()) + song); return }
         socket?.send(buildJsonObject {
             put("type", "enqueue")

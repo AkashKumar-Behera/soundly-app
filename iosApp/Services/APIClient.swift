@@ -563,7 +563,7 @@ final class APIClient {
     }
 
     func friends() async throws -> [FriendUser] {
-        let o = try await callDict(method: "GET", path: "/api/friends/")
+        let o = try await callDict(method: "GET", path: "/api/friends")
         let arr = (o["friends"] as? [[String: Any]]) ?? (o["users"] as? [[String: Any]]) ?? []
         return arr.compactMap { u in
             guard let id = str(u, "id") else { return nil }
@@ -572,7 +572,8 @@ final class APIClient {
                 name: str(u, "name") ?? "",
                 username: str(u, "username") ?? str(u, "handle") ?? "",
                 avatarUrl: str(u, "avatarUrl") ?? str(u, "avatar_url"),
-                following: boolVal(u, "following") || boolVal(u, "isFollowing")
+                following: boolVal(u, "following") || boolVal(u, "isFollowing"),
+                mutual: boolVal(u, "mutual")
             )
         }
     }
@@ -611,7 +612,8 @@ final class APIClient {
                 name: str(u, "name") ?? "",
                 username: str(u, "username") ?? str(u, "handle") ?? "",
                 avatarUrl: str(u, "avatarUrl") ?? str(u, "avatar_url"),
-                following: boolVal(u, "isFollowing") || boolVal(u, "following")
+                following: boolVal(u, "isFollowing") || boolVal(u, "following"),
+                mutual: boolVal(u, "mutual")
             )
         }
     }

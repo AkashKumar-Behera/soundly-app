@@ -153,6 +153,10 @@ final class JamService: ObservableObject {
     }
 
     func addTrack(_ song: Song) {
+        if song.isYouTube {
+            AppViewModel.shared.say("YouTube songs can't be added to Jam yet — request it to add to the library")
+            return
+        }
         guard !song.demo else { return }
         sendJSON([
             "type": "enqueue",

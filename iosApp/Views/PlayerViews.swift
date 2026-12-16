@@ -21,7 +21,8 @@ struct PlayerOverlayView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let screenH = max(1, geo.size.height)
+            let fullH = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let screenH = max(1, fullH)
             let progress = min(1.0, max(0.0, dragOffset / screenH))
             let cardScale = reduceMotion ? 1.0 : (1.0 - progress * 0.08)
             let cardRadius = reduceMotion ? 0.0 : (progress * 36.0)
@@ -33,28 +34,33 @@ struct PlayerOverlayView: View {
                     .allowsHitTesting(false)
 
                 ZStack {
-                    // Dynamic album-art glow backdrop
-                    theme.background.ignoresSafeArea()
+                    // Opaque full-screen album-art glow backdrop
+                    theme.background
                     RadialGradient(
                         colors: [theme.ambientGlow.opacity(0.36), Color.clear],
                         center: .top,
                         startRadius: 30,
                         endRadius: 420
                     )
-                    .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .animation(.easeInOut(duration: 0.7), value: theme.activeSongHue)
 
-                    if vm.showLyrics {
-                        LyricsOverlayContent()
-                            .transition(.opacity)
-                    } else {
-                        nowPlayingContent
+                    Group {
+                        if vm.showLyrics {
+                            LyricsOverlayContent()
+                                .transition(.opacity)
+                        } else {
+                            nowPlayingContent
+                        }
                     }
+                    .padding(.top, geo.safeAreaInsets.top)
+                    .padding(.bottom, geo.safeAreaInsets.bottom)
                 }
+                .frame(width: geo.size.width, height: fullH)
                 .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
                 .scaleEffect(cardScale, anchor: .center)
                 .offset(y: max(0, dragOffset))
+                .ignoresSafeArea()
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 14)

@@ -64,6 +64,8 @@ fun SearchScreen(vm: AppVm, go: (String) -> Unit) {
         onHistory = vm::onQuery, onForget = vm::forgetSearch, onClearHistory = vm::clearSearchHistory,
         onRequests = { go(Routes.Requests) },
         playingId = playing,
+        inJam = vm.jam != null,
+        onJamYtBlocked = { vm.say("YouTube songs can't play in Jam — tap Request to save to library") },
     )
 }
 
@@ -73,6 +75,7 @@ fun SearchContent(
     onCategory: (String) -> Unit, onPlay: (List<Song>, Int) -> Unit, onMenu: (Song) -> Unit, onRequest: (YtResult) -> Unit, onPlayYt: (YtResult) -> Unit = {}, onYtMenu: (YtResult) -> Unit = {}, playingId: String? = null,
     ytLoading: Boolean = false, ytError: String? = null, history: List<String> = emptyList(), state: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     suggestions: List<String> = emptyList(), onPlayLibrary: (String) -> Unit = {}, onHistory: (String) -> Unit = {}, onForget: (String) -> Unit = {}, onClearHistory: () -> Unit = {}, onRequests: () -> Unit = {},
+    inJam: Boolean = false, onJamYtBlocked: () -> Unit = {},
 ) {
     val typing = query.isNotBlank()
     LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 180.dp)) {
@@ -163,16 +166,45 @@ fun SearchContent(
             if (ytError != null) item { Txt(ytError, ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(horizontal = 24.dp, vertical = 12.dp), maxLines = 3) }
             else if (!ytLoading && yt.isEmpty()) item { Txt("YouTube found nothing for “$query”.", ST.BodyMd, SC.OnSurfaceVariant, Modifier.padding(horizontal = 24.dp, vertical = 12.dp), maxLines = 2) }
             items(yt, key = { it.youtubeId }) { r ->
-                Row(Modifier.padding(horizontal = 24.dp).fillMaxWidth().heightIn(min = 64.dp).tap({ if (r.songId != null) onPlayLibrary(r.songId) else onPlayYt(r) }, 0.99f, desc = "Play ${r.title}").padding(vertical = 8.dp).animateItem(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                val notInLibrary = r.songId == null
+                val requested = !r.requestStatus.isNullOrBlank()
+                Row(
+                    Modifier.padding(horizontal = 24.dp).fillMaxWidth().heightIn(min = 64.dp).tap({
+                        if (r.songId != null) onPlayLibrary(r.songId)
+                        else if (inJam) onJamYtBlocked()
+                        else onPlayYt(r)
+                    }, 0.99f, desc = "Play ${r.title}").padding(vertical = 8.dp).animateItem(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (r.thumbnail.isNotBlank()) coil.compose.AsyncImage(r.thumbnail, r.title, Modifier.size(48.dp).clip(SS.Md), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                         else HueBox((r.title.hashCode() and 0xffff) % 360, Modifier.size(48.dp), SS.Md)
                         Column(Modifier.weight(1f)) {
                             Txt(r.title, ST.TitleMd)
-                            Txt("${r.channel} · ${formatTime(r.durationSec)}", ST.LabelMd, SC.OnSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Txt("${r.channel} · ${formatTime(r.durationSec)}", ST.LabelMd, SC.OnSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
+                                if (inJam && notInLibrary) {
+                                    Box(Modifier.clip(SS.Full).background(SC.SurfaceHigh).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                                        Txt("Not in Jam", ST.LabelSm, SC.OnSurfaceVariant)
+                                    }
+                                }
+                            }
                         }
                     }
-                    MoreBtn("More options for ${r.title}") { onYtMenu(r) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (inJam && notInLibrary) {
+                            Pill(
+                                text = if (requested) "Requested" else "Request",
+                                onClick = { if (!requested) onRequest(r) },
+                                kind = if (requested) 1 else 0,
+                                height = 32.dp,
+                                hPad = 12.dp,
+                                textStyle = ST.LabelSm,
+                            )
+                        }
+                        MoreBtn("More options for ${r.title}") { onYtMenu(r) }
+                    }
                 }
             }
         }

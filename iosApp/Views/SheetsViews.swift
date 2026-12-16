@@ -623,6 +623,10 @@ struct FriendsSheetView: View {
     @ObservedObject var chat = ChatService.shared
     @State private var query = ""
     @State private var users: [FriendUser] = []
+    @State private var loading = true
+
+    private var mutuals: [FriendUser] { users.filter { $0.mutual } }
+    private var followingOnly: [FriendUser] { users.filter { !$0.mutual } }
 
     var body: some View {
         ZStack {
@@ -630,7 +634,7 @@ struct FriendsSheetView: View {
             VStack(spacing: 14) {
                 HStack {
                     Text("Friends")
-                        .font(.system(size: 20, weight: .bold))
+                        .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(theme.onSurface)
                     Spacer()
                     Button {
@@ -645,6 +649,17 @@ struct FriendsSheetView: View {
                             .background(chat.unreadCount > 0 ? theme.accent : theme.surfaceContainerHigh, in: Capsule())
                     }
                     .buttonStyle(ScalePressStyle())
+
+                    Button {
+                        vm.showFriendsSheet = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(theme.onSurface)
+                            .frame(width: 36, height: 36)
+                            .background(theme.surfaceContainerHigh, in: Circle())
+                    }
+                    .buttonStyle(ScalePressStyle())
                 }
                 .padding(.top, 16)
 
@@ -652,45 +667,48 @@ struct FriendsSheetView: View {
                     .foregroundStyle(theme.onSurface)
                     .padding(12).liquidGlass(cornerRadius: 14)
                     .onChange(of: query) { q in
-                        Task { users = (try? await APIClient.shared.searchFriends(q: q)) ?? [] }
+                        Task {
+                            loading = true
+                            users = (try? await APIClient.shared.searchFriends(q: q)) ?? []
+                            loading = false
+                        }
                     }
-                ScrollView {
-                    VStack(spacing: 8) {
-                        ForEach(Array(users.enumerated()), id: \.element.id) { idx, u in
-                            HStack(spacing: 12) {
-                                Button {
-                                    vm.showFriendsSheet = false
-                                    vm.navigate(to: .friendProfile(u.id))
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        AvatarView(name: u.name, urlString: u.avatarUrl, size: 42)
-                                        VStack(alignment: .leading) {
-                                            Text(u.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.onSurface)
-                                            if !u.username.isEmpty {
-                                                Text("@\(u.username)").font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted)
-                                            }
-                                        }
-                                        Spacer()
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
 
-                                Button {
-                                    let next = !u.following
-                                    users[idx].following = next
-                                    Task { try? await APIClient.shared.setFollow(userId: u.id, follow: next) }
-                                } label: {
-                                    Text(u.following ? "Following" : "Follow")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(u.following ? theme.onSurface : theme.onAccent)
-                                        .padding(.horizontal, 14)
-                                        .frame(height: 36)
-                                        .background(u.following ? theme.surfaceContainerHigh : theme.accent, in: Capsule())
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if loading && users.isEmpty {
+                            ProgressView().tint(theme.accent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 40)
+                        } else if users.isEmpty {
+                            Text(query.trimmingCharacters(in: .whitespaces).isEmpty
+                                 ? "You are not following anyone yet. Search by name to find friends."
+                                 : "No people match \"\(query)\".")
+                                .font(.system(size: 14))
+                                .foregroundStyle(theme.onSurfaceMuted)
+                                .padding(.top, 20)
+                        } else if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                            if !mutuals.isEmpty {
+                                Text("Mutuals")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                                ForEach(mutuals) { u in
+                                    friendRow(u)
                                 }
-                                .buttonStyle(ScalePressStyle())
                             }
-                            .padding(10).liquidGlass(cornerRadius: 14)
+                            if !followingOnly.isEmpty {
+                                Text("Following")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(theme.onSurfaceMuted)
+                                    .padding(.top, mutuals.isEmpty ? 0 : 6)
+                                ForEach(followingOnly) { u in
+                                    friendRow(u)
+                                }
+                            }
+                        } else {
+                            ForEach(users) { u in
+                                friendRow(u)
+                            }
                         }
                     }
                 }
@@ -698,9 +716,53 @@ struct FriendsSheetView: View {
             .padding(.horizontal, 20)
         }
         .task {
+            loading = true
             users = (try? await APIClient.shared.friends()) ?? []
+            loading = false
             await chat.refreshUnread()
         }
+    }
+
+    @ViewBuilder
+    private func friendRow(_ u: FriendUser) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                vm.showFriendsSheet = false
+                vm.navigate(to: .friendProfile(u.id))
+            } label: {
+                HStack(spacing: 12) {
+                    AvatarView(name: u.name, urlString: u.avatarUrl, size: 42)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(u.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.onSurface)
+                        if !u.username.isEmpty {
+                            Text("@\(u.username)").font(.system(size: 12)).foregroundStyle(theme.onSurfaceMuted)
+                        } else if u.mutual {
+                            Text("Mutual").font(.system(size: 12, weight: .medium)).foregroundStyle(theme.accent)
+                        }
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                let next = !u.following
+                if let idx = users.firstIndex(where: { $0.id == u.id }) {
+                    users[idx].following = next
+                }
+                Task { try? await APIClient.shared.setFollow(userId: u.id, follow: next) }
+            } label: {
+                Text(u.following ? "Following" : "Follow")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(u.following ? theme.onSurface : theme.onAccent)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(u.following ? theme.surfaceContainerHigh : theme.accent, in: Capsule())
+            }
+            .buttonStyle(ScalePressStyle())
+        }
+        .padding(10).liquidGlass(cornerRadius: 14)
     }
 }
 
