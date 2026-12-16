@@ -428,6 +428,7 @@ struct DirectChatView: View {
     let peerName: String
     let peerAvatar: String?
 
+    @StateObject private var voicePlayer = VoiceNotePlayer()
     @State private var draft = ""
     @State private var errorMsg: String? = nil
     @State private var loadingOlder = false
@@ -643,19 +644,13 @@ struct DirectChatView: View {
                                         .frame(maxWidth: 270, alignment: .leading)
                                         .background(theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                     } else if m.kind == "voice" {
-                                        let durSec = m.payload?["durationSec"] ?? "0"
-                                        HStack(spacing: 8) {
-                                            Image(systemName: "mic.fill")
-                                                .foregroundStyle(isMine ? theme.onAccent : theme.accent)
-                                            Text("Voice note · \(durSec)s")
-                                                .font(.system(size: 14, weight: .medium))
-                                                .foregroundStyle(isMine ? theme.onAccent : theme.onSurface)
-                                        }
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 10)
-                                        .background(
-                                            isMine ? theme.accent : theme.surfaceHigh,
-                                            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        let voiceId = m.payload?["id"] ?? ""
+                                        let durSec = Int(m.payload?["durationSec"] ?? "0") ?? 0
+                                        VoiceNoteBubbleView(
+                                            voiceId: voiceId,
+                                            durationSec: durSec,
+                                            isMine: isMine,
+                                            voicePlayer: voicePlayer
                                         )
                                     } else if let linkedSongId = extractSongId(from: m.text) {
                                         let known = (vm.recent + vm.recentlyAdded + vm.likedSongs).first(where: { $0.id == linkedSongId })
@@ -1020,6 +1015,7 @@ struct DirectChatView: View {
             chat.activePeerId = peerId
         }
         .onDisappear {
+            voicePlayer.stop()
             if chat.activePeerId == peerId { chat.activePeerId = nil }
         }
         .task(id: peerId) {

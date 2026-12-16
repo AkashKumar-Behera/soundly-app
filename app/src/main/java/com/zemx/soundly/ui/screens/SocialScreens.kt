@@ -452,9 +452,14 @@ fun DirectChatScreen(
 
     val messages = vm.chatRepo.messagesByPeer[peerId].orEmpty()
 
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val voiceCache = remember(ctx) { com.zemx.soundly.data.ChatMediaCache(ctx) }
+    val voicePlayer = remember(peerId) { VoiceNotePlayerController(vm, voiceCache, scope) }
+
     DisposableEffect(peerId) {
         vm.chatRepo.activePeerId = peerId
         onDispose {
+            voicePlayer.release()
             if (vm.chatRepo.activePeerId == peerId) vm.chatRepo.activePeerId = null
         }
     }
@@ -473,7 +478,6 @@ fun DirectChatScreen(
         }
     }
 
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var menuMsg by remember { mutableStateOf<com.zemx.soundly.data.DirectMessage?>(null) }
     var replyingTo by remember { mutableStateOf<com.zemx.soundly.data.DirectMessage?>(null) }
@@ -637,19 +641,14 @@ fun DirectChatScreen(
                             ChatSongCard(vm.api.base, sid, sTitle, sArtist) { vm.playSongId(sid) }
                         }
                         "voice" -> {
+                            val voiceId = (m.payload?.get("id") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
                             val durSec = (m.payload?.get("durationSec") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
-                            Row(
-                                Modifier
-                                    .widthIn(min = 160.dp, max = 260.dp)
-                                    .clip(RoundedCornerShape(18.dp, 18.dp, if (isMine) 4.dp else 18.dp, if (isMine) 18.dp else 4.dp))
-                                    .background(if (isMine) SC.Primary else SC.SurfaceHigh)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MIcon("mic", 18.dp, if (isMine) SC.OnPrimary else SC.Primary)
-                                Txt("Voice note · ${durSec}s", ST.BodyMd, if (isMine) SC.OnPrimary else SC.OnSurface)
-                            }
+                            VoiceNoteBubble(
+                                voiceId = voiceId,
+                                durationSec = durSec,
+                                isMine = isMine,
+                                controller = voicePlayer,
+                            )
                         }
                         else -> {
                             val songMatch = SONG_LINK_RE.find(m.text)

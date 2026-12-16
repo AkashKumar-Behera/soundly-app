@@ -28,8 +28,9 @@ targets:
       properties:
         CFBundleDisplayName: Soundly
         CFBundleIdentifier: com.zemx.soundly
-        CFBundleShortVersionString: "1.6.2"
-        CFBundleVersion: "10"
+        CFBundleShortVersionString: "1.6.3"
+        CFBundleVersion: "11"
+        NSMicrophoneUsageDescription: "Soundly uses the microphone to record voice notes in chat."
         UILaunchScreen:
           UIColorName: ""
           UIImageName: ""

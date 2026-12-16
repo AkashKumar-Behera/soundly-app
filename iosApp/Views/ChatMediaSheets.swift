@@ -231,15 +231,50 @@ struct ChatMediaPickerSheet: View {
     }
 }
 
+/// Local on-device cache for chat voice notes (Caches/chat_voice/{id}.m4a).
+enum ChatVoiceCache {
+    static var voiceDir: URL {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("chat_voice", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static func fileURL(for id: String) -> URL {
+        voiceDir.appendingPathComponent("\(id).m4a")
+    }
+
+    static func hasVoice(_ id: String) -> Bool {
+        let url = fileURL(for: id)
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber else { return false }
+        return size.intValue > 0
+    }
+
+    @discardableResult
+    static func saveVoice(_ id: String, data: Data) -> URL? {
+        let url = fileURL(for: id)
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+}
+
 /// Hold-to-record voice note button for iOS chat composer (slide left to cancel, max 2 min AAC m4a).
 struct VoiceRecordButtonView: View {
     @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var player: AudioPlayerService
     @EnvironmentObject var theme: ThemeManager
     let peerId: String
     let onVoiceSent: (String, Int) -> Void
 
     @State private var recording = false
     @State private var cancelled = false
+    @State private var gestureHandled = false
+    @State private var showMicSettingsAlert = false
     @State private var elapsed = 0
     @State private var recorder: AVAudioRecorder? = nil
     @State private var fileURL: URL? = nil
@@ -260,21 +295,74 @@ struct VoiceRecordButtonView: View {
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { val in
-                            if !recording { startRecording() }
-                            if val.translation.width < -50 { cancelled = true }
+                            if !gestureHandled {
+                                gestureHandled = true
+                                handleMicPress()
+                            }
+                            if recording && val.translation.width < -50 { cancelled = true }
                         }
                         .onEnded { _ in
+                            gestureHandled = false
                             if recording { stopRecording(send: !cancelled) }
                         }
                 )
         }
+        .alert("Microphone Access Needed", isPresented: $showMicSettingsAlert) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Soundly needs microphone permission to record voice notes in chat. Enable it in Settings.")
+        }
     }
 
-    private func startRecording() {
+    private func handleMicPress() {
         guard vm.user.isPro else {
             vm.say("Voice notes are a Pro feature")
             return
         }
+        if #available(iOS 17.0, *) {
+            switch AVAudioApplication.shared.recordPermission {
+            case .granted:
+                startRecording()
+            case .undetermined:
+                AVAudioApplication.requestRecordPermission { granted in
+                    if !granted {
+                        DispatchQueue.main.async {
+                            vm.say("Microphone permission required for voice notes")
+                        }
+                    }
+                }
+            case .denied:
+                showMicSettingsAlert = true
+            @unknown default:
+                showMicSettingsAlert = true
+            }
+        } else {
+            let session = AVAudioSession.sharedInstance()
+            switch session.recordPermission {
+            case .granted:
+                startRecording()
+            case .undetermined:
+                session.requestRecordPermission { granted in
+                    if !granted {
+                        DispatchQueue.main.async {
+                            vm.say("Microphone permission required for voice notes")
+                        }
+                    }
+                }
+            case .denied:
+                showMicSettingsAlert = true
+            @unknown default:
+                showMicSettingsAlert = true
+            }
+        }
+    }
+
+    private func startRecording() {
         cancelled = false
         elapsed = 0
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("voice_\(UUID().uuidString).m4a")
@@ -285,10 +373,15 @@ struct VoiceRecordButtonView: View {
             AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
         ]
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-            try AVAudioSession.sharedInstance().setActive(true)
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setActive(true)
             let rec = try AVAudioRecorder(url: url, settings: settings)
-            rec.record(forDuration: 120)
+            guard rec.record(forDuration: 120) else {
+                restoreAudioSession()
+                vm.say("Could not start voice recording")
+                return
+            }
             recorder = rec
             fileURL = url
             recording = true
@@ -298,7 +391,20 @@ struct VoiceRecordButtonView: View {
                 if elapsed >= 120 { stopRecording(send: true) }
             }
         } catch {
-            vm.say("Microphone permission required")
+            restoreAudioSession()
+            vm.say("Could not start voice recording")
+        }
+    }
+
+    private func restoreAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default, options: [])
+            if !player.isPlaying {
+                try session.setActive(false, options: [.notifyOthersOnDeactivation])
+            }
+        } catch {
+            // Never crash on session restoration
         }
     }
 
@@ -307,6 +413,7 @@ struct VoiceRecordButtonView: View {
         timer = nil
         recorder?.stop()
         recorder = nil
+        restoreAudioSession()
         let dur = max(1, elapsed)
         let url = fileURL
         fileURL = nil
@@ -328,11 +435,266 @@ struct VoiceRecordButtonView: View {
                let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
                let json = try? JSONSerialization.jsonObject(with: respData) as? [String: Any],
                let id = json["id"] as? String {
+                ChatVoiceCache.saveVoice(id, data: data)
                 onVoiceSent(id, dur)
             } else {
                 vm.say("Could not upload voice note")
             }
             try? FileManager.default.removeItem(at: url)
+        }
+    }
+}
+
+/// Dedicated AVAudioPlayer controller for chat voice notes.
+/// Plays one voice note at a time from local cache, pausing background music during playback.
+@MainActor
+final class VoiceNotePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
+    @Published private(set) var activeId: String? = nil
+    @Published private(set) var isPlaying: Bool = false
+    @Published private(set) var loadingId: String? = nil
+    @Published private(set) var currentTime: TimeInterval = 0
+    @Published private(set) var duration: TimeInterval = 0
+    @Published private(set) var expiredIds: Set<String> = []
+
+    private var audioPlayer: AVAudioPlayer? = nil
+    private var timer: Timer? = nil
+    private var musicWasPlaying = false
+    private weak var musicPlayerRef: AudioPlayerService? = nil
+
+    func toggle(voiceId: String, fallbackDurationSec: Int, musicPlayer: AudioPlayerService, onError: @escaping (String) -> Void) {
+        guard !voiceId.isEmpty, !expiredIds.contains(voiceId) else { return }
+        musicPlayerRef = musicPlayer
+
+        if activeId == voiceId, let ap = audioPlayer {
+            if isPlaying {
+                ap.pause()
+                isPlaying = false
+                timer?.invalidate()
+                timer = nil
+                resumeMusicIfNeeded()
+            } else {
+                pauseMusicIfPlaying(musicPlayer)
+                do {
+                    try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
+                    try AVAudioSession.sharedInstance().setActive(true)
+                } catch {}
+                ap.play()
+                isPlaying = true
+                startTimer()
+            }
+            return
+        }
+
+        stopPlayerOnly()
+        loadingId = voiceId
+        Task {
+            let localURL: URL?
+            if ChatVoiceCache.hasVoice(voiceId) {
+                localURL = ChatVoiceCache.fileURL(for: voiceId)
+            } else {
+                localURL = await downloadVoice(voiceId: voiceId, onError: onError)
+            }
+            if loadingId == voiceId { loadingId = nil }
+            guard let localURL else { return }
+            startPlayback(voiceId: voiceId, url: localURL, fallbackDurationSec: fallbackDurationSec, musicPlayer: musicPlayer, onError: onError)
+        }
+    }
+
+    private func downloadVoice(voiceId: String, onError: @escaping (String) -> Void) async -> URL? {
+        guard let url = URL(string: "\(APIClient.shared.baseURL)/api/chat-media/voice/\(voiceId)") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        if let tok = SessionStore.shared.token {
+            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+        }
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse else {
+                onError("Could not load voice note")
+                return nil
+            }
+            if http.statusCode == 410 || http.statusCode == 404 {
+                expiredIds.insert(voiceId)
+                return nil
+            }
+            guard (200...299).contains(http.statusCode), !data.isEmpty else {
+                onError("Could not load voice note")
+                return nil
+            }
+            return ChatVoiceCache.saveVoice(voiceId, data: data)
+        } catch {
+            onError("Could not load voice note")
+            return nil
+        }
+    }
+
+    private func startPlayback(voiceId: String, url: URL, fallbackDurationSec: Int, musicPlayer: AudioPlayerService, onError: @escaping (String) -> Void) {
+        stopPlayerOnly()
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
+            try AVAudioSession.sharedInstance().setActive(true)
+            let ap = try AVAudioPlayer(contentsOf: url)
+            ap.delegate = self
+            ap.prepareToPlay()
+            pauseMusicIfPlaying(musicPlayer)
+            audioPlayer = ap
+            activeId = voiceId
+            duration = ap.duration > 0 ? ap.duration : TimeInterval(max(1, fallbackDurationSec))
+            currentTime = 0
+            isPlaying = ap.play()
+            if isPlaying {
+                startTimer()
+            } else {
+                stopPlayerOnly()
+                resumeMusicIfNeeded()
+                onError("Could not play voice note")
+            }
+        } catch {
+            stopPlayerOnly()
+            resumeMusicIfNeeded()
+            onError("Could not play voice note")
+        }
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let ap = self.audioPlayer, self.isPlaying else { return }
+                self.currentTime = ap.currentTime
+            }
+        }
+    }
+
+    private func pauseMusicIfPlaying(_ musicPlayer: AudioPlayerService) {
+        if !musicWasPlaying && musicPlayer.isPlaying {
+            musicWasPlaying = true
+            musicPlayer.pause()
+        }
+    }
+
+    private func resumeMusicIfNeeded() {
+        if musicWasPlaying {
+            musicWasPlaying = false
+            musicPlayerRef?.resume()
+        }
+    }
+
+    private func stopPlayerOnly() {
+        timer?.invalidate()
+        timer = nil
+        audioPlayer?.stop()
+        audioPlayer = nil
+        activeId = nil
+        isPlaying = false
+        currentTime = 0
+        duration = 0
+    }
+
+    func stop() {
+        stopPlayerOnly()
+        loadingId = nil
+        resumeMusicIfNeeded()
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            self.stopPlayerOnly()
+            self.resumeMusicIfNeeded()
+        }
+    }
+}
+
+private let iosVoiceWaveBars: [CGFloat] = [0.35, 0.7, 0.5, 0.9, 0.6, 0.4, 0.85, 1.0, 0.65, 0.45, 0.8, 0.55, 0.95, 0.5, 0.7, 0.4]
+
+private func formatVoiceSeconds(_ sec: Int) -> String {
+    let s = max(0, sec)
+    return String(format: "%d:%02d", s / 60, s % 60)
+}
+
+struct VoiceNoteBubbleView: View {
+    @EnvironmentObject var vm: AppViewModel
+    @EnvironmentObject var player: AudioPlayerService
+    @EnvironmentObject var theme: ThemeManager
+
+    let voiceId: String
+    let durationSec: Int
+    let isMine: Bool
+    @ObservedObject var voicePlayer: VoiceNotePlayer
+
+    var body: some View {
+        let isExpired = voiceId.isEmpty || voicePlayer.expiredIds.contains(voiceId)
+        let isActive = voicePlayer.activeId == voiceId
+        let isPlaying = isActive && voicePlayer.isPlaying
+        let isLoading = voicePlayer.loadingId == voiceId
+
+        let fg = isMine ? theme.onAccent : theme.onSurface
+        let mutedFg = isMine ? theme.onAccent.opacity(0.75) : theme.onSurfaceMuted
+        let bg = isMine ? theme.accent : theme.surfaceHigh
+
+        if isExpired {
+            HStack(spacing: 8) {
+                Image(systemName: "mic.slash.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(mutedFg)
+                Text("Voice note expired")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(mutedFg)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(bg, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else {
+            let totalSec = durationSec > 0 ? durationSec : (isActive && voicePlayer.duration > 0 ? max(1, Int(voicePlayer.duration)) : 0)
+            let elapsedSec = isActive ? Int(voicePlayer.currentTime) : 0
+            let progress: CGFloat = (isActive && voicePlayer.duration > 0)
+                ? min(1, max(0, CGFloat(voicePlayer.currentTime / voicePlayer.duration)))
+                : 0
+
+            HStack(spacing: 10) {
+                Button {
+                    voicePlayer.toggle(voiceId: voiceId, fallbackDurationSec: durationSec, musicPlayer: player) { msg in
+                        vm.say(msg)
+                    }
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(isMine ? theme.onAccent.opacity(0.2) : theme.accent)
+                            .frame(width: 34, height: 34)
+                        if isLoading {
+                            ProgressView()
+                                .tint(theme.onAccent)
+                                .scaleEffect(0.75)
+                        } else {
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(theme.onAccent)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 3) {
+                        ForEach(Array(iosVoiceWaveBars.enumerated()), id: \.offset) { idx, amp in
+                            let filled = isActive && (CGFloat(idx) / CGFloat(iosVoiceWaveBars.count) <= progress)
+                            Capsule()
+                                .fill(filled ? fg : fg.opacity(0.32))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 5 + amp * 13)
+                        }
+                    }
+                    .frame(height: 18)
+
+                    Text(isActive ? "\(formatVoiceSeconds(elapsedSec)) / \(formatVoiceSeconds(totalSec))" : formatVoiceSeconds(totalSec))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(mutedFg)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(minWidth: 210, maxWidth: 260)
+            .background(bg, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
     }
 }
