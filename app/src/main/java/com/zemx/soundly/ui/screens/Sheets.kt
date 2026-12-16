@@ -1,5 +1,6 @@
 package com.zemx.soundly.ui.screens
 
+import com.zemx.soundly.data.friends
 import com.zemx.soundly.nav.Routes
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +70,7 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
         containerColor = SC.Surface, shape = SS.SheetTop, scrimColor = SC.Scrim.copy(alpha = 0.6f),
         dragHandle = null, contentWindowInsets = { WindowInsets(0) },
     ) {
+        val sheetScope = androidx.compose.runtime.rememberCoroutineScope()
         SongOptionsContent(
             song, downloaded = song.demo || saved.any { it.id == song.id }, saving = busy[song.id], liked = liked,
             inPlayer = vm.optionsFromPlayer, sleepLabel = sleepLabel,
@@ -97,7 +99,7 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
             },
             onShareToFriend = if (vm.live && !song.demo) {
                 { friend ->
-                    scope.launch {
+                    sheetScope.launch {
                         val payload = kotlinx.serialization.json.buildJsonObject {
                             put("id", kotlinx.serialization.json.JsonPrimitive(song.id))
                             put("title", kotlinx.serialization.json.JsonPrimitive(song.title))
@@ -109,15 +111,15 @@ fun SongOptionsSheet(song: Song, vm: AppVm, onDismiss: () -> Unit, go: (String) 
                     onDismiss()
                 }
             } else null,
-            loadFriends = { runCatching { vm.api.friendsList() }.getOrDefault(emptyList()) },
+            loadFriends = { runCatching { vm.api.friends() }.getOrDefault(emptyList()) },
             onRepair = if (vm.live && !song.demo && !com.zemx.soundly.player.YtEngine.isYt(song.id)) {
                 {
-                    // Retry once locally (clear any partial offline cache + reload if playing) and report to server
-                    if (vm.offline.has(song.id)) vm.offline.delete(song.id)
+                    if (vm.offline.isSaved(song.id)) vm.offline.remove(song.id)
                     if (vm.player.ui.value.song?.id == song.id) vm.player.play(listOf(song), 0, "Retry")
-                    scope.launch {
-                        val res = runCatching { vm.api.call("POST", "/api/songs/${song.id}/repair").obj() }.getOrNull()
-                        val st = res?.str("status")
+                    sheetScope.launch {
+                        val el = runCatching { vm.api.call("POST", "/api/songs/${song.id}/repair") }.getOrNull()
+                        val obj = el as? kotlinx.serialization.json.JsonObject
+                        val st = (obj?.get("status") as? kotlinx.serialization.json.JsonPrimitive)?.content
                         when (st) {
                             "re-downloading" -> vm.say("Broken file detected — queued for re-download")
                             "retry only" -> vm.say("Retried playback (server file looks fine)")

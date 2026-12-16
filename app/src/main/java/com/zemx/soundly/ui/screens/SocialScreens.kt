@@ -60,6 +60,9 @@ import com.zemx.soundly.data.followUser
 import com.zemx.soundly.data.friendFollowList
 import com.zemx.soundly.data.friendProfile
 import com.zemx.soundly.data.unfollowUser
+import com.zemx.soundly.data.friends
+import com.zemx.soundly.ui.components.Divider
+import com.zemx.soundly.ui.components.SettingRow
 import com.zemx.soundly.ui.components.Avatar
 import com.zemx.soundly.ui.components.PageHeader
 import com.zemx.soundly.ui.components.EmptyBlock
@@ -883,7 +886,7 @@ fun DirectChatScreen(
                     SettingRow("forward", "Forward", null, {
                         forwardingMsg = target
                         menuMsg = null
-                        scope.launch { forwardFriends = runCatching { vm.api.friendsList() }.getOrDefault(emptyList()) }
+                        scope.launch { forwardFriends = runCatching { vm.api.friends() }.getOrDefault(emptyList()) }
                     })
                     if (target.text.isNotBlank()) {
                         SettingRow("content_copy", "Copy", null, {
