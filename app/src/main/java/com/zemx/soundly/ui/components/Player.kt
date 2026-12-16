@@ -14,9 +14,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -228,9 +230,10 @@ fun MiniPlayer(
     onRepeat: (() -> Unit)? = null,
     onSleep: (() -> Unit)? = null,
     onDevices: (() -> Unit)? = null,
+    onFriends: (() -> Unit)? = null,
 ) {
     val song = ui.song ?: return
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(20.dp)
     val ds = com.zemx.soundly.ui.theme.DynamicStyle.of(com.zemx.soundly.SoundlyApp.instance.session.dynamicStyle)
     val isDyn = com.zemx.soundly.ui.theme.ThemeMode.of(com.zemx.soundly.SoundlyApp.instance.session.theme) == com.zemx.soundly.ui.theme.ThemeMode.Dynamic
     val haptics = LocalHapticFeedback.current
@@ -243,11 +246,12 @@ fun MiniPlayer(
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
             .graphicsLayer { translationX = dragX.value }
-            .height(72.dp)
-            .shadow(8.dp, cardShape, clip = false)
+            .height(68.dp)
+            .shadow(10.dp, cardShape, clip = false)
             .clip(cardShape)
-            .background(SC.Surface)
-            .background(SC.Primary.copy(alpha = 0.06f))
+            .background(SC.Surface.copy(alpha = 0.78f))
+            .background(SC.Primary.copy(alpha = 0.14f))
+            .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)), cardShape)
             .pointerInput(song.id) {
                 detectTapGestures(
                     onTap = { onOpen() },
@@ -291,27 +295,39 @@ fun MiniPlayer(
             DynamicArtBackground(song, ds, Tint(SC.Primary, SC.OnPrimary), ui.playing, Modifier.fillMaxSize(), scrimAlpha = 0.62f)
         }
         Row(
-            Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp, bottom = 3.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Cover(song, Modifier.size(52.dp).androidx_onPos { CoverMorph.mini = it }, RoundedCornerShape(12.dp))
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Cover(song, Modifier.size(48.dp).androidx_onPos { CoverMorph.mini = it }, RoundedCornerShape(10.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Txt(song.title, ST.TitleMd, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE), maxLines = 1)
-                    Txt(if (ui.device != null) "Playing on ${ui.device}" else song.artist, ST.LabelMd, if (ui.device != null) SC.Primary else SC.OnSurfaceVariant, maxLines = 1)
+                    Txt(song.title, ST.TitleMd, Color.White, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE), maxLines = 1)
+                    Txt(if (ui.device != null) "Playing on ${ui.device}" else song.artist, ST.LabelMd, if (ui.device != null) SC.Primary else Color.White.copy(alpha = 0.72f), maxLines = 1)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).tap(onToggle, 0.9f, desc = if (ui.playing) "Pause" else "Play"), contentAlignment = Alignment.Center) {
-                    WavyProgressRing(pos, ui.durationMs, ui.playing, ui.loading, Modifier.size(48.dp))
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(SC.Primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
-                        MIcon(if (ui.playing) "pause" else "play_arrow", 20.dp, SC.Primary, filled = true)
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onFriends != null) {
+                    IconBtn("group", "Listen together", onFriends, box = 34.dp, iconSize = 19.dp, tint = Color.White.copy(alpha = 0.8f))
                 }
-                IconBtn("skip_next", "Next track", onNext, box = 40.dp, tint = SC.OnSurface)
+                if (onDevices != null) {
+                    IconBtn("devices", "Devices", onDevices, box = 34.dp, iconSize = 19.dp, tint = if (ui.device != null) SC.Primary else Color.White.copy(alpha = 0.8f))
+                }
+                Box(
+                    Modifier
+                        .padding(horizontal = 4.dp)
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .tap(onToggle, 0.9f, desc = if (ui.playing) "Pause" else "Play"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MIcon(if (ui.playing) "pause" else "play_arrow", 22.dp, Color(0xFF0A0A0B), filled = true)
+                }
+                IconBtn("skip_next", "Next track", onNext, box = 36.dp, iconSize = 22.dp, tint = Color.White)
             }
         }
+        MiniProgress(pos, ui.durationMs, Modifier.align(Alignment.BottomCenter))
     }
 
     if (menuOpen) {
@@ -478,17 +494,19 @@ fun BottomNav(current: String?, onSelect: (String) -> Unit) {
                             }
                     } else Modifier
 
-                    Row(
+                    Box(
                         Modifier
                             .then(dragMod)
-                            .height(36.dp).clip(CircleShape).background(pill)
+                            .height(32.dp)
+                            .clip(CircleShape)
+                            .background(pill)
                             .indication(src, androidx.compose.material3.ripple(bounded = true, color = SC.Primary))
-                            .padding(horizontal = 12.dp).animateContentSize(tween(240)),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         MIcon(item.icon, 22.dp, fg, filled = active)
-                        if (active) Txt(item.label, ST.LabelLg, fg, Modifier.padding(start = 6.dp), maxLines = 1)
                     }
+                    Txt(item.label, ST.LabelSm, fg, maxLines = 1)
                 }
             }
         }
@@ -577,6 +595,7 @@ fun BottomChrome(
                 onRepeat = player?.let { p -> { p.cycleRepeat() } },
                 onSleep = onSleep,
                 onDevices = onDevices,
+                onFriends = { onNav("jam") },
             )
         }
         if (showNav) BottomNav(route, onNav)

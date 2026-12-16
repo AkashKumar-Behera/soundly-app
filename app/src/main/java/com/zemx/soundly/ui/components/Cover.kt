@@ -149,15 +149,15 @@ fun rememberTint(song: Song?, enabled: Boolean): Tint {
 }
 
 private fun pickSwatch(bmp: Bitmap): Color? {
-    val p = Palette.from(bmp).maximumColorCount(16).generate()
-    val rgb = (p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.mutedSwatch ?: p.dominantSwatch)?.rgb ?: return null
+    val p = Palette.from(bmp).maximumColorCount(20).generate()
+    val rgb = (p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.darkVibrantSwatch ?: p.mutedSwatch ?: p.dominantSwatch)?.rgb ?: return null
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(rgb, hsl)
     // Black/white/grey art falls back to graphite-safe neutral
     if (hsl[1] < 0.08f) return null
-    // keep it readable on the graphite background and dark text on top of it (WCAG AA)
-    hsl[1] = min(max(hsl[1], 0.32f), 0.68f)
-    hsl[2] = min(max(hsl[2], 0.50f), 0.62f)
+    // Vivid saturated accent matching web coverPalette (s: 0.52..0.95, l: 0.54..0.68)
+    hsl[1] = min(max(hsl[1], 0.52f), 0.95f)
+    hsl[2] = min(max(hsl[2], 0.54f), 0.68f)
     return Color(ColorUtils.HSLToColor(hsl))
 }
 
@@ -240,12 +240,17 @@ fun DynamicArtBackground(
 ) {
     when (style) {
         com.zemx.soundly.ui.theme.DynamicStyle.Classic -> {
+            val hsl = FloatArray(3)
+            ColorUtils.colorToHSL(tint.color.toArgb(), hsl)
+            val topGlow = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(0.45f, 0.85f), 0.28f)))
+            val midTone = Color(ColorUtils.HSLToColor(floatArrayOf((hsl[0] + 14f) % 360f, hsl[1].coerceIn(0.35f, 0.72f), 0.16f)))
+            val deepTone = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(0.20f, 0.45f), 0.075f)))
             Box(
                 modifier.background(
                     Brush.verticalGradient(
-                        0f to tint.color.copy(alpha = 0.28f),
-                        0.45f to tint.color.copy(alpha = 0.08f),
-                        1f to Color.Transparent,
+                        0f to topGlow,
+                        0.42f to midTone,
+                        1f to deepTone,
                     )
                 )
             )

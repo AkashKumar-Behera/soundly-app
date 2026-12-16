@@ -30,10 +30,21 @@ fun dynamicPal(accent: Color): Pal {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(accent.toArgb(), hsl)
     fun tone(s: Float, l: Float) = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], s, l)))
-    val sat = (hsl[1] * 0.55f).coerceIn(0.18f, 0.5f)
+    val vividAccent = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(0.55f, 0.95f), hsl[2].coerceIn(0.54f, 0.68f))))
+    val sat = (hsl[1] * 0.68f).coerceIn(0.26f, 0.62f)
     return Pal(
-        tone(sat, 0.085f), tone(sat, 0.065f), tone(sat, 0.105f), tone(sat, 0.135f), tone(sat, 0.175f), tone(sat, 0.225f),
-        accent, Color(0xFF0A0A0B), Color.White, tone(0.12f, 0.68f), tone(0.1f, 0.45f), tone(sat, 0.2f),
+        graphite = tone(sat, 0.08f),
+        lowest = tone(sat, 0.055f),
+        low = tone(sat, 0.10f),
+        surface = tone(sat, 0.145f),
+        high = tone(sat, 0.19f),
+        highest = tone(sat, 0.25f),
+        primary = vividAccent,
+        onPrimary = Color(0xFF0A0A0B),
+        onSurface = Color.White,
+        onVariant = Color.White.copy(alpha = 0.72f),
+        outline = Color.White.copy(alpha = 0.24f),
+        outlineVariant = Color.White.copy(alpha = 0.12f),
     )
 }
 

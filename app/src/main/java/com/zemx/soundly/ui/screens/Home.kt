@@ -23,7 +23,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.zemx.soundly.AppVm
@@ -43,91 +50,223 @@ private fun greeting(): String {
     return when { h < 5 -> "Good evening"; h < 12 -> "Good morning"; h < 18 -> "Good afternoon"; else -> "Good evening" }
 }
 
-/** One tile of the quick grid: a cover, a title, an action. */
-class Quick(val title: String, val cover: @Composable () -> Unit, val onClick: () -> Unit)
+/** One tile of the quick grid: a cover, a title, subtitle (song count), an action. */
+class Quick(val title: String, val subtitle: String, val cover: @Composable () -> Unit, val onClick: () -> Unit)
 
 class HomeState(
     val greeting: String, val avatarName: String, val avatarUrl: String?, val live: Boolean,
     val quick: List<Quick>, val recent: List<Song>, val playlists: List<Playlist>, val made: List<Song>, val added: List<Song>,
     val similarA: Pair<Song, List<Song>>?, val similarB: Pair<Song, List<Song>>?, val loading: Boolean, val wrappedYear: Int? = null, val moods: List<com.zemx.soundly.data.MoodMix> = emptyList(),
     val friends: List<com.zemx.soundly.data.FriendNow> = emptyList(),
+    val hero: Song? = null,
+    val heroIsCurrent: Boolean = false,
+    val heroPlaying: Boolean = false,
 )
 
 @Composable
 fun HomeScreen(vm: AppVm, go: (String) -> Unit) {
-    val first = vm.user.name.substringBefore(' ').ifBlank { "there" }
+    val first = vm.user.name.substringBefore(' ').ifBlank { "" }
     val state = rememberLazyListState()
     ScrollTopEffect(vm, Routes.Home, state)
+    val playerUi = vm.player.ui.collectAsStateCompat()
+    val hero = playerUi.song ?: vm.recent.firstOrNull() ?: vm.recentlyAdded.firstOrNull()
+    val heroIsCurrent = playerUi.song != null && hero?.id == playerUi.song.id
     val play: (List<Song>, Int, String) -> Unit = { l, i, s -> vm.player.play(l, i, s) }
     val quick = buildList {
         if (vm.live) {
-            add(Quick("Liked Songs", { HueBox(340, Modifier.size(56.dp), RectangleShape, icon = "favorite") }) { go(Routes.playlist("liked")) })
-            vm.playlists.take(5).forEach { pl -> add(Quick(pl.title, { PlaylistCover(pl, Modifier.size(56.dp), RectangleShape) }) { go(Routes.playlist(pl.id)) }) }
-            if (size < 2) vm.quickPicks.forEachIndexed { i, s -> add(Quick(s.title, { Cover(s, Modifier.size(56.dp), RectangleShape) }) { play(vm.quickPicks, i, "Quick picks") }) }
-        } else vm.quickPicks.forEachIndexed { i, s -> add(Quick(s.title, { Cover(s, Modifier.size(56.dp), RectangleShape) }) { play(vm.quickPicks, i, "Quick picks") }) }
+            add(Quick("Liked Songs", songCountText(vm.liked.size), { HueBox(340, Modifier.size(56.dp), RoundedCornerShape(10.dp), icon = "favorite") }) { go(Routes.playlist("liked")) })
+            vm.playlists.take(5).forEach { pl ->
+                add(Quick(pl.title, songCountText(pl.songCount), { PlaylistCover(pl, Modifier.size(56.dp), RoundedCornerShape(10.dp)) }) { go(Routes.playlist(pl.id)) })
+            }
+            if (size < 2) vm.quickPicks.forEachIndexed { i, s -> add(Quick(s.title, s.artist, { Cover(s, Modifier.size(56.dp), RoundedCornerShape(10.dp)) }) { play(vm.quickPicks, i, "Quick picks") }) }
+        } else vm.quickPicks.forEachIndexed { i, s -> add(Quick(s.title, s.artist, { Cover(s, Modifier.size(56.dp), RoundedCornerShape(10.dp)) }) { play(vm.quickPicks, i, "Quick picks") }) }
     }
     HomeContent(
         HomeState(
-            "${greeting()}, $first", first, vm.user.avatarUrl, vm.live, quick, vm.recent, vm.homePlaylists, vm.madeForYou, vm.recentlyAdded,
-            vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(), wrappedYear = if (vm.user.isAdmin) (com.zemx.soundly.util.WrappedWindow.openYear() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) else com.zemx.soundly.util.WrappedWindow.openYear(),
+            greeting(), first.ifBlank { "there" }, vm.user.avatarUrl, vm.live, quick, vm.recent, vm.homePlaylists, vm.madeForYou, vm.recentlyAdded,
+            vm.similarA, vm.similarB, vm.loading && vm.recent.isEmpty() && vm.recentlyAdded.isEmpty(),
+            wrappedYear = if (vm.user.isAdmin) (com.zemx.soundly.util.WrappedWindow.openYear() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) else com.zemx.soundly.util.WrappedWindow.openYear(),
             moods = vm.moodMixes,
             friends = vm.friendsNow,
+            hero = hero,
+            heroIsCurrent = heroIsCurrent,
+            heroPlaying = heroIsCurrent && playerUi.playing,
         ),
-        state, onProfile = { go(Routes.Profile) }, onWrapped = { go(Routes.Wrapped) }, onPlay = play,
+        state,
+        onProfile = { go(Routes.Profile) },
+        onWrapped = { go(Routes.Wrapped) },
+        onPlay = play,
+        onHeroPlay = {
+            if (hero != null) {
+                if (heroIsCurrent) vm.player.toggle()
+                else {
+                    val list = vm.recent.ifEmpty { vm.recentlyAdded.ifEmpty { listOf(hero) } }
+                    val idx = list.indexOfFirst { it.id == hero.id }.coerceAtLeast(0)
+                    play(list, idx, "Home")
+                }
+            }
+        },
+        onHeroOpen = { if (heroIsCurrent) vm.playerOpen = true },
         onSong = { vm.optionsSong = it },
-        onPlaylist = { go(Routes.playlist(it.id)) }, onSeeAllPlaylists = { go(Routes.Library) }, onSeeAllRecent = { go(Routes.History) },
+        onPlaylist = { go(Routes.playlist(it.id)) },
+        onSeeAllPlaylists = { go(Routes.Library) },
+        onSeeAllRecent = { go(Routes.History) },
     )
 }
 
 @Composable
 private fun HomeContent(
-    s: HomeState, state: androidx.compose.foundation.lazy.LazyListState, onProfile: () -> Unit, onWrapped: () -> Unit,
-    onPlay: (List<Song>, Int, String) -> Unit, onSong: (Song) -> Unit, onPlaylist: (Playlist) -> Unit, onSeeAllPlaylists: () -> Unit, onSeeAllRecent: () -> Unit,
+    s: HomeState,
+    state: androidx.compose.foundation.lazy.LazyListState,
+    onProfile: () -> Unit,
+    onWrapped: () -> Unit,
+    onPlay: (List<Song>, Int, String) -> Unit,
+    onHeroPlay: () -> Unit = {},
+    onHeroOpen: () -> Unit = {},
+    onSong: (Song) -> Unit,
+    onPlaylist: (Playlist) -> Unit,
+    onSeeAllPlaylists: () -> Unit,
+    onSeeAllRecent: () -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 180.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+    val glassBg = Color.White.copy(alpha = 0.08f)
+    val glassBorder = Color.White.copy(alpha = 0.14f)
+    LazyColumn(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(bottom = 180.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        // Header: small-caps accent greeting + big bold 2-line title + round avatar
         item {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Txt(s.greeting.substringBefore(", "), ST.TitleLg, SC.OnSurfaceVariant)
-                    Txt(s.greeting.substringAfter(", ", s.avatarName), ST.DisplayLgMobile, maxLines = 1)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Txt(
+                        s.greeting.uppercase(),
+                        ST.LabelMd.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp),
+                        SC.Primary,
+                        maxLines = 1,
+                    )
+                    val headline = if (s.avatarName.isNotBlank() && s.avatarName != "there") "${s.avatarName}, ready to listen?" else "Ready to listen?"
+                    Txt(headline, ST.DisplayLgMobile.copy(lineHeight = 36.sp), Color.White, maxLines = 2)
                 }
-                Box(Modifier.padding(start = 16.dp).size(48.dp).tap(onProfile, 0.9f, desc = "Open profile"), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .padding(start = 16.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.22f)), CircleShape)
+                        .tap(onProfile, 0.9f, desc = "Open profile"),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Avatar(s.avatarName, s.avatarUrl, Modifier.size(44.dp), hue = 150)
                 }
             }
         }
-        if (s.live && s.wrappedYear != null) item {
+
+        // Big NOW PLAYING glass card
+        if (s.hero != null) item(key = "hero") {
+            val heroShape = RoundedCornerShape(24.dp)
             Row(
-                Modifier.padding(horizontal = 24.dp).fillMaxWidth().clip(SS.Lg).background(SC.Primary.copy(alpha = 0.16f)).tap(onWrapped, 0.98f).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+                Modifier
+                    .padding(horizontal = 24.dp)
+                    .fillMaxWidth()
+                    .clip(heroShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(SC.Primary.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f)),
+                        ),
+                    )
+                    .border(BorderStroke(1.dp, glassBorder), heroShape)
+                    .tap({ if (s.heroIsCurrent) onHeroOpen() else onHeroPlay() }, 0.98f)
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(44.dp).clip(SS.Morph).background(SC.Primary), contentAlignment = Alignment.Center) { MIcon("auto_awesome", 24.dp, SC.OnPrimary, filled = true) }
-                Column(Modifier.weight(1f)) {
-                    Txt("Your ${s.wrappedYear} Wrapped", ST.TitleMd)
-                    Txt("See what you listened to most, as a story.", ST.LabelMd, SC.OnSurfaceVariant, maxLines = 2)
+                Cover(s.hero, Modifier.size(104.dp), RoundedCornerShape(16.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Txt(
+                        if (s.heroIsCurrent) "NOW PLAYING" else "PICK UP WHERE YOU LEFT OFF",
+                        ST.LabelSm.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                        SC.Primary,
+                        maxLines = 1,
+                    )
+                    Txt(s.hero.title, ST.TitleLg.copy(fontWeight = FontWeight.Bold), Color.White, maxLines = 2)
+                    Txt(s.hero.artist, ST.LabelMd, Color.White.copy(alpha = 0.72f), maxLines = 1)
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        Modifier
+                            .shadow(10.dp, CircleShape, ambientColor = SC.Primary, spotColor = SC.Primary)
+                            .clip(CircleShape)
+                            .background(SC.Primary)
+                            .tap(onHeroPlay, 0.94f, desc = if (s.heroPlaying) "Pause" else "Play")
+                            .padding(horizontal = 18.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        MIcon(if (s.heroPlaying) "pause" else "play_arrow", 18.dp, SC.OnPrimary, filled = true)
+                        Txt(if (s.heroPlaying) "Pause" else "Play", ST.LabelLg.copy(fontWeight = FontWeight.Bold), SC.OnPrimary, maxLines = 1)
+                    }
                 }
-                MIcon("chevron_right", 20.dp, SC.OnSurfaceVariant)
             }
         }
+
         if (s.loading) item(key = "skeleton") { HomeSkeleton(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = androidx.compose.animation.core.tween(260))) }
+
+        // 2-column glass playlist grid with 2x2 cover collage, name AND "N songs"
         if (s.quick.isNotEmpty()) item(key = "quick") {
             val cols = if (isLandscape()) 3 else 2
-            Column(Modifier.padding(horizontal = 24.dp).animateItem(fadeInSpec = androidx.compose.animation.core.tween(320)).animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val tileShape = RoundedCornerShape(16.dp)
+            Column(Modifier.padding(horizontal = 24.dp).animateItem(fadeInSpec = androidx.compose.animation.core.tween(320)).animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 s.quick.chunked(cols).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { q ->
-                            Row(Modifier.weight(1f).height(56.dp).clip(SS.Lg).background(SC.Surface.copy(alpha = 0.64f)).tap(q.onClick, 0.95f), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(tileShape)
+                                    .background(glassBg)
+                                    .border(BorderStroke(1.dp, glassBorder), tileShape)
+                                    .tap(q.onClick, 0.96f)
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
                                 q.cover()
-                                Spacer(Modifier.width(8.dp))
-                                Txt(q.title, ST.LabelLg, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Txt(q.title, ST.LabelLg.copy(fontWeight = FontWeight.SemiBold), Color.White, maxLines = 1)
+                                    if (q.subtitle.isNotBlank()) {
+                                        Txt(q.subtitle, ST.LabelSm, Color.White.copy(alpha = 0.68f), maxLines = 1)
+                                    }
+                                }
                             }
                         }
                         repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+            }
+        }
+
+        // Full-width "Your Soundly Wrapped" glass card with sparkle icon
+        if (s.live && s.wrappedYear != null) item(key = "wrapped") {
+            val wrappedShape = RoundedCornerShape(20.dp)
+            Row(
+                Modifier
+                    .padding(horizontal = 24.dp)
+                    .fillMaxWidth()
+                    .clip(wrappedShape)
+                    .background(Brush.horizontalGradient(listOf(SC.Primary.copy(alpha = 0.22f), glassBg)))
+                    .border(BorderStroke(1.dp, glassBorder), wrappedShape)
+                    .tap(onWrapped, 0.98f)
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(SC.Primary.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                    MIcon("auto_awesome", 24.dp, SC.Primary, filled = true)
+                }
+                Column(Modifier.weight(1f)) {
+                    Txt("Your Soundly Wrapped", ST.TitleMd.copy(fontWeight = FontWeight.Bold), Color.White)
+                    Txt("See what you listened to most, as a story.", ST.LabelMd, Color.White.copy(alpha = 0.72f), maxLines = 2)
+                }
+                MIcon("chevron_right", 20.dp, Color.White.copy(alpha = 0.72f))
             }
         }
         if (s.live && s.quick.isEmpty() && !s.loading && s.recent.isEmpty() && s.added.isEmpty()) item {
@@ -180,10 +319,10 @@ private fun SongShelf(title: String, list: List<Song>, source: String, onPlay: (
 internal fun HomePreview() = SoundlyTheme {
     Column(Modifier.fillMaxWidth()) {
         Box(Modifier.weight(1f)) {
-            val quick = Demo.quickPicks.map { s -> Quick(s.title, { Cover(s, Modifier.size(56.dp), RectangleShape) }) {} }
+            val quick = Demo.quickPicks.map { s -> Quick(s.title, s.artist, { Cover(s, Modifier.size(56.dp), RoundedCornerShape(10.dp)) }) {} }
             HomeContent(
-                HomeState("Good evening, Akash", "Akash", null, false, quick, Demo.recent, Demo.homePlaylists, emptyList(), emptyList(), null, null, false),
-                rememberLazyListState(), {}, {}, { _, _, _ -> }, {}, {}, {}, {},
+                HomeState("Good evening", "Akash", null, false, quick, Demo.recent, Demo.homePlaylists, emptyList(), emptyList(), null, null, false, hero = Demo.afterglow, heroIsCurrent = true, heroPlaying = true),
+                rememberLazyListState(), {}, {}, { _, _, _ -> }, {}, {}, {}, {}, {}, {},
             )
         }
         BottomChrome(com.zemx.soundly.player.PlayerUi(listOf(Demo.afterglow), 0, true, 126_000, 252_000), null, "home", true, {}, {}, {}, {})
