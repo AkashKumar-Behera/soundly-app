@@ -18,7 +18,7 @@ final class UpdaterService {
         URL(string: "\(baseURL)/apps")
     }
 
-    func checkForUpdate(baseURL: String) async -> UpdateInfo? {
+    func fetchLatestInfo(baseURL: String) async -> UpdateInfo? {
         guard let url = URL(string: "\(baseURL)/apps/version.json") else { return nil }
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -38,7 +38,7 @@ final class UpdaterService {
         let notes = (obj["notes"] as? String) ?? ""
         let changes = (obj["changes"] as? [String])?.filter { !$0.isEmpty } ?? []
 
-        let info = UpdateInfo(
+        return UpdateInfo(
             versionCode: versionCode,
             versionName: versionName,
             minVersionCode: minVersionCode,
@@ -47,6 +47,10 @@ final class UpdaterService {
             notes: notes,
             changes: changes
         )
+    }
+
+    func checkForUpdate(baseURL: String) async -> UpdateInfo? {
+        guard let info = await fetchLatestInfo(baseURL: baseURL) else { return nil }
         return info.isAvailable(current: currentBuildCode) ? info : nil
     }
 }

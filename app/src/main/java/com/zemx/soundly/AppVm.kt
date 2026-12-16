@@ -516,6 +516,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     /** Set when version.json offers a newer build; [updateRequired] when the installed one is below minVersionCode. */
     var update by mutableStateOf<com.zemx.soundly.util.UpdateInfo?>(null)
     var updateDismissed by mutableStateOf(false)
+    var checkingUpdate by mutableStateOf(false)
     private var lastUpdateCheck = 0L
     fun checkForUpdate(force: Boolean = false) {
         val now = System.currentTimeMillis()
@@ -524,6 +525,25 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val info = com.zemx.soundly.util.Updater.fetch(BuildConfig.UPDATE_URL)
             update = info?.takeIf { it.available(BuildConfig.VERSION_CODE) }
+        }
+    }
+    fun checkForUpdateManual() {
+        if (checkingUpdate) return
+        checkingUpdate = true
+        viewModelScope.launch {
+            try {
+                val info = com.zemx.soundly.util.Updater.fetch(BuildConfig.UPDATE_URL)
+                if (info == null) {
+                    say("Could not check for updates. Check your connection.")
+                } else if (info.available(BuildConfig.VERSION_CODE)) {
+                    updateDismissed = false
+                    update = info
+                } else {
+                    say("You're on the latest version (${BuildConfig.VERSION_NAME})")
+                }
+            } finally {
+                checkingUpdate = false
+            }
         }
     }
     val updateRequired get() = update?.required(BuildConfig.VERSION_CODE) == true

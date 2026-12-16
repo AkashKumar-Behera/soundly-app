@@ -69,12 +69,13 @@ fun HomeScreen(vm: AppVm, go: (String) -> Unit) {
     val state = rememberLazyListState()
     ScrollTopEffect(vm, Routes.Home, state)
     val playerUi = vm.player.ui.collectAsStateCompat()
-    val hero = playerUi.song ?: vm.recent.firstOrNull() ?: vm.recentlyAdded.firstOrNull()
-    val heroIsCurrent = playerUi.song != null && hero?.id == playerUi.song.id
+    val currentSong = playerUi.song
+    val hero = currentSong ?: vm.recent.firstOrNull() ?: vm.recentlyAdded.firstOrNull()
+    val heroIsCurrent = currentSong != null && hero?.id == currentSong.id
     val play: (List<Song>, Int, String) -> Unit = { l, i, s -> vm.player.play(l, i, s) }
     val quick = buildList {
         if (vm.live) {
-            add(Quick("Liked Songs", songCountText(vm.liked.size), { HueBox(340, Modifier.size(56.dp), RoundedCornerShape(10.dp), icon = "favorite") }) { go(Routes.playlist("liked")) })
+            add(Quick("Liked Songs", songCountText(vm.likes.size), { HueBox(340, Modifier.size(56.dp), RoundedCornerShape(10.dp), icon = "favorite") }) { go(Routes.playlist("liked")) })
             vm.playlists.take(5).forEach { pl ->
                 add(Quick(pl.title, songCountText(pl.songCount), { PlaylistCover(pl, Modifier.size(56.dp), RoundedCornerShape(10.dp)) }) { go(Routes.playlist(pl.id)) })
             }

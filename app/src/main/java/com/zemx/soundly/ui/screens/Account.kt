@@ -180,6 +180,7 @@ fun SettingsScreen(vm: AppVm, go: (String) -> Unit, onBack: () -> Unit) {
         onSignOut = { if (vm.live) vm.signOut() else go(Routes.SignIn) },
         onSpotify = { vm.spotifyOpen = true; go(Routes.Library) }, onPlayback = { vm.playbackOpen = true }, onAlarm = { vm.alarmOpen = true },
         onStorage = { go(Routes.Storage) }, onNotifications = { go(Routes.Notifications) }, onAbout = { go(Routes.About) },
+        checkingUpdate = vm.checkingUpdate, onCheckUpdate = vm::checkForUpdateManual,
         onRequests = { go(Routes.Requests) }, onWrapped = { go(Routes.Wrapped) }, onHistory = { go(Routes.History) },
         showWrapped = vm.user.isAdmin || com.zemx.soundly.util.WrappedWindow.openYear() != null,
         onAdmin = if (vm.user.isAdmin) ({ go(Routes.Admin) }) else null,
@@ -196,6 +197,7 @@ fun SettingsContent(
     autoplay: Boolean = true, onAutoplay: (Boolean) -> Unit = {}, wifiOnly: Boolean = false, onWifiOnly: (Boolean) -> Unit = {}, offline: Boolean = false, onOffline: (Boolean) -> Unit = {},
     shareActivity: Boolean = false, onShareActivity: (Boolean) -> Unit = {},
     onAccount: () -> Unit, onSignOut: () -> Unit, onStorage: () -> Unit, onNotifications: () -> Unit, onAbout: () -> Unit, onSpotify: () -> Unit = {}, onPlayback: () -> Unit = {}, onAlarm: () -> Unit = {},
+    checkingUpdate: Boolean = false, onCheckUpdate: () -> Unit = {},
     onRequests: () -> Unit = {}, onWrapped: () -> Unit = {}, onHistory: () -> Unit = {}, onAdmin: (() -> Unit)? = null, showWrapped: Boolean = false, onPro: () -> Unit = {}, isPro: Boolean = false, version: String,
 ) {
     Frame {
@@ -295,6 +297,19 @@ fun SettingsContent(
                 }
                 Column {
                     SettingRow("person", "Account", account, onAccount)
+                    Divider()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp).tap(if (checkingUpdate) null else onCheckUpdate, 0.98f).padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MIcon("system_update", 24.dp, SC.Primary)
+                        Column(Modifier.weight(1f)) {
+                            Txt("Check for updates", ST.TitleMd)
+                            Txt(if (checkingUpdate) "Checking…" else "Current: $version", ST.LabelMd, SC.OnSurfaceVariant)
+                        }
+                        if (checkingUpdate) LoadingBlob(size = 20.dp) else MIcon("chevron_right", 20.dp, SC.OnSurfaceVariant)
+                    }
                     Divider()
                     SettingRow("info", "About", version, onAbout)
                     Divider()

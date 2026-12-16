@@ -72,6 +72,7 @@ final class AppViewModel: ObservableObject {
     @Published var proUpsellFeature: String = "Soundly Pro"
     @Published var alarmRinging: Bool = false
     @Published var updateInfo: UpdateInfo? = nil
+    @Published var checkingUpdate: Bool = false
     @Published var activeActionSheet: GlassActionSheetConfig? = nil
 
     func presentActionSheet(_ config: GlassActionSheetConfig) {
@@ -162,6 +163,21 @@ final class AppViewModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 3_200_000_000)
             guard !Task.isCancelled else { return }
             snack = nil
+        }
+    }
+
+    func checkForUpdateManual() async {
+        guard !checkingUpdate else { return }
+        checkingUpdate = true
+        defer { checkingUpdate = false }
+        guard let info = await UpdaterService.shared.fetchLatestInfo(baseURL: APIClient.shared.baseURL) else {
+            toast("Could not check for updates. Check your connection.")
+            return
+        }
+        if info.isAvailable(current: UpdaterService.shared.currentBuildCode) {
+            updateInfo = info
+        } else {
+            toast("You're on the latest version (\(UpdaterService.shared.currentVersionName))")
         }
     }
 

@@ -264,6 +264,33 @@ struct SettingsScreenView: View {
                         settingRow("Account", icon: "person.circle") {
                             if vm.isLive { vm.navigate(to: .profile) } else { vm.showSignIn = true }
                         }
+                        Button {
+                            Task { await vm.checkForUpdateManual() }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(theme.accent)
+                                    .frame(width: 34, height: 34)
+                                    .background(theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                Text(vm.checkingUpdate ? "Checking for updates…" : "Check for updates")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(theme.onSurface)
+                                Spacer()
+                                if vm.checkingUpdate {
+                                    ProgressView().tint(theme.accent)
+                                } else {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(theme.onSurfaceMuted)
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .plainCard(cornerRadius: 16)
+                        }
+                        .buttonStyle(ScalePressStyle())
+                        .disabled(vm.checkingUpdate)
                         settingRow("About", icon: "info.circle", detail: "v\(UpdaterService.shared.currentVersionName)") { vm.navigate(to: .about) }
                     }
                     .padding(.horizontal, 22)
