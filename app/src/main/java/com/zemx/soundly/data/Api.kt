@@ -190,9 +190,19 @@ class Api(private val session: Session) {
         if (synced != null && synced.isNotEmpty()) {
             val lines = synced.mapNotNull { it.obj() }.map { l ->
                 val t = (l["time"] as? JsonPrimitive)?.doubleOrNull ?: (l["t"] as? JsonPrimitive)?.doubleOrNull ?: (l["start"] as? JsonPrimitive)?.doubleOrNull
-                LyricLine(t?.toFloat(), l.str("text") ?: "")
-            }.filter { it.text.isNotBlank() }
-            if (lines.isNotEmpty()) return Lyrics(lines, lines.any { it.timeSec != null }, true)
+                val words = l["words"].arr().orEmpty().mapNotNull { w ->
+                    val wo = w.obj() ?: return@mapNotNull null
+                    val wt = (wo["t"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+                    val wd = (wo["d"] as? JsonPrimitive)?.doubleOrNull ?: 0.25
+                    val wText = wo.str("w") ?: return@mapNotNull null
+                    LyricWord(wt.toFloat(), wd.toFloat().coerceAtLeast(0.05f), wText)
+                }
+                LyricLine(t?.toFloat(), l.str("text") ?: "", words)
+            }.filter { it.text.isNotBlank() || it.words.isNotEmpty() }
+            if (lines.isNotEmpty()) {
+                val enhanced = (o["enhanced"] as? JsonPrimitive)?.booleanOrNull == true || lines.any { it.words.isNotEmpty() }
+                return Lyrics(lines, lines.any { it.timeSec != null }, true, enhanced)
+            }
         }
         val plain = o.str("plain")
         if (!plain.isNullOrBlank()) return Lyrics(plain.lines().filter { it.isNotBlank() }.map { LyricLine(null, it) }, false, true)

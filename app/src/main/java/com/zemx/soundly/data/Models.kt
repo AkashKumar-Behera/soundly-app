@@ -64,9 +64,11 @@ data class RequestJob(
 
 data class Snack(val text: String, val action: String? = null, val route: String? = null, val id: Long = System.nanoTime())
 
-data class LyricLine(val timeSec: Float?, val text: String)
+data class LyricWord(val timeSec: Float, val durationSec: Float, val text: String)
 
-data class Lyrics(val lines: List<LyricLine>, val synced: Boolean, val found: Boolean)
+data class LyricLine(val timeSec: Float?, val text: String, val words: List<LyricWord> = emptyList())
+
+data class Lyrics(val lines: List<LyricLine>, val synced: Boolean, val found: Boolean, val enhanced: Boolean = false)
 
 @androidx.compose.runtime.Immutable
 data class UserInfo(

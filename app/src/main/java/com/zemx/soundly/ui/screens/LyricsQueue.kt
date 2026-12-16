@@ -22,21 +22,34 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.zemx.soundly.AppVm
 import com.zemx.soundly.data.Demo
+import com.zemx.soundly.data.LyricLine
+import com.zemx.soundly.data.LyricWord
 import com.zemx.soundly.data.Lyrics
 import com.zemx.soundly.data.Song
 import com.zemx.soundly.player.PlayerUi
@@ -48,6 +61,27 @@ import com.zemx.soundly.ui.theme.ST
 import com.zemx.soundly.ui.theme.SoundlyTheme
 import com.zemx.soundly.ui.theme.Tint
 
+private fun resolveLineWords(lines: List<LyricLine>, index: Int): List<LyricWord> {
+    val line = lines.getOrNull(index) ?: return emptyList()
+    if (line.words.isNotEmpty()) return line.words
+    val start = line.timeSec ?: return emptyList()
+    val nextT = lines.getOrNull(index + 1)?.timeSec
+    val dur = (if (nextT != null) nextT - start else 4f).coerceIn(0.8f, 8f)
+    val span = dur * 0.9f
+    val tokens = line.text.ifBlank { "♪" }.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return emptyList()
+    fun weight(w: String): Int = w.count { it.isLetterOrDigit() } + 1
+    val total = tokens.sumOf { weight(it) }.coerceAtLeast(1)
+    var acc = 0
+    return tokens.map { token ->
+        val wt = start + (acc.toFloat() / total) * span
+        val wWeight = weight(token)
+        acc += wWeight
+        val wd = ((wWeight.toFloat() / total) * span).coerceAtLeast(0.22f)
+        LyricWord(wt, wd, token)
+    }
+}
+
 @Composable
 fun LyricsScreen(vm: AppVm, onBack: () -> Unit, onMenu: () -> Unit) {
     val ui = vm.player.ui.collectAsStateCompat()
@@ -55,26 +89,72 @@ fun LyricsScreen(vm: AppVm, onBack: () -> Unit, onMenu: () -> Unit) {
     val posState = vm.player.pos.collectAsState()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val lyrics by produceState<Lyrics?>(null, ui.song?.id) { value = null; ui.song?.let { value = vm.loadLyrics(it) } }
-    LyricsContent(ui, { posState.value }, tint, lyrics, onBack, onMenu, { vm.player.toggle() }, { f -> vm.player.seekTo((f * ui.durationMs).toLong()) }, onShare = {
-        val s = ui.song
-        val text = lyrics?.lines?.joinToString("\n") { it.text }.orEmpty()
-        val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${s?.title} · ${s?.artist}\n\n$text")
-        ctx.startActivity(android.content.Intent.createChooser(i, "Share lyrics"))
-    }, onLineTap = { vm.player.seekTo(it) })
+    LyricsContent(
+        ui = ui,
+        pos = { posState.value },
+        tint = tint,
+        lyrics = lyrics,
+        onBack = onBack,
+        onMenu = onMenu,
+        onToggle = { vm.player.toggle() },
+        onSeek = { f -> vm.player.seekTo((f * ui.durationMs).toLong()) },
+        onShare = {
+            val s = ui.song
+            val text = lyrics?.lines?.joinToString("\n") { it.text }.orEmpty()
+            val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "${s?.title} · ${s?.artist}\n\n$text")
+            ctx.startActivity(android.content.Intent.createChooser(i, "Share lyrics"))
+        },
+        onLineTap = { vm.player.seekTo(it) },
+        queueContent = {
+            QueueUpNextList(
+                ui = ui,
+                onJump = vm.player::jumpTo,
+                onRemove = vm.player::removeAt,
+                onMove = vm.player::move,
+                userQueued = vm.player.userQueued,
+                modifier = Modifier.fillMaxSize(),
+                showNowPlaying = true,
+                onLoadMore = vm.player::loadMoreUpNext,
+            )
+        },
+    )
 }
 
 @Composable
-fun LyricsContent(ui: PlayerUi, pos: () -> Long, tint: Tint, lyrics: Lyrics?, onBack: () -> Unit, onMenu: () -> Unit, onToggle: () -> Unit, onSeek: (Float) -> Unit, onShare: () -> Unit, onLineTap: (Long) -> Unit = {}) {
+fun LyricsContent(
+    ui: PlayerUi,
+    pos: () -> Long,
+    tint: Tint,
+    lyrics: Lyrics?,
+    onBack: () -> Unit,
+    onMenu: () -> Unit,
+    onToggle: () -> Unit,
+    onSeek: (Float) -> Unit,
+    onShare: () -> Unit,
+    onLineTap: (Long) -> Unit = {},
+    queueContent: (@Composable () -> Unit)? = null,
+) {
     val song = ui.song
     val lines = lyrics?.lines.orEmpty()
     val synced = lyrics?.synced == true
+    var activeTab by remember { mutableStateOf("lyrics") }
     // The line index only changes a few times a minute, so derive it and let the clock read stay inside this one State.
-    val current by androidx.compose.runtime.remember(lines, synced) { androidx.compose.runtime.derivedStateOf { if (synced) lines.indexOfLast { (it.timeSec ?: Float.MAX_VALUE) <= pos() / 1000f }.coerceAtLeast(0) else -1 } }
+    val current by remember(lines, synced) {
+        androidx.compose.runtime.derivedStateOf {
+            if (!synced) return@derivedStateOf -1
+            val t = pos() / 1000f + 0.25f
+            lines.indexOfLast { (it.timeSec ?: Float.MAX_VALUE) <= t }.coerceAtLeast(-1)
+        }
+    }
     val list = rememberLazyListState()
-    LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem(current, scrollOffset = -220) }
+    LaunchedEffect(current, activeTab) {
+        if (activeTab == "lyrics" && current >= 0) {
+            list.animateScrollToItem(current, scrollOffset = -280)
+        }
+    }
     CompositionLocalProvider(LocalTint provides tint) {
         Box(Modifier.fillMaxSize().background(SC.Graphite)) {
-            Box(Modifier.fillMaxSize().background(tint.color.copy(alpha = 0.15f)))
+            Box(Modifier.fillMaxSize().background(tint.color.copy(alpha = 0.18f)))
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp)) {
                 Row(Modifier.fillMaxWidth().layoutBleed(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     BackBtn(onBack)
@@ -87,18 +167,92 @@ fun LyricsContent(ui: PlayerUi, pos: () -> Long, tint: Tint, lyrics: Lyrics?, on
                     }
                     IconBtn("more_vert", "More options", onMenu)
                 }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    when {
-                        lyrics == null -> LoadingBlob(Modifier.align(Alignment.Center), tint.color)
-                        lines.isEmpty() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MIcon("lyrics", 30.dp, SC.OnSurfaceVariant)
-                            Txt("No lyrics for this song yet", ST.TitleMd, SC.OnSurfaceVariant)
+                if (queueContent != null) {
+                    Row(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 12.dp, bottom = 8.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf("lyrics" to "Lyrics", "queue" to "Queue").forEach { (id, label) ->
+                            val selected = activeTab == id
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+                                    .tap({ activeTab = id }, 0.96f)
+                                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Txt(label, ST.LabelLg, if (selected) Color.White else Color.White.copy(alpha = 0.6f))
+                            }
                         }
-                        else -> LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 120.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                            itemsIndexed(lines, contentType = { _, _ -> "line" }) { i, l ->
-                                val active = i == current || (current < 0 && false)
-                                val color by animateColorAsState(if (active) SC.OnSurface else SC.OnSurfaceVariant, label = "line")
-                                Txt(l.text, if (active) ST.HeadlineLg else ST.HeadlineMd, color, Modifier.fillMaxWidth().tap(l.timeSec?.let { t -> { onLineTap((t * 1000).toLong()) } }, 0.99f), maxLines = 6)
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (activeTab == "queue" && queueContent != null) {
+                        queueContent()
+                    } else {
+                        when {
+                            lyrics == null -> LoadingBlob(Modifier.align(Alignment.Center), tint.color)
+                            lines.isEmpty() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MIcon("lyrics", 30.dp, SC.OnSurfaceVariant)
+                                Txt("No lyrics for this song yet", ST.TitleMd, SC.OnSurfaceVariant)
+                            }
+                            else -> LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 140.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                                itemsIndexed(lines, contentType = { _, _ -> "line" }) { i, l ->
+                                    val isCurrent = synced && i == current
+                                    val isPast = synced && current >= 0 && i < current
+                                    val tapAction = l.timeSec?.let { t -> { onLineTap((t * 1000).toLong()) } }
+                                    if (isCurrent) {
+                                        val words = remember(lines, i) { resolveLineWords(lines, i) }
+                                        val nowSec = pos() / 1000f + 0.25f
+                                        val styled = buildAnnotatedString {
+                                            if (words.isNotEmpty()) {
+                                                words.forEachIndexed { idx, w ->
+                                                    val progress = when {
+                                                        nowSec >= w.timeSec + w.durationSec -> 1f
+                                                        nowSec <= w.timeSec -> 0f
+                                                        else -> ((nowSec - w.timeSec) / w.durationSec).coerceIn(0f, 1f)
+                                                    }
+                                                    val wordAlpha = 0.36f + 0.64f * progress
+                                                    val glowAlpha = if (progress > 0.15f) 0.45f * progress else 0f
+                                                    withStyle(
+                                                        SpanStyle(
+                                                            color = Color.White.copy(alpha = wordAlpha),
+                                                            fontWeight = if (progress > 0.2f) FontWeight.Bold else FontWeight.SemiBold,
+                                                            shadow = if (glowAlpha > 0f) Shadow(color = Color.White.copy(alpha = glowAlpha), offset = Offset.Zero, blurRadius = 16f) else null,
+                                                        ),
+                                                    ) {
+                                                        append(w.text)
+                                                    }
+                                                    if (idx < words.lastIndex) append(" ")
+                                                }
+                                            } else {
+                                                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Bold)) {
+                                                    append(l.text)
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = styled,
+                                            style = ST.HeadlineLg,
+                                            maxLines = 6,
+                                            modifier = Modifier.fillMaxWidth().tap(tapAction, 0.99f),
+                                        )
+                                    } else {
+                                        val targetColor = when {
+                                            !synced -> Color.White.copy(alpha = 0.85f)
+                                            isPast -> Color.White.copy(alpha = 0.30f)
+                                            else -> Color.White.copy(alpha = 0.42f)
+                                        }
+                                        val color by animateColorAsState(targetColor, label = "line")
+                                        Txt(l.text, ST.HeadlineMd, color, Modifier.fillMaxWidth().tap(tapAction, 0.99f), maxLines = 6)
+                                    }
+                                }
                             }
                         }
                     }
